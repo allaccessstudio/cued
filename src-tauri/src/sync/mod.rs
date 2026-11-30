@@ -1022,11 +1022,15 @@ mod tests {
         let cues = &doc["cue_lists"][0]["cues"];
         assert_eq!(
             cues[0]["file_path"],
-            Path::new("/m/show/a.wav").to_string_lossy().as_ref()
+            mirror_path(Path::new("/m"), "/show/a.wav")
+                .to_string_lossy()
+                .as_ref()
         );
         assert_eq!(
             cues[1]["children"][0]["file_path"],
-            Path::new("/m/C/show/b.mp4").to_string_lossy().as_ref()
+            mirror_path(Path::new("/m"), "C:\\show\\b.mp4")
+                .to_string_lossy()
+                .as_ref()
         );
         assert_eq!(cues[1]["children"][1]["file_path"], "");
         assert_eq!(cues[2]["loop_path"], "not a file");
