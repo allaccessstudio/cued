@@ -208,6 +208,14 @@ green tint with D3D11 hwdec, software-decode fallback (1.3.2) · #7 megathread
   and WebKitGTK disagree on 12/24-hour display, and the native picker saved
   half-typed times.
 
+- **OSC sessions survive Preferences → Apply.** Apply re-sent the OSC
+  settings even when unchanged, and the server rebound its socket — dropping
+  every passcode session mid-show. It now rebinds only when the port, the
+  network interface or the on/off state changes; allow-list and passcode
+  edits apply in place (a new passcode logs everyone out). Verified in the
+  running app: connected, pressed Apply, the controller's next command was
+  still accepted.
+
 ## Known gaps vs QLab (not done yet)
 
 - **QLab Target cues in *patch* mode**, which retarget an audio patch rather

@@ -148,6 +148,19 @@ fn server_loop(
             // Check for config changes before blocking.
             match config_rx.try_recv() {
                 Ok(Some(new)) => {
+                    // Rebind only when the socket itself must change. Saving
+                    // Preferences re-sends this config even when nothing in it
+                    // changed; rebinding would drop every passcode session
+                    // mid-show.
+                    let new_addr =
+                        std::net::SocketAddr::new(super::net_interface::bind_ip(), new.port);
+                    if new.enabled && new_addr == addr {
+                        if new.passcode != config.passcode {
+                            gate = PasscodeGate::default();
+                        }
+                        config = new;
+                        continue;
+                    }
                     config = new;
                     break;
                 }
