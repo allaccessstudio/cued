@@ -67,3 +67,4 @@ vendor/mpv/
 
 # Release-asset copies downloaded during verification
 latest.json
+_site/

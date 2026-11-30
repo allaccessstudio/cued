@@ -39,4 +39,6 @@ are never recorded or transmitted by Cued.
 
 ## Contact
 
-See SECURITY.md for the maintainer contact.
+Questions: open an issue at https://github.com/allaccessstudio/cued/issues.
+Security or privacy problems you'd rather not post publicly:
+https://github.com/allaccessstudio/cued/security/advisories/new

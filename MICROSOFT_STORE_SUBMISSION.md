@@ -71,13 +71,13 @@ What the Store build changes vs. the direct download:
   > • Imports QLab 4/5 workspaces
   >
   > Cued is free and open-source software under the GNU GPL v3, a fork of the
-  > Inkue project. Source code: <repository URL>.
+  > Inkue project. Source code: https://github.com/allaccessstudio/cued
   > QLab is a trademark of Figure 53, LLC; Cued is not affiliated with Figure 53.
 - **Keywords (max 7):** show control, cue list, theatre, QLab, sound design,
   live events, DMX
-- **Privacy policy URL:** required because the app uses the network — publish
-  PRIVACY.md at a public URL (e.g. GitHub Pages) and paste it.
-- **Support contact / website:** <your support URL or email>
+- **Privacy policy URL:** `https://allaccessstudio.github.io/cued/privacy.html`
+  (published from PRIVACY.md by the *Website* workflow).
+- **Website:** `https://allaccessstudio.github.io/cued/` · **Support:** `https://github.com/allaccessstudio/cued/issues`
 - **Copyright:** © Inkue contributors and Cued contributors. GPL-3.0-or-later.
 - **Licence terms:** select *custom* and link the GPL-3.0 (LICENSE) — the
   Store's standard terms must not be presented as the app's licence, see
