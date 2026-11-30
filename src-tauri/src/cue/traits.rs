@@ -269,7 +269,7 @@ pub trait Cue: Send {
     /// ignore the call (default no-op).
     fn accept_preloaded_audio(
         &mut self,
-        _samples: std::sync::Arc<Vec<f32>>,
+        _samples: std::sync::Arc<crate::engine::sample_store::Samples>,
         _channels: u16,
         _sample_rate: u32,
         _duration: std::time::Duration,
@@ -342,7 +342,14 @@ pub trait Cue: Send {
     /// Used by [`update_cue`](crate::commands::cue_cmds::update_cue) to
     /// preserve decoded samples across cue rebuilds (name/colour/timing
     /// changes must not force a re-decode).  Non-audio cues return `None`.
-    fn extract_decoded_audio(&self) -> Option<(std::sync::Arc<Vec<f32>>, u16, u32, Duration)> {
+    fn extract_decoded_audio(
+        &self,
+    ) -> Option<(
+        std::sync::Arc<crate::engine::sample_store::Samples>,
+        u16,
+        u32,
+        Duration,
+    )> {
         None
     }
 

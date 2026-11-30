@@ -488,10 +488,17 @@ fn light_cue_go_with_unpatched_target_is_a_noop_not_a_crash() {
 
 /// Silent stereo buffer of `ms` milliseconds at 48 kHz, injected straight into
 /// a cue so the test needs no media file and no decoder.
-fn silence(ms: u64) -> (std::sync::Arc<Vec<f32>>, u16, u32, Duration) {
+fn silence(
+    ms: u64,
+) -> (
+    std::sync::Arc<cued_lib::engine::sample_store::Samples>,
+    u16,
+    u32,
+    Duration,
+) {
     let frames = (48_000 * ms / 1000) as usize;
     (
-        std::sync::Arc::new(vec![0.0_f32; frames * 2]),
+        std::sync::Arc::new(vec![0.0_f32; frames * 2].into()),
         2,
         48_000,
         Duration::from_millis(ms),

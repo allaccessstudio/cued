@@ -91,7 +91,7 @@ pub struct AudioCue {
 
     // --- Runtime ---
     /// Pre-decoded samples, loaded by `load()`.
-    decoded_samples: Option<Arc<Vec<f32>>>,
+    decoded_samples: Option<Arc<crate::engine::sample_store::Samples>>,
     decoded_channels: u16,
     decoded_sample_rate: u32,
     /// The voice ID currently in use, if any.
@@ -369,7 +369,7 @@ impl AudioCue {
     /// pushed back into the cue via [`accept_preloaded_audio`].  Delegates to
     /// the shared [`media_decode::decode_audio_track`] so audio files and the
     /// audio track of video containers decode through one code path.
-    pub fn decode_file(path: &Path) -> Result<(Vec<f32>, u16, u32)> {
+    pub fn decode_file(path: &Path) -> Result<(crate::engine::sample_store::Samples, u16, u32)> {
         crate::cue::media_decode::decode_audio_track(path)?
             .ok_or_else(|| anyhow!("No audio track in file: {}", path.display()))
     }
@@ -469,7 +469,7 @@ impl Cue for AudioCue {
 
     fn accept_preloaded_audio(
         &mut self,
-        samples: std::sync::Arc<Vec<f32>>,
+        samples: std::sync::Arc<crate::engine::sample_store::Samples>,
         channels: u16,
         sample_rate: u32,
         duration: std::time::Duration,
@@ -741,7 +741,14 @@ impl Cue for AudioCue {
         self.file_path.as_deref()
     }
 
-    fn extract_decoded_audio(&self) -> Option<(std::sync::Arc<Vec<f32>>, u16, u32, Duration)> {
+    fn extract_decoded_audio(
+        &self,
+    ) -> Option<(
+        std::sync::Arc<crate::engine::sample_store::Samples>,
+        u16,
+        u32,
+        Duration,
+    )> {
         let samples = self.decoded_samples.as_ref()?;
         let duration = self.cached_duration?;
         Some((

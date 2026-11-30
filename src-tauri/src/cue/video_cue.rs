@@ -92,7 +92,7 @@ pub struct VideoCue {
     active_voice_id: Option<VoiceId>,
     /// The video's audio track, decoded to interleaved f32 by `load()` /
     /// background preload.  `None` when the file has no audio track.
-    decoded_samples: Option<Arc<Vec<f32>>>,
+    decoded_samples: Option<Arc<crate::engine::sample_store::Samples>>,
     decoded_channels: u16,
     decoded_sample_rate: u32,
     /// Total media duration — set by [`Cue::set_runtime_duration`] when the
@@ -564,7 +564,7 @@ impl Cue for VideoCue {
 
     fn accept_preloaded_audio(
         &mut self,
-        samples: Arc<Vec<f32>>,
+        samples: Arc<crate::engine::sample_store::Samples>,
         channels: u16,
         sample_rate: u32,
         _duration: Duration,
@@ -861,7 +861,14 @@ impl Cue for VideoCue {
         self.active_voice_id
     }
 
-    fn extract_decoded_audio(&self) -> Option<(Arc<Vec<f32>>, u16, u32, Duration)> {
+    fn extract_decoded_audio(
+        &self,
+    ) -> Option<(
+        Arc<crate::engine::sample_store::Samples>,
+        u16,
+        u32,
+        Duration,
+    )> {
         let samples = self.decoded_samples.as_ref()?;
         let duration = self.cached_duration?;
         Some((

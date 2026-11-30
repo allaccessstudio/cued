@@ -20,6 +20,8 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
+use crate::engine::sample_store::{SampleWriter, Samples};
+
 /// Decode the first audio track of `path` to interleaved f32 samples.
 ///
 /// Returns:
@@ -27,7 +29,7 @@ use symphonia::core::probe::Hint;
 ///   and decoded,
 /// - `Ok(None)` when the container has **no** audio track (e.g. a silent video),
 /// - `Err(..)` on an I/O or decode failure after all fallbacks are exhausted.
-pub fn decode_audio_track(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
+pub fn decode_audio_track(path: &Path) -> Result<Option<(Samples, u16, u32)>> {
     // Try symphonia first (two attempts: gapless on, then off).
     match decode_with_symphonia(path) {
         Ok(r) => return Ok(r),
@@ -51,7 +53,7 @@ pub fn decode_audio_track(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
 #[derive(Clone)]
 pub struct SharedAudio {
     /// Interleaved f32 samples, shared read-only by every cue and voice.
-    pub samples: std::sync::Arc<Vec<f32>>,
+    pub samples: std::sync::Arc<crate::engine::sample_store::Samples>,
     pub channels: u16,
     pub sample_rate: u32,
 }
@@ -68,7 +70,7 @@ impl SharedAudio {
 }
 
 struct CacheEntry {
-    samples: std::sync::Weak<Vec<f32>>,
+    samples: std::sync::Weak<crate::engine::sample_store::Samples>,
     channels: u16,
     sample_rate: u32,
     len: u64,
@@ -87,8 +89,9 @@ fn decode_cache(
 /// file in memory (same path, size and modification time), its buffer is
 /// reused instead of decoding a second full copy.
 ///
-/// Every audio file is decoded to f32 in RAM (≈ 1.4 GB per hour of stereo
-/// 48 kHz). Assigning, duplicating, pasting or relinking a cue used to decode
+/// Every audio file is decoded to f32 (≈ 1.4 GB per hour of stereo 48 kHz;
+/// long ones go to the memory-mapped disk cache, see
+/// [`crate::engine::sample_store`]). Assigning, duplicating, pasting or relinking a cue used to decode
 /// its own copy each time, so a show with the same long file on several cues
 /// — or a cue edited repeatedly — multiplied that (issue #20). The cache holds
 /// only weak references: memory is freed as soon as no cue uses the buffer.
@@ -145,7 +148,7 @@ pub fn decode_audio_shared(path: &Path) -> Result<Option<SharedAudio>> {
 ///
 /// Separating this from [`decode_audio_track`] ensures that [`decode_via_mpv`]
 /// can call it on the temp WAV without risking infinite recursion.
-fn decode_with_symphonia(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
+fn decode_with_symphonia(path: &Path) -> Result<Option<(Samples, u16, u32)>> {
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
@@ -219,7 +222,8 @@ fn decode_with_symphonia(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
         .n_frames
         .map(|n| n as usize * channels as usize)
         .unwrap_or(44_100 * 2 * 60);
-    let mut samples: Vec<f32> = Vec::with_capacity(estimated_samples);
+    // Long tracks stream to the PCM disk cache instead of RAM (issue #20).
+    let mut samples = SampleWriter::new(estimated_samples);
 
     loop {
         let packet = match format.next_packet() {
@@ -309,8 +313,7 @@ fn decode_with_symphonia(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
         }
     }
 
-    samples.shrink_to_fit();
-    Ok(Some((samples, channels, sample_rate)))
+    Ok(Some((samples.finish()?, channels, sample_rate)))
 }
 
 // ---------------------------------------------------------------------------
@@ -322,7 +325,7 @@ fn decode_with_symphonia(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
 ///
 /// libmpv delegates to ffmpeg internally and can handle formats symphonia cannot
 /// (MP2, unusual MPEG variants, some AAC-in-MP3 wrappers, etc.).
-fn decode_via_mpv(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
+fn decode_via_mpv(path: &Path) -> Result<Option<(Samples, u16, u32)>> {
     use crate::engine::mpv_sys::{MpvLib, MPV_EVENT_END_FILE, MPV_EVENT_SHUTDOWN};
     use std::ffi::CString;
 

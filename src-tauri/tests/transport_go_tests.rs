@@ -570,7 +570,7 @@ fn preloaded_audio(reg: &CueRegistry) -> Box<dyn Cue> {
     let mut c = reg.create(&CueType::Audio).unwrap();
     // Long duration so nothing auto-completes by wall clock during the test.
     c.accept_preloaded_audio(
-        Arc::new(vec![0.0f32; 4800]),
+        Arc::new(vec![0.0f32; 4800].into()),
         1,
         48_000,
         Duration::from_secs(30),

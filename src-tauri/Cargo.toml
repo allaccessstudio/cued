@@ -21,6 +21,8 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Memory-mapped PCM disk cache for long audio files (engine/sample_store.rs)
+memmap2 = "0.9"
 tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"

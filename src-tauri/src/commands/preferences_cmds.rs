@@ -578,7 +578,7 @@ fn play_beep_via_engine(sample_rate: u32, state: &State<'_, AppState>) -> Result
     use crate::engine::voice::Voice;
     use std::sync::Arc;
 
-    let samples = Arc::new(build_beep(sample_rate, 2));
+    let samples = Arc::new(build_beep(sample_rate, 2).into());
     let voice = Voice::new(samples, 2, sample_rate, 1.0, 0.0);
     state
         .audio_engine

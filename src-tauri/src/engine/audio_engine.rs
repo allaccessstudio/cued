@@ -611,6 +611,7 @@ impl AudioEngine {
         self.check_channel_bounds(&voice, self.output_channels());
         let id = voice.id;
         let arc = Arc::new(voice);
+        crate::engine::sample_store::prefetch::watch(&arc);
         arc.set_playing();
 
         self.voices
@@ -633,6 +634,7 @@ impl AudioEngine {
         self.check_channel_bounds(&voice, self.output_channels());
         let id = voice.id;
         let arc = Arc::new(voice);
+        crate::engine::sample_store::prefetch::watch(&arc);
         arc.set_paused();
 
         self.voices
@@ -774,6 +776,7 @@ impl AudioEngine {
         self.check_channel_bounds(&voice, stream.channels);
         let id = voice.id;
         let arc = Arc::new(voice);
+        crate::engine::sample_store::prefetch::watch(&arc);
         if start {
             arc.set_playing();
         } else {
@@ -939,6 +942,7 @@ impl AudioEngine {
 
         let id = voice.id;
         let arc = Arc::new(voice);
+        crate::engine::sample_store::prefetch::watch(&arc);
         arc.set_playing();
         self.voices
             .push(Arc::clone(&arc))
@@ -2315,7 +2319,7 @@ mod tests {
 
     /// Build a minimal Voice with `n_frames` of silence at the given sample rate.
     fn make_voice(n_frames: usize, channels: u16, sample_rate: u32, rate: f32) -> Arc<Voice> {
-        let samples = Arc::new(vec![0.0f32; n_frames * channels as usize]);
+        let samples = Arc::new(vec![0.0f32; n_frames * channels as usize].into());
         let v = Voice::new(samples, channels, sample_rate, 1.0, 0.0);
         v.inner.set_rate(rate);
         v.set_playing();
@@ -2663,7 +2667,7 @@ mod tests {
 
     /// A voice whose PCM is a steady 0.5 tone (non-silent) for contrast tests.
     fn make_tone_voice(n_frames: usize, sr: u32) -> Arc<Voice> {
-        let samples = Arc::new(vec![0.5f32; n_frames * 2]);
+        let samples = Arc::new(vec![0.5f32; n_frames * 2].into());
         let v = Voice::new(samples, 2, sr, 1.0, 0.0);
         v.set_playing();
         Arc::new(v)

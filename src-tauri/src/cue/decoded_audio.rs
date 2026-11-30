@@ -16,7 +16,12 @@ use crate::cue::traits::Cue;
 use crate::cue::types::CueId;
 
 /// Decoded interleaved samples plus (channels, sample rate Hz, total duration).
-pub type DecodedAudio = (Arc<Vec<f32>>, u16, u32, Duration);
+pub type DecodedAudio = (
+    Arc<crate::engine::sample_store::Samples>,
+    u16,
+    u32,
+    Duration,
+);
 
 /// Decoded audio of a cue and every descendant, keyed by cue id.
 pub type DecodedAudioMap = HashMap<CueId, DecodedAudio>;
@@ -142,7 +147,12 @@ mod tests {
 
     fn decode_first_child(group: &mut Box<dyn Cue>) -> CueId {
         let child = &mut group.child_cues_mut().unwrap()[0];
-        child.accept_preloaded_audio(Arc::new(vec![0.0; 8]), 2, 48_000, Duration::from_millis(1));
+        child.accept_preloaded_audio(
+            Arc::new(vec![0.0; 8].into()),
+            2,
+            48_000,
+            Duration::from_millis(1),
+        );
         child.id()
     }
 

@@ -126,6 +126,8 @@ pub fn run() {
             // at startup (window is shown immediately — no first-GO freeze).
             // ----------------------------------------------------------------
             crate::bundled_fonts::ensure_installed();
+            // Leftover PCM cache files (long-audio disk cache) from an abnormal exit.
+            std::thread::spawn(crate::engine::sample_store::sweep_stale_cache);
             let machine_config = crate::machine_config::load();
             // Inject the machine's buffer size into the workspace AudioPreferences
             // so CueContext can pass it to ensure_input_feed for Mic Cues.

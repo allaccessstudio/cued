@@ -375,8 +375,9 @@ impl LiveSource {
 pub struct Voice {
     pub id: VoiceId,
 
-    /// Fully decoded PCM samples, interleaved (L, R, L, R, …).
-    pub samples: Arc<Vec<f32>>,
+    /// Fully decoded PCM samples, interleaved (L, R, L, R, …) — in RAM, or
+    /// memory-mapped from the PCM disk cache for long files.
+    pub samples: Arc<crate::engine::sample_store::Samples>,
 
     /// Number of channels in `samples` (1 = mono, 2 = stereo).
     pub channels: u16,
@@ -422,7 +423,7 @@ use std::sync::atomic::AtomicU64;
 impl Voice {
     /// Create a new idle voice from pre-decoded samples.
     pub fn new(
-        samples: Arc<Vec<f32>>,
+        samples: Arc<crate::engine::sample_store::Samples>,
         channels: u16,
         sample_rate: u32,
         gain: f32,
@@ -464,7 +465,7 @@ impl Voice {
     pub fn new_live(live: LiveSource, sample_rate: u32, gain: f32, pan: f32) -> Self {
         Self {
             id: Uuid::new_v4(),
-            samples: Arc::new(Vec::new()),
+            samples: Arc::new(crate::engine::sample_store::Samples::empty()),
             channels: 2,
             sample_rate,
             frame_pos: AtomicU64::new(0),
