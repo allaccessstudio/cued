@@ -17,6 +17,7 @@ import { FixturePatch } from "./FixturePatch";
 import { FixtureDashboard } from "./FixtureDashboard";
 import { GroupManager } from "./GroupManager";
 import { DragNumber } from "../common/DragNumber";
+import { Select } from "../common/Select";
 
 export function LightingPanel({ onClose }: { onClose: () => void }) {
   const [outputs, setOutputs] = useState<UniverseOutput[]>([]);
@@ -94,14 +95,14 @@ export function LightingPanel({ onClose }: { onClose: () => void }) {
                 onChange={(e) => updateOutput(i, { universe: Number(e.target.value) })}
                 style={{ ...numStyle, width: 52 }}
               />
-              <select
+              <Select
                 value={o.protocol}
                 onChange={(e) => updateOutput(i, { protocol: e.target.value as OutputProtocol })}
                 style={selStyle}
               >
                 <option value="Sacn">sACN</option>
                 <option value="ArtNet">Art-Net</option>
-              </select>
+              </Select>
               <input
                 type="text"
                 placeholder={o.protocol === "Sacn" ? "multicast" : "dest IP (required)"}

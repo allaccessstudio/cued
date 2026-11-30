@@ -182,3 +182,7 @@
 }
 .cued-inspector-columns > * { break-inside: avoid; }
 .cued-inspector-columns .cued-section { display: inline-block; width: 100%; vertical-align: top; }
+
+/* Native controls (scrollbars, date/number inputs) follow the theme. */
+:root, :root[data-theme="dark"], :root[data-theme="navy"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }

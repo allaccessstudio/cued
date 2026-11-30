@@ -4,6 +4,7 @@ import { listSystemFonts } from "../../lib/commands";
 import { Field, inputStyle } from "./Field";
 import { DragNumber } from "../common/DragNumber";
 import { OutputPicker } from "./OutputPicker";
+import { Select } from "../common/Select";
 
 const POSITION_GRID: { value: TextPosition; label: string }[] = [
   { value: "top_left",      label: "↖" },
@@ -49,7 +50,7 @@ export function TextTab({
       </Field>
 
       <Field label="Font">
-        <select
+        <Select
           value={cue.font}
           onChange={(e) => void onSave({ font: e.target.value })}
           style={inputStyle}
@@ -57,7 +58,7 @@ export function TextTab({
           {(fonts.length > 0 ? fonts : [cue.font]).map((f) => (
             <option key={f} value={f}>{f}</option>
           ))}
-        </select>
+        </Select>
       </Field>
 
       <OutputPicker value={cue.output_id ?? null} onChange={(output_id) => void onSave({ output_id })} />

@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getSyncConfig, getSyncStatus, setSyncConfig } from "../../lib/commands";
 import type { SyncConfig, SyncRole, SyncStatus } from "../../lib/types";
 import { syncDetail } from "./syncText";
+import { Select } from "../common/Select";
 
 const field: React.CSSProperties = {
   background: "var(--wc-bg-input)", border: "1px solid var(--wc-border-strong)", borderRadius: 6,
@@ -44,15 +45,15 @@ export function SyncSection() {
       </div>
       <div style={row}>
         <span style={label}>This computer is</span>
-        <select
-          style={field}
+        <Select
+          style={{ ...field, width: 200 }}
           value={cfg.role}
           onChange={(e) => setCfg({ ...cfg, role: e.target.value as SyncRole })}
         >
           <option value="off">On its own</option>
           <option value="main">The main</option>
           <option value="backup">A backup</option>
-        </select>
+        </Select>
       </div>
       {cfg.role === "backup" && (
         <div style={row}>

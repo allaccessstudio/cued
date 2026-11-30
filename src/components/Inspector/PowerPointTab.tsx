@@ -4,6 +4,7 @@
 
 import type { PowerPointCueData, PptAction } from "../../lib/types";
 import { Field, Section, inputStyle } from "./Field";
+import { Select } from "../common/Select";
 
 const ACTIONS: { value: PptAction; label: string }[] = [
   { value: "next", label: "Next (build or slide)" },
@@ -26,7 +27,7 @@ export function PowerPointTab({
   return (
     <Section title="PowerPoint">
       <Field label="Action">
-        <select
+        <Select
           style={inputStyle}
           value={action}
           onChange={(e) => onSave({ ppt_action: e.target.value as PptAction })}
@@ -34,7 +35,7 @@ export function PowerPointTab({
           {ACTIONS.map((a) => (
             <option key={a.value} value={a.value}>{a.label}</option>
           ))}
-        </select>
+        </Select>
       </Field>
       {action === "go_to_slide" && (
         <Field label="Slide">
