@@ -228,7 +228,7 @@ export function LightTab({ cue, onSave }: Props) {
       </Field>
 
       <div style={{ display: "flex", alignItems: "center", margin: "14px 0 8px" }}>
-        <div style={{ flex: 1, fontSize: 11, color: "var(--wc-text-muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Targets</div>
+        <div style={{ flex: 1, fontSize: 11, color: "var(--wc-text-muted)",  }}>Targets</div>
         <button
           style={{ ...btnStyle, color: "#fbbf24", borderColor: "#a16207" }}
           onClick={handleCapture}

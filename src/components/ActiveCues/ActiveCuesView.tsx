@@ -150,7 +150,7 @@ export function ActiveCuesView() {
         background: "var(--wc-bg-surface)",
         flexShrink: 0,
       }}>
-        <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", color: "var(--wc-text-muted)", textTransform: "uppercase" }}>
+        <span style={{ fontSize: 10, fontWeight: 700, color: "var(--wc-text-muted)" }}>
           Active
         </span>
         <span style={{

@@ -66,7 +66,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
     <div style={{ marginBottom: 24 }}>
       <div style={{
         fontSize: 11, fontWeight: 600, color: "var(--wc-text-muted)",
-        textTransform: "uppercase", letterSpacing: "0.07em",
+        
         marginBottom: 10, paddingBottom: 5,
         borderBottom: "1px solid var(--wc-border)",
       }}>

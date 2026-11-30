@@ -143,7 +143,7 @@ export function CtxHeader({ children }: { children: ReactNode }) {
     <div
       style={{
         padding: "4px 16px 6px 30px", fontSize: 11, color: "var(--wc-text-muted)",
-        textTransform: "uppercase", letterSpacing: "0.05em", whiteSpace: "nowrap",
+         whiteSpace: "nowrap",
       }}
     >
       {children}

@@ -189,7 +189,7 @@ export function LightingPanel({ onClose }: { onClose: () => void }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ color: "var(--wc-text-muted)", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5 }}>{title}</div>
+      <div style={{ color: "var(--wc-text-muted)", fontSize: 10,  }}>{title}</div>
       {children}
     </div>
   );

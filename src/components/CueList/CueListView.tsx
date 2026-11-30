@@ -112,7 +112,7 @@ function ColumnMenu({
           minWidth: menuW, boxShadow: "0 4px 16px rgba(0,0,0,0.6)",
         }}
       >
-        <div style={{ padding: "2px 12px 6px", fontSize: 10, color: "var(--wc-text-muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+        <div style={{ padding: "2px 12px 6px", fontSize: 10, color: "var(--wc-text-muted)",  }}>
           Columns
         </div>
         {items.map((d) => (
@@ -1054,8 +1054,7 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
             alignItems: "center",
             fontSize: 11,
             color: "var(--wc-text-muted)",
-            textTransform: "uppercase",
-            letterSpacing: "0.05em",
+            
             userSelect: "none",
           }}
         >

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { go, stopAll, pauseCue, resumeCue, setMasterVolume, getPreferences, openMixerWindow } from "../../lib/commands";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { flattenCues } from "../../lib/cueTree";
 import { useTransportStore } from "../../stores/transportStore";
 import { OscMonitor } from "../Osc/OscMonitor";
 import { LightingPanel } from "../Lighting/LightingPanel";
@@ -199,7 +200,8 @@ function VolumeRow({
 const OSC_ACTIVITY_MS = 300;
 
 export function TransportBar({ onRefresh }: Props) {
-  const { cues } = useWorkspaceStore();
+  const { cues, playheadCueId } = useWorkspaceStore();
+  const nextCue = playheadCueId ? flattenCues(cues).find((c) => c.id === playheadCueId) : undefined;
   const { masterPeakL, masterPeakR, oscActivityAt } = useTransportStore();
 
   const [volumeDb, setVolumeDb] = useState(0);
@@ -324,9 +326,9 @@ export function TransportBar({ onRefresh }: Props) {
         alignItems: "center",
         gap: 12,
         padding: "0 16px",
-        background: "var(--wc-bg-deepest)",
-        borderTop: "2px solid var(--wc-border)",
-        height: 96,
+        background: "var(--wc-bg-surface)",
+        borderTop: "1px solid var(--wc-border)",
+        height: 88,
         flexShrink: 0,
       }}
     >
@@ -341,11 +343,11 @@ export function TransportBar({ onRefresh }: Props) {
           background: "#16a34a",
           color: "white",
           border: "none",
-          borderRadius: 8,
+          borderRadius: 10,
           cursor: "pointer",
           letterSpacing: "0.12em",
-          boxShadow: "0 2px 12px #16a34a99",
-          minWidth: 100,
+          boxShadow: "0 1px 0 rgba(255,255,255,0.18) inset, 0 4px 14px rgba(22,163,74,0.35)",
+          minWidth: 120,
           flexShrink: 0,
         }}
       >
@@ -371,7 +373,7 @@ export function TransportBar({ onRefresh }: Props) {
           background: "#991b1b",
           color: "white",
           border: "none",
-          borderRadius: 8,
+          borderRadius: 10,
           cursor: "grab",
           flexShrink: 0,
           userSelect: "none",
@@ -389,12 +391,12 @@ export function TransportBar({ onRefresh }: Props) {
           padding: "14px 22px",
           fontSize: 18,
           fontWeight: 600,
-          background: pauseDisabled ? "var(--wc-bg-surface)" : "#38bdf8",
+          background: pauseDisabled ? "transparent" : "#0284c7",
           color: pauseDisabled ? "var(--wc-text-faint)" : "white",
-          border: "none",
-          borderRadius: 8,
+          border: pauseDisabled ? "1px solid var(--wc-border)" : "1px solid transparent",
+          borderRadius: 10,
           cursor: pauseDisabled ? "default" : "pointer",
-          boxShadow: pauseDisabled ? "none" : "0 2px 12px #38bdf899",
+          boxShadow: "none",
           flexShrink: 0,
           userSelect: "none",
         }}
@@ -405,7 +407,25 @@ export function TransportBar({ onRefresh }: Props) {
       {/* Running cue info */}
       <div style={{ flex: 1, overflow: "hidden" }}>
         {runningCues.length === 0 ? (
-          <span style={{ color: "var(--wc-border-strong)", fontSize: 18, fontWeight: 600 }}>Idle</span>
+          // Idle: show what GO will fire — the one thing an operator needs here.
+          nextCue ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+              <span style={{ fontSize: 12, color: "var(--wc-text-muted)" }}>Next on GO</span>
+              <span
+                style={{
+                  fontSize: 18, fontWeight: 600, color: "var(--wc-text-bright)",
+                  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+                }}
+              >
+                {nextCue.number ? <span style={{ color: "var(--wc-text-secondary)" }}>{nextCue.number}  </span> : null}
+                {nextCue.name || "Untitled cue"}
+              </span>
+            </div>
+          ) : (
+            <span style={{ color: "var(--wc-text-muted)", fontSize: 14 }}>
+              {cues.length === 0 ? "Add a cue to get started" : "End of the cue list"}
+            </span>
+          )
         ) : (
           runningCues.slice(0, 3).map((c) => (
             <div
@@ -448,61 +468,38 @@ export function TransportBar({ onRefresh }: Props) {
 
       {/* OSC activity indicator — click to open/close monitor */}
       <button
-        title="OSC activity — click to open monitor"
+        className="cued-quick"
+        aria-pressed={oscMonitorOpen}
+        title="OSC monitor — the light flashes when a message arrives"
         onClick={() => setOscMonitorOpen((v) => !v)}
-        style={{
-          width: 14,
-          height: 14,
-          borderRadius: "50%",
-          background: oscMonitorOpen ? "var(--wc-accent)" : oscActive ? "#4ade80" : "var(--wc-bg-surface)",
-          border: `1px solid ${oscMonitorOpen ? "var(--wc-accent)" : "var(--wc-border-strong)"}`,
-          flexShrink: 0,
-          transition: "background 0.1s",
-          cursor: "pointer",
-          padding: 0,
-        }}
-      />
+      >
+        <span
+          className="dot"
+          aria-hidden
+          style={{ background: oscActive ? "#4ade80" : "var(--wc-border-strong)", transition: "background 0.1s" }}
+        />
+        OSC
+      </button>
       {oscMonitorOpen && <OscMonitor onClose={() => setOscMonitorOpen(false)} />}
 
       {/* DMX lighting panel toggle */}
       <button
-        title="DMX lighting (sACN / Art-Net)"
+        className="cued-quick"
+        aria-pressed={lightingOpen}
+        title="Lighting: DMX levels over sACN / Art-Net"
         onClick={() => setLightingOpen((v) => !v)}
-        style={{
-          fontSize: 10,
-          fontWeight: 700,
-          letterSpacing: 0.5,
-          padding: "2px 7px",
-          borderRadius: 4,
-          background: lightingOpen ? "#a855f7" : "var(--wc-bg-surface)",
-          border: `1px solid ${lightingOpen ? "#a855f7" : "var(--wc-border-strong)"}`,
-          color: lightingOpen ? "#0b0118" : "var(--wc-text-secondary)",
-          flexShrink: 0,
-          cursor: "pointer",
-        }}
       >
-        DMX
+        Lighting
       </button>
       {lightingOpen && <LightingPanel onClose={() => setLightingOpen(false)} />}
 
       {/* Floating output mixer */}
       <button
-        title="Output mixer (per-patch faders + meters)"
+        className="cued-quick"
+        title="Mixer: a fader and meter for each output patch (opens a window)"
         onClick={() => void openMixerWindow().catch(console.error)}
-        style={{
-          fontSize: 10,
-          fontWeight: 700,
-          letterSpacing: 0.5,
-          padding: "2px 7px",
-          borderRadius: 4,
-          background: "var(--wc-bg-surface)",
-          border: "1px solid var(--wc-border-strong)",
-          color: "var(--wc-text-secondary)",
-          flexShrink: 0,
-          cursor: "pointer",
-        }}
       >
-        MIX
+        Mixer
       </button>
 
       {/* Meter + slider block */}

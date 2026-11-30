@@ -21,7 +21,7 @@ const inputStyle: React.CSSProperties = {
 
 const labelStyle: React.CSSProperties = {
   fontSize: 10, fontWeight: 600, color: "var(--wc-text-muted)",
-  textTransform: "uppercase", letterSpacing: "0.07em",
+  
   marginBottom: 10, paddingBottom: 5,
   borderBottom: "1px solid var(--wc-border)",
 };

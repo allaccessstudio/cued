@@ -33,14 +33,14 @@ export const DEFAULT_COLUMNS: ColumnDef[] = [
   { id: "playhead",  label: "▶",      defaultWidth: 28,  minWidth: 24, fixed: true,  resizable: false },
   { id: "led",       label: "",        defaultWidth: 20,  minWidth: 16, fixed: true,  resizable: false },
   { id: "number",    label: "#",       defaultWidth: 60,  minWidth: 36, fixed: false, resizable: true  },
-  { id: "name",      label: "Name",    defaultWidth: 200, minWidth: 80, fixed: true,  resizable: true  },
+  { id: "name",      label: "Name",    defaultWidth: 280, minWidth: 80, fixed: true,  resizable: true  },
   { id: "notes",     label: "Notes",   defaultWidth: 220, minWidth: 60, fixed: false, resizable: true  },
   { id: "target",    label: "Target",  defaultWidth: 180, minWidth: 80, fixed: false, resizable: true  },
   { id: "output",    label: "Output",  defaultWidth: 90,  minWidth: 50, fixed: false, resizable: true  },
   { id: "type",      label: "T",       defaultWidth: 32,  minWidth: 28, fixed: false, resizable: true  },
-  { id: "pre_wait",  label: "Pre-W",   defaultWidth: 64,  minWidth: 48, fixed: false, resizable: true  },
-  { id: "duration",  label: "Dur",     defaultWidth: 64,  minWidth: 48, fixed: false, resizable: true  },
-  { id: "post_wait", label: "Post-W",  defaultWidth: 64,  minWidth: 48, fixed: false, resizable: true  },
+  { id: "pre_wait",  label: "Pre-wait", defaultWidth: 76, minWidth: 48, fixed: false, resizable: true  },
+  { id: "duration",  label: "Duration", defaultWidth: 76, minWidth: 48, fixed: false, resizable: true  },
+  { id: "post_wait", label: "Post-wait", defaultWidth: 76, minWidth: 48, fixed: false, resizable: true  },
   { id: "continue",  label: "C",       defaultWidth: 36,  minWidth: 28, fixed: false, resizable: true  },
 ];
 
@@ -61,7 +61,9 @@ export interface ColumnConfig {
 
 export const DEFAULT_COLUMN_CONFIG: ColumnConfig = {
   widths: {},
-  hidden: {},
+  // A first-run list shows what running a show needs; Notes and Output are a
+  // right-click away (column menu). Saved layouts are untouched.
+  hidden: { notes: true, output: true },
   order: DEFAULT_ORDER,
 };
 

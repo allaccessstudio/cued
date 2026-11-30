@@ -42,7 +42,7 @@ export function Field({
   );
 }
 
-/** Card grouping related fields under an uppercase micro-title. */
+/** Card grouping related fields under a small title. */
 export function Section({
   title,
   children,
@@ -68,7 +68,6 @@ export function Section({
           fontSize: 10,
           fontWeight: 700,
           letterSpacing: "0.07em",
-          textTransform: "uppercase",
           color: "var(--wc-text-muted)",
           marginBottom: hint ? 2 : 8,
         }}

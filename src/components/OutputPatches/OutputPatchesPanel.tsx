@@ -134,7 +134,7 @@ export function OutputPatchesPanel({ backend }: { backend?: string }) {
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
-        <span style={{ fontSize: 11, fontWeight: 600, color: "var(--wc-text-muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+        <span style={{ fontSize: 11, fontWeight: 600, color: "var(--wc-text-muted)",  }}>
           Output Patches
         </span>
         <button style={{ ...btnStyle, marginLeft: "auto" }} onClick={() => void handleAdd()}>
