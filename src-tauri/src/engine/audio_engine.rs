@@ -516,6 +516,30 @@ impl AudioEngine {
         self.restart(config)
     }
 
+    /// Like [`Self::apply_user_config`], but leaves a healthy stream alone when
+    /// the operator re-applies the config it is already running (Preferences →
+    /// Apply re-sends it whatever was edited): reopening the stream would cause
+    /// an audible dropout mid-show for nothing. Returns `true` when it
+    /// restarted. A failed, fallen-back or silent engine is always reopened,
+    /// so Apply still works as "retry the device".
+    pub fn apply_user_config_if_changed(&self, config: &MachineAudioConfig) -> Result<bool> {
+        let same =
+            self.desired_config.lock().ok().is_some_and(|d| {
+                serde_json::to_value(&*d).ok() == serde_json::to_value(config).ok()
+            });
+        let healthy = !self.in_fallback.load(std::sync::atomic::Ordering::Relaxed)
+            && !self
+                .stream_failed
+                .lock()
+                .map(|f| f.load(std::sync::atomic::Ordering::Relaxed))
+                .unwrap_or(true)
+            && self._stream.lock().map(|s| s.is_some()).unwrap_or(false);
+        if same && healthy {
+            return Ok(false);
+        }
+        self.apply_user_config(config).map(|()| true)
+    }
+
     /// Automatically fall back to the system default after the desired device was
     /// lost, keeping the show audible.
     ///

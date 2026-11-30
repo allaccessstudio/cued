@@ -112,12 +112,17 @@ pub fn update_machine_audio_config(
     crate::machine_config::save(&config).map_err(|e| e.to_string())?;
 
     // Record this as the operator's desired device (clears any auto-fallback +
-    // its banner) and re-open the stream on it.
-    state
+    // its banner) and re-open the stream on it — unless it is already running
+    // exactly this config: Preferences → Apply sends it whatever was edited,
+    // and a needless reopen is an audible dropout mid-show.
+    let restarted = state
         .audio_engine
-        .apply_user_config(&config)
+        .apply_user_config_if_changed(&config)
         .map_err(|e| e.to_string())?;
     crate::health::clear("audio-device");
+    if !restarted {
+        return Ok(());
+    }
 
     let new_buffer_size = config.buffer_size;
     {

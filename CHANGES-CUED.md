@@ -216,6 +216,14 @@ green tint with D3D11 hwdec, software-decode fallback (1.3.2) · #7 megathread
   running app: connected, pressed Apply, the controller's next command was
   still accepted.
 
+- **No audio dropout on Preferences → Apply.** Apply always reopened the
+  audio stream, even when no audio setting changed. Running cues survived,
+  but the output went silent for the reopen. The engine now keeps a healthy
+  stream that is already on the applied config; a failed, fallen-back or
+  silent engine is still reopened, so Apply still retries the device.
+  *Not measured* — the build machine has no audio device; worth a listen on
+  real hardware.
+
 ## Known gaps vs QLab (not done yet)
 
 - **QLab Target cues in *patch* mode**, which retarget an audio patch rather
