@@ -44,6 +44,8 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # tauri build refuses mismatched crate/npm versions; catch it here, not at release.
+      - run: python3 scripts/check_tauri_versions.py
       - run: pnpm build
       - run: pnpm test
       # Store build of the frontend (no self-updater UI) must also compile.
