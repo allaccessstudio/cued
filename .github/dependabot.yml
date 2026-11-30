@@ -6,6 +6,10 @@ updates:
     directory: /src-tauri
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    ignore:
+      # Pinned in Cargo.toml: 0.1.65 pulls windows-core 0.62, which conflicts
+      # with cpal's windows 0.61 on Windows builds.
+      - dependency-name: iana-time-zone
     groups:
       rust-minor:
         update-types: [minor, patch]
