@@ -3,11 +3,8 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { restoreAudioDevice } from "../../lib/commands";
 import type { HealthAlert, HealthLevel } from "../../lib/types";
 
-const LEVEL_STYLE: Record<HealthLevel, { bg: string; border: string; fg: string; icon: string }> = {
-  error:   { bg: "rgba(239,68,68,0.16)",  border: "rgba(239,68,68,0.55)",  fg: "#fca5a5", icon: "●" },
-  warning: { bg: "rgba(251,191,36,0.16)", border: "rgba(251,191,36,0.55)", fg: "#fcd34d", icon: "⚠" },
-  info:    { bg: "rgba(56,189,248,0.16)", border: "rgba(56,189,248,0.55)", fg: "#7dd3fc", icon: "ℹ" },
-};
+// Colors come from theme tokens in styles/chrome.css (readable on light too).
+const LEVEL_ICON: Record<HealthLevel, string> = { error: "●", warning: "⚠", info: "ℹ" };
 
 /** Maps a backend action id to the command that resolves it. */
 const ACTIONS: Record<string, () => Promise<void>> = {
@@ -48,52 +45,24 @@ export function HealthBanner() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
-      {visible.map((a) => {
-        const s = LEVEL_STYLE[a.level];
-        return (
-          <div
-            key={a.key}
-            style={{
-              display: "flex", alignItems: "center", gap: 10,
-              padding: "5px 8px 5px 12px", fontSize: 12,
-              background: s.bg, borderBottom: `1px solid ${s.border}`, color: s.fg,
-            }}
+    <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }} role="status">
+      {visible.map((a) => (
+        <div key={a.key} className="cued-health" data-level={a.level}>
+          <span aria-hidden style={{ flexShrink: 0, fontSize: 10 }}>{LEVEL_ICON[a.level]}</span>
+          <span className="msg" title={a.message}>{a.message}</span>
+          {a.action && a.action_label && (
+            <button onClick={() => void runAction(a)}>{a.action_label}</button>
+          )}
+          <button
+            className="x"
+            onClick={() => setDismissed((prev) => new Set(prev).add(sig(a)))}
+            title="Dismiss"
+            aria-label="Dismiss"
           >
-            <span style={{ flexShrink: 0, fontSize: 10 }}>{s.icon}</span>
-            <span
-              title={a.message}
-              style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-            >
-              {a.message}
-            </span>
-            {a.action && a.action_label && (
-              <button
-                onClick={() => void runAction(a)}
-                style={{
-                  flexShrink: 0,
-                  background: "rgba(255,255,255,0.10)", border: `1px solid ${s.border}`,
-                  borderRadius: 5, color: s.fg, cursor: "pointer",
-                  fontSize: 11, padding: "2px 10px",
-                }}
-              >
-                {a.action_label}
-              </button>
-            )}
-            <button
-              onClick={() => setDismissed((prev) => new Set(prev).add(sig(a)))}
-              title="Dismiss"
-              style={{
-                flexShrink: 0, width: 20, height: 20, lineHeight: "18px",
-                background: "transparent", border: "none", color: s.fg,
-                cursor: "pointer", fontSize: 15, opacity: 0.7, padding: 0,
-              }}
-            >
-              ×
-            </button>
-          </div>
-        );
-      })}
+            ×
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

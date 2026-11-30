@@ -32,6 +32,7 @@ import { confirmScriptCues } from "./lib/scriptTrust";
 import { SELF_UPDATE } from "./lib/channel";
 import type { CueSummary } from "./lib/types";
 import { COMMAND_CUE_TYPES, CUE_TYPE_COLORS } from "./lib/types";
+import { AddCuePalette, type AddCueItem } from "./components/Toolbar/AddCuePalette";
 
 // ---------------------------------------------------------------------------
 // Recent files
@@ -1227,6 +1228,31 @@ export default function App() {
       }),
     );
   };
+  // Everything the Add cue palette offers, grouped by what the cue does.
+  const addCueItems: AddCueItem[] = [
+    { type: "audio", label: "Audio", hint: "Play a sound file", group: "Media", keywords: "sound music wav mp3", shortcut: "Ctrl+N", onAdd: handleAddAudio },
+    { type: "video", label: "Video", hint: "Play a movie on a screen", group: "Media", keywords: "movie film mp4", onAdd: handleAddVideo },
+    { type: "image", label: "Image", hint: "Show a still picture", group: "Media", keywords: "picture photo still png jpg", onAdd: handleAddImage },
+    { type: "text", label: "Text", hint: "Put words on a screen", group: "Media", keywords: "title caption surtitle", onAdd: handleAddText },
+    { type: "camera", label: "Camera", hint: "Show a live camera", group: "Media", keywords: "cam live feed webcam", onAdd: handleAddCamera },
+    { type: "mic", label: "Mic", hint: "Route a live input", group: "Media", keywords: "microphone input live", onAdd: handleAddMic },
+    { type: "group", label: "Group", hint: "Hold cues together", group: "Control", keywords: "folder playlist random", onAdd: handleAddGroup },
+    { type: "wait", label: "Wait", hint: "Pause the sequence", group: "Control", keywords: "delay", onAdd: handleAddWait },
+    { type: "fade", label: "Fade", hint: "Fade level or picture", group: "Control", keywords: "volume opacity crossfade", onAdd: handleAddFade },
+    { type: "stop", label: "Stop", hint: "Stop other cues", group: "Control", keywords: "end kill", onAdd: handleAddStop },
+    { type: "devamp", label: "Devamp", hint: "Leave a vamp or loop", group: "Control", keywords: "loop slice release", onAdd: handleAddDevamp },
+    { type: "memo", label: "Memo", hint: "A note in the list", group: "Control", keywords: "note comment", onAdd: handleAddMemo },
+    { type: "light", label: "Light", hint: "Set DMX lighting levels", group: "Show control", keywords: "dmx lighting artnet sacn", onAdd: handleAddLight },
+    { type: "midi", label: "MIDI", hint: "Send a MIDI or MSC message", group: "Show control", keywords: "note cc msc sysex", onAdd: handleAddMidi },
+    { type: "midi_file", label: "MIDI File", hint: "Play a .mid file", group: "Show control", keywords: "smf sequence", onAdd: handleAddMidiFile },
+    { type: "osc", label: "Network", hint: "Send OSC or UDP", group: "Show control", keywords: "osc udp network", onAdd: handleAddOsc },
+    { type: "timecode", label: "Timecode", hint: "Generate LTC or MTC", group: "Show control", keywords: "tc ltc mtc smpte", onAdd: handleAddTimecode },
+    ...COMMAND_CUE_TYPES.map(({ type, label, hint }) => ({
+      type, label, hint, group: "Cues that act on cues" as const, keywords: "command",
+      onAdd: () => void handleAddCommand(type),
+    })),
+  ];
+
 
   const titleBarName = workspaceInfo
     ? `${workspaceInfo.name}${workspaceInfo.is_modified ? " •" : ""}`
@@ -1338,21 +1364,13 @@ export default function App() {
       {preflightOpen && <PreflightModal onClose={() => setPreflightOpen(false)} />}
       {logsOpen && <LogViewerModal onClose={() => setLogsOpen(false)} />}
 
-      {/* Custom title bar — two rows: Row 1 holds the window controls, menus and a
-          full-width drag area; Row 2 holds the cue toolbar.  Splitting them means
-          the toolbar can never squeeze the drag area down to an ungrabbable sliver
-          when the window is narrow (the previous single-row layout collapsed it to
-          ~40px, so only the "Cued" label was draggable).  No drag-region on the
-          row containers so menus/buttons keep working on Linux/WebKitGTK. */}
-      <div
-        style={{
-          display: "flex", flexDirection: "column",
-          background: "var(--wc-bg-surface)", borderBottom: "1px solid var(--wc-border)",
-          flexShrink: 0, userSelect: "none", WebkitUserSelect: "none",
-        }}
-      >
-        {/* Row 1 — window controls, File/View menus, draggable workspace title */}
-        <div style={{ display: "flex", alignItems: "center", height: 36, padding: "0 12px", gap: 12 }}>
+      {/* Header — one row: window controls and menus, the draggable workspace
+          title (flex: 1, never squeezed below 120 px so the window stays
+          grabbable), then cue creation and the Inspector toggle. The old second
+          row of seventeen "+ type" buttons is now the Add cue palette. No
+          drag-region on the row itself so menus/buttons keep working on
+          Linux/WebKitGTK. */}
+      <header className="cued-header">
         <WindowControls />
         <FileMenu
           onSave={() => void handleSave()}
@@ -1381,10 +1399,11 @@ export default function App() {
         />
         <ActionMenu onDone={handleRefresh} />
 
+        <span className="cued-header-sep" aria-hidden />
         {/* Drag region: app name + workspace name */}
         <div
           data-tauri-drag-region
-          style={{ flex: 1, minWidth: 40, display: "flex", alignItems: "center", gap: 8, overflow: "hidden" }}
+          style={{ flex: 1, minWidth: 120, display: "flex", alignItems: "center", gap: 8, overflow: "hidden" }}
         >
           <div data-tauri-drag-region style={{ flexShrink: 0, pointerEvents: "none", display: "flex" }}>
             <CuedMark size={18} />
@@ -1417,133 +1436,41 @@ export default function App() {
           )}
         </div>
 
-        </div>{/* end Row 1 */}
-
-        {/* Row 2 — cue toolbar on its own row.  It never competes with the Row 1
-            drag area, and wraps onto extra lines when the window is too narrow to
-            fit every button, so they all stay reachable.  Hidden in Show Mode. */}
-        <div
-          style={{ display: showMode ? "none" : "flex", flexWrap: "wrap", gap: 6, padding: "0 12px 6px", alignItems: "center" }}
-          onClick={(e) => { const btn = (e.target as HTMLElement).closest("button"); if (btn) pulseButton(btn); }}
+        {!showMode && (
+          <>
+            {QUICK_ADD.map((type) => {
+              const item = addCueItems.find((i) => i.type === type);
+              if (!item) return null;
+              return (
+                <button
+                  key={type}
+                  className="cued-quick"
+                  onClick={(e) => { pulseButton(e.currentTarget); item.onAdd(); }}
+                  onMouseDown={(e) => { if (e.button === 0) dispatchCueDrag(type, e); }}
+                  title={`Add ${item.label} cue after the selection${item.shortcut ? ` (${item.shortcut})` : ""} — or drag into the list`}
+                >
+                  <span className="dot" style={{ background: CUE_TYPE_COLORS[type] }} aria-hidden />
+                  {item.label}
+                </button>
+              );
+            })}
+            <AddCuePalette items={addCueItems} onDragStart={(t, e) => dispatchCueDrag(t, e)} />
+          </>
+        )}
+        <span className="cued-header-sep" aria-hidden />
+        <button
+          className="cued-quick"
+          aria-pressed={inspectorOpen}
+          onClick={() => setInspectorOpen((v) => !v)}
+          title="Show or hide the Inspector (Ctrl+I)"
         >
-          <CueToolbarButton
-            type="audio" label="Audio"
-            title="Add Audio Cue after selection (Ctrl+N) · Drag to insert at position"
-            onAdd={handleAddAudio}
-            onDragStart={(e) => dispatchCueDrag("audio", e)}
-          />
-          <CueToolbarButton
-            type="video" label="Video"
-            title="Add Video Cue after selection · Drag to insert at position"
-            onAdd={handleAddVideo}
-            onDragStart={(e) => dispatchCueDrag("video", e)}
-          />
-          <CueToolbarButton
-            type="image" label="Image"
-            title="Add Image Cue after selection · Drag to insert at position"
-            onAdd={handleAddImage}
-            onDragStart={(e) => dispatchCueDrag("image", e)}
-          />
-          <CueToolbarButton
-            type="stop" label="Stop"
-            title="Add Stop Cue after selection · Drag to insert at position"
-            onAdd={handleAddStop}
-            onDragStart={(e) => dispatchCueDrag("stop", e)}
-          />
-          <CueToolbarButton
-            type="fade" label="Fade"
-            title="Add Fade Cue after selection · Drag to insert at position"
-            onAdd={handleAddFade}
-            onDragStart={(e) => dispatchCueDrag("fade", e)}
-          />
-          <CueToolbarButton
-            type="wait" label="Wait"
-            title="Add Wait Cue after selection · Drag to insert at position"
-            onAdd={handleAddWait}
-            onDragStart={(e) => dispatchCueDrag("wait", e)}
-          />
-          <CueToolbarButton
-            type="group" label="Group"
-            title="Add Group Cue after selection · Drag to insert at position"
-            onAdd={handleAddGroup}
-            onDragStart={(e) => dispatchCueDrag("group", e)}
-          />
-          <CueToolbarButton
-            type="midi" label="MIDI"
-            title="Add MIDI Cue after selection · Drag to insert at position"
-            onAdd={handleAddMidi}
-            onDragStart={(e) => dispatchCueDrag("midi", e)}
-          />
-          <CueToolbarButton
-            type="midi_file" label="MIDI File"
-            title="Add MIDI File Cue (play a .mid to a MIDI port) · Drag to insert at position"
-            onAdd={handleAddMidiFile}
-            onDragStart={(e) => dispatchCueDrag("midi_file", e)}
-          />
-          <CueToolbarButton
-            type="osc" label="OSC"
-            title="Add OSC Cue after selection · Drag to insert at position"
-            onAdd={handleAddOsc}
-            onDragStart={(e) => dispatchCueDrag("osc", e)}
-          />
-          <CueToolbarButton
-            type="light" label="Light"
-            title="Add Light Cue after selection · Drag to insert at position"
-            onAdd={handleAddLight}
-            onDragStart={(e) => dispatchCueDrag("light", e)}
-          />
-          <CueToolbarButton
-            type="mic" label="Mic"
-            title="Add Mic Cue after selection · Drag to insert at position"
-            onAdd={handleAddMic}
-            onDragStart={(e) => dispatchCueDrag("mic", e)}
-          />
-          <CueToolbarButton
-            type="timecode" label="TC"
-            title="Add Timecode Cue after selection · Drag to insert at position"
-            onAdd={handleAddTimecode}
-            onDragStart={(e) => dispatchCueDrag("timecode", e)}
-          />
-          <CueToolbarButton
-            type="text" label="Text"
-            title="Add Text Cue after selection · Drag to insert at position"
-            onAdd={handleAddText}
-            onDragStart={(e) => dispatchCueDrag("text", e)}
-          />
-          <CueToolbarButton
-            type="camera" label="Cam"
-            title="Add Camera Cue (live webcam / capture / IP stream) · Drag to insert at position"
-            onAdd={handleAddCamera}
-            onDragStart={(e) => dispatchCueDrag("camera", e)}
-          />
-          <CueToolbarButton
-            type="memo" label="Memo"
-            title="Add Memo Cue (a note in the stack — does nothing on GO) · Drag to insert at position"
-            onAdd={handleAddMemo}
-            onDragStart={(e) => dispatchCueDrag("memo", e)}
-          />
-          <CueToolbarButton
-            type="devamp" label="Devamp"
-            title="Add Devamp Cue (release a vamping slice loop) · Drag to insert at position"
-            onAdd={handleAddDevamp}
-            onDragStart={(e) => dispatchCueDrag("devamp", e)}
-          />
-          <CommandToolbarButton
-            onAdd={(t) => void handleAddCommand(t)}
-            onDragStart={(t, e) => dispatchCueDrag(t, e)}
-          />
-          {/* `marginLeft: auto` pins the Inspector toggle to the right edge of
-              its flex line, away from the cue-creation buttons it does not
-              belong with — and it stays pinned when the row wraps. */}
-          <button
-            style={{ ...toolbarBtn, marginLeft: "auto" }}
-            onClick={() => setInspectorOpen((v) => !v)}
-            title="Toggle Inspector (Ctrl+I)"
-          >
-            Inspector
-          </button>
-        </div>
-      </div>
+          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
+            <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+            <rect x="9.5" y="2.5" width="5" height="11" rx="0" fill="currentColor" opacity={inspectorOpen ? 0.55 : 0.15} />
+          </svg>
+          Inspector
+        </button>
+      </header>
 
       {/* Runtime health banner (device/network faults) */}
       <HealthBanner />
@@ -1669,111 +1596,7 @@ export default function App() {
   );
 }
 
-const toolbarBtn: React.CSSProperties = {
-  padding: "3px 10px", background: "var(--wc-bg-surface)", border: "1px solid var(--wc-border-strong)",
-  borderRadius: 4, color: "var(--wc-text)", cursor: "pointer", fontSize: 12,
-};
+/** Cue types with their own header button; the rest live in Add cue. */
+const QUICK_ADD: CueType[] = ["audio", "video", "group"];
 
-/** Toolbar "+ Command" button: one entry point for the eight cues that act on
- *  other cues. They are real, distinct cue types — this only keeps eight more
- *  buttons out of a toolbar that already wraps. */
-function CommandToolbarButton({ onAdd, onDragStart }: {
-  onAdd: (type: CueType) => void;
-  onDragStart: (type: CueType, e: React.MouseEvent) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [hover, setHover] = useState(false);
-  const [hoveredItem, setHoveredItem] = useState<string | null>(null);
-  const color = CUE_TYPE_COLORS.goto;
 
-  return (
-    <div style={{ position: "relative" }}>
-      {open && <div style={{ position: "fixed", inset: 0, zIndex: 9990 }} onClick={() => setOpen(false)} />}
-      <button
-        style={{
-          ...toolbarBtn,
-          display: "inline-flex", alignItems: "center", gap: 5, userSelect: "none",
-          color: hover || open ? color : "var(--wc-text-secondary)",
-          borderColor: hover || open ? color : "var(--wc-border-strong)",
-          background: hover || open ? "var(--wc-bg-hover)" : "var(--wc-bg-surface)",
-          transition: "color 0.12s, border-color 0.12s, background 0.12s",
-        }}
-        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
-        title="Cues that act on other cues — Start, Pause, Goto, Arm…"
-      >
-        <span style={{ color, fontWeight: 700, fontSize: 11 }}>+</span>
-        Command
-        <span style={{ fontSize: 9, opacity: 0.7 }}>▾</span>
-      </button>
-      {open && (
-        <div
-          style={{
-            position: "absolute", left: 0, top: "100%", marginTop: 4, zIndex: 9999,
-            background: "var(--wc-bg-surface)", border: "1px solid var(--wc-border-strong)",
-            borderRadius: 6, boxShadow: "0 8px 24px rgba(0,0,0,0.6)", padding: 4, minWidth: 262,
-          }}
-        >
-          {COMMAND_CUE_TYPES.map(({ type, label, hint }) => (
-            <button
-              key={type}
-              onMouseEnter={() => setHoveredItem(type)}
-              onMouseLeave={() => setHoveredItem(null)}
-              onClick={(e) => { e.stopPropagation(); setOpen(false); onAdd(type); }}
-              // Arms the drag-to-insert gesture, exactly like the "+ <type>"
-              // buttons. It must NOT close the menu: unmounting the button on
-              // mousedown means no mouseup lands on it, so `click` never fires
-              // and the plain-click path silently does nothing.
-              onMouseDown={(e) => { if (e.button === 0) onDragStart(type, e); }}
-              style={{
-                display: "flex", alignItems: "center", gap: 10, width: "100%",
-                height: 26, padding: "0 10px", borderRadius: 4, border: "none", textAlign: "left",
-                background: hoveredItem === type ? "var(--wc-bg-hover)" : "transparent",
-                cursor: "pointer", whiteSpace: "nowrap",
-              }}
-            >
-              <span style={{ color: CUE_TYPE_COLORS[type], fontSize: 12, fontWeight: 600, width: 52, flexShrink: 0 }}>
-                {label}
-              </span>
-              <span style={{ color: "var(--wc-text-muted)", fontSize: 11 }}>{hint}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Toolbar "+ <type>" button: neutral by default with only the "+" tinted in the
- *  cue-type color; the whole button illuminates in that color on hover. */
-function CueToolbarButton({ type, label, title, onAdd, onDragStart }: {
-  type: CueType;
-  label: string;
-  title: string;
-  onAdd: () => void;
-  onDragStart: (e: React.MouseEvent) => void;
-}) {
-  const color = CUE_TYPE_COLORS[type];
-  const [hover, setHover] = useState(false);
-  return (
-    <button
-      style={{
-        ...toolbarBtn,
-        display: "inline-flex", alignItems: "center", gap: 5, userSelect: "none",
-        color: hover ? color : "var(--wc-text-secondary)",
-        borderColor: hover ? color : "var(--wc-border-strong)",
-        background: hover ? "var(--wc-bg-hover)" : "var(--wc-bg-surface)",
-        transition: "color 0.12s, border-color 0.12s, background 0.12s",
-      }}
-      onClick={onAdd}
-      onMouseDown={onDragStart}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      title={title}
-    >
-      <span style={{ color, fontWeight: 700, fontSize: 11 }}>+</span>
-      {label}
-    </button>
-  );
-}

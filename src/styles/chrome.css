@@ -1,0 +1,125 @@
+/* App chrome: header, Add-cue palette, health strip.
+   Uses the theme tokens from index.html; adds alert colors per theme so
+   warnings stay readable on the light theme too. */
+
+:root, :root[data-theme="dark"], :root[data-theme="navy"] {
+  --wc-warn-bg: rgba(251, 191, 36, 0.10);
+  --wc-warn-fg: #fcd34d;
+  --wc-error-bg: rgba(239, 68, 68, 0.12);
+  --wc-error-fg: #fca5a5;
+  --wc-info-bg: rgba(56, 189, 248, 0.10);
+  --wc-info-fg: #7dd3fc;
+  --wc-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+:root[data-theme="light"] {
+  --wc-warn-bg: #f6e7c1;
+  --wc-warn-fg: #6b4a00;
+  --wc-error-bg: #f5d5d0;
+  --wc-error-fg: #8a1c12;
+  --wc-info-bg: #d6e8f2;
+  --wc-info-fg: #0b4a6b;
+  --wc-shadow-pop: 0 12px 32px rgba(40, 30, 20, 0.22), 0 0 0 1px rgba(40, 30, 20, 0.06);
+}
+
+/* ── Header (one row) ─────────────────────────────────────────────────── */
+.cued-header {
+  display: flex; align-items: center; gap: 10px;
+  height: 42px; padding: 0 10px 0 12px; flex-shrink: 0;
+  background: var(--wc-bg-surface); border-bottom: 1px solid var(--wc-border);
+  user-select: none; -webkit-user-select: none;
+}
+.cued-header-sep { width: 1px; height: 20px; background: var(--wc-border); flex-shrink: 0; }
+
+.cued-quick {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px; border-radius: 7px;
+  background: transparent; border: 1px solid transparent;
+  color: var(--wc-text-secondary); font: inherit; font-size: 12.5px; cursor: pointer;
+  white-space: nowrap;
+}
+.cued-quick:hover { background: var(--wc-bg-hover); color: var(--wc-text); }
+.cued-quick .dot { width: 7px; height: 7px; border-radius: 50%; }
+.cued-quick[aria-pressed="true"] { color: var(--wc-text); background: var(--wc-bg-hover); }
+
+.cued-add-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 12px 0 10px; border-radius: 7px;
+  background: var(--wc-accent); color: var(--wc-accent-fg);
+  border: none; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  white-space: nowrap;
+}
+.cued-add-btn:hover { background: var(--wc-accent-hover); }
+
+.cued-header button:focus-visible,
+.cued-palette button:focus-visible,
+.cued-palette input:focus-visible { outline: 2px solid var(--wc-accent); outline-offset: 2px; }
+
+/* ── Add-cue palette ──────────────────────────────────────────────────── */
+.cued-palette {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 9999;
+  width: min(640px, calc(100vw - 24px));
+  background: var(--wc-bg-surface); border: 1px solid var(--wc-border-strong);
+  border-radius: 10px; box-shadow: var(--wc-shadow-pop);
+  padding: 10px; display: flex; flex-direction: column; gap: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cued-palette { animation: cued-pop 110ms ease-out; transform-origin: top right; }
+  @keyframes cued-pop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+}
+.cued-palette-filter {
+  width: 100%; height: 32px; padding: 0 10px; border-radius: 7px;
+  background: var(--wc-bg-input); border: 1px solid var(--wc-border-strong);
+  color: var(--wc-text); font: inherit; font-size: 13px;
+}
+.cued-palette-groups {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px;
+  max-height: min(74vh, 580px); overflow-y: auto;
+}
+.cued-palette-col { display: flex; flex-direction: column; min-width: 0; }
+.cued-palette-group h3 {
+  font-size: 11.5px; font-weight: 600; color: var(--wc-text-muted);
+  margin: 6px 8px 4px;
+}
+.cued-palette-item {
+  display: grid; grid-template-columns: 10px 76px 1fr auto; align-items: center; gap: 8px;
+  width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; border: none;
+  background: transparent; text-align: left; cursor: pointer; font: inherit;
+}
+.cued-palette-item[data-active] { background: var(--wc-bg-hover); }
+.cued-palette-item .dot, .cued-quick .dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); /* keeps pale type colors visible on light */
+}
+.cued-palette-item .label { font-size: 13px; font-weight: 500; color: var(--wc-text-bright); }
+.cued-palette-item .hint {
+  font-size: 11.5px; color: var(--wc-text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cued-palette-item kbd {
+  font: inherit; font-size: 10.5px; color: var(--wc-text-muted);
+  border: 1px solid var(--wc-border-strong); border-radius: 4px; padding: 0 4px;
+}
+.cued-palette-empty { font-size: 12px; color: var(--wc-text-muted); padding: 10px 8px; }
+.cued-palette-foot {
+  font-size: 11px; color: var(--wc-text-faint); padding: 4px 8px 0;
+  border-top: 1px solid var(--wc-border);
+}
+@media (max-width: 560px) {
+  .cued-palette-groups { grid-template-columns: 1fr; }
+}
+
+/* ── Health strip ─────────────────────────────────────────────────────── */
+.cued-health {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 30px; padding: 3px 8px 3px 12px; font-size: 12px;
+  border-bottom: 1px solid var(--wc-border);
+}
+.cued-health[data-level="warning"] { background: var(--wc-warn-bg); color: var(--wc-warn-fg); }
+.cued-health[data-level="error"] { background: var(--wc-error-bg); color: var(--wc-error-fg); }
+.cued-health[data-level="info"] { background: var(--wc-info-bg); color: var(--wc-info-fg); }
+.cued-health .msg { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cued-health button {
+  flex-shrink: 0; font: inherit; font-size: 11.5px; cursor: pointer; color: inherit;
+  background: transparent; border: 1px solid currentColor; border-radius: 6px; padding: 2px 10px;
+}
+.cued-health button.x { border: none; font-size: 15px; padding: 0 4px; opacity: 0.75; }
