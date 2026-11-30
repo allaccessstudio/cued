@@ -41,7 +41,15 @@ on:
   push:
     tags:
       - 'v[0-9]*'
-  workflow_dispatch:   # allow manual trigger for testing (always creates a draft)
+  # Manual run from the Actions tab: enter the tag to create (e.g.
+  # v1.5.0-beta.1). The release is always a draft; tauri-action creates the
+  # tag on the commit the workflow runs from.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create (e.g. v1.5.0-beta.1)"
+        required: true
+        type: string
 
 permissions:
   contents: write   # required to create GitHub releases
@@ -252,10 +260,11 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Cued ${{ github.ref_name }}
+          tagName: ${{ inputs.tag || github.ref_name }}
+          releaseCommitish: ${{ github.sha }}
+          releaseName: Cued ${{ inputs.tag || github.ref_name }}
           releaseDraft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
           args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
 
       # Unsigned fallback (Windows, Linux, and macOS until the Apple secrets
@@ -277,10 +286,11 @@ jobs:
           # To enable signing later: set the repository secrets listed in the header
           # comment, then restore the APPLE_* env vars here.
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Cued ${{ github.ref_name }}
+          tagName: ${{ inputs.tag || github.ref_name }}
+          releaseCommitish: ${{ github.sha }}
+          releaseName: Cued ${{ inputs.tag || github.ref_name }}
           releaseDraft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
           args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
 
   # ── Microsoft Store package ──────────────────────────────────────────────────
@@ -359,7 +369,7 @@ jobs:
           git -C ffmpeg archive --format=tar.gz --prefix=ffmpeg/ -o "$PWD/out/ffmpeg-$FC-source.tar.gz" "$FC"
           tar czf out/homebrew-versions.tar.gz -C homebrew .
           {
-            echo "Corresponding source for the third-party binaries bundled with ${GITHUB_REF_NAME}"
+            echo "Corresponding source for the third-party binaries bundled with ${{ inputs.tag || github.ref_name }}"
             echo "mpv:                 062f4bf (mpv-062f4bf-source.tar.gz)"
             echo "FFmpeg:              $FC (ffmpeg-$FC-source.tar.gz) — as of the shinchiro build date"
             echo "Windows build recipe: shinchiro/mpv-winbuild-cmake $RC (lists every other dependency + version)"
@@ -370,7 +380,7 @@ jobs:
       - name: Attach to the draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.ref_name }}" out/* --repo "${{ github.repository }}" --clobber
+        run: gh release upload "${{ inputs.tag || github.ref_name }}" out/* --repo "${{ github.repository }}" --clobber
 
   # ── Checksums ───────────────────────────────────────────────────────────────
   checksums:
@@ -382,7 +392,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir assets && cd assets
-          gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" --pattern '*'
+          gh release download "${{ inputs.tag || github.ref_name }}" --repo "${{ github.repository }}" --pattern '*'
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          gh release upload "${{ github.ref_name }}" SHA256SUMS.txt --repo "${{ github.repository }}" --clobber
+          gh release upload "${{ inputs.tag || github.ref_name }}" SHA256SUMS.txt --repo "${{ github.repository }}" --clobber
