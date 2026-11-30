@@ -12,11 +12,8 @@ attached to that GitHub release. That includes the build scripts and
 configuration used to produce every package (`.github/workflows/release.yml`,
 `scripts/`, `src-tauri/tauri*.conf.json`, the MSIX manifest template).
 
-> **Maintainer obligation:** while the repository is private, this offer is not
-> satisfied for anyone who receives a binary. Before distributing any binary,
-> either make the repository public, or attach the full source archive of the
-> tagged commit to every download page and the Store listing (see
-> GPL3_COMPLIANCE_REPORT.md, finding C1).
+The repository is public (since 1 December 2026), so this part of the offer
+is satisfied for every tagged release.
 
 ## libmpv and its libraries (bundled with the Windows and macOS builds)
 

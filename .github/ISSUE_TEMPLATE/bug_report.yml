@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in Cued doesn't work as expected
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes: { label: Cued version, placeholder: "e.g. 1.4.1 (About box)" }
+    validations: { required: true }
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows 11, Windows 10, macOS (Apple silicon), macOS (Intel), Linux]
+    validations: { required: true }
+  - type: input
+    id: os-detail
+    attributes: { label: OS version / distribution, placeholder: "e.g. Linux Mint 22, macOS 15.2" }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest show that shows the problem helps most (attach the .cued file if you can).
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: What you expected vs. what happened }
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: File → Logs… → Open folder → attach cued.log
+      render: text
+  - type: markdown
+    attributes:
+      value: "Security problems: please report privately (see SECURITY.md), not here."

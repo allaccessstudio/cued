@@ -13,14 +13,17 @@ advice — items marked **LEGAL REVIEW** need a qualified lawyer).
 | Copyright / modification notices (§5a) | **Added**: NOTICE, README fork notice, CHANGES-CUED.md, About dialog credit, git history |
 | Third-party licences | All Rust and npm dependencies GPL-3.0-compatible; enforced by `cargo deny` in CI |
 | Bundled binaries (libmpv/FFmpeg) | Compatible licences, but **source must be supplied** — see C1 |
-| Corresponding source (§6) | Offer written (SOURCE_OFFER.md); **not satisfied while the repo is private** — see C1 |
+| Corresponding source (§6) | Cued source: **satisfied** (repository public since 1 Dec 2026). Bundled libmpv/FFmpeg source: to mirror per release — see C1 |
 | Microsoft Store | Workable for GPL apps — see M1 |
 | Mac App Store | **Not used** (decision 30 Nov 2026) — see C2 |
 | Installation Information (§6, "User Products") | Assessed — see M2 |
 
 ## Findings
 
-### C1 — CRITICAL — corresponding source is not yet available to recipients
+### C1 — HIGH (was CRITICAL) — bundled libmpv/FFmpeg source must accompany releases
+
+**Update 1 Dec 2026:** the repository is now public, so Cued's own source is
+available for every tagged release. What remains is the third-party part below.
 
 GPL-3.0 §6 requires that anyone who receives object code (an installer, an
 MSIX, a .dmg) can obtain the complete corresponding source, including the

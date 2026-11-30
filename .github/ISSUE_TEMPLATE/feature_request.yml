@@ -1,0 +1,13 @@
+name: Feature request
+description: Suggest something Cued should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do in your show?
+      description: Describe the situation; how QLab or another tool handles it is useful context.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: How you imagine it working }

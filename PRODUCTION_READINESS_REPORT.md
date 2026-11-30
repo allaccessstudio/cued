@@ -14,7 +14,8 @@ Severity scale: CRITICAL · HIGH · MEDIUM · LOW · INFORMATIONAL.
 **NOT RELEASE READY** — the code and packaging are ready for the platform
 test passes, but nothing may be published until:
 
-- the corresponding source is available to recipients (GPL, **CRITICAL** C1);
+- the libmpv/FFmpeg source is attached to the release (GPL C1). Cued's own
+  source is now public, so that part is done;
 - the Windows and macOS builds have been installed and smoke-tested on real
   machines (they have only been configured, and compiled in CI on push);
 - the macOS build is signed and notarized with your Developer ID.
@@ -94,7 +95,7 @@ Unresolved:
 
 | Item | Result |
 |---|---|
-| Compilation on macOS | **Not run locally** (no Mac). CI `check-macos` (clippy `-D warnings` + tests) and the release job build it on GitHub's macOS runners. |
+| Compilation on macOS | **Verified in CI** on GitHub's macOS runner (commit f876c4d): clippy `-D warnings` clean, 650 unit tests + all integration suites pass. Not yet bundled, launched or tested by a person. |
 | Apple silicon + Intel | Configured as a universal binary (existing release job, merged universal libmpv). |
 | Bundle / Info.plist / icons | Present: usage descriptions for local network, camera, mic, Apple Events. |
 | Sandbox | **Not sandboxed (intentional)**: Developer ID distribution, no feature loss. |
@@ -112,7 +113,7 @@ features. See MACOS_DISTRIBUTION.md for the direct-download plan.
 
 | Item | Result |
 |---|---|
-| Compilation on Windows | **Not run locally** (no Windows). CI `check-windows` runs clippy `-D warnings` (normal and Store feature) and tests on `windows-latest`. |
+| Compilation on Windows | **Verified in CI** on `windows-latest` (commit f876c4d): clippy `-D warnings` clean for the normal and Store builds, full test suite passes. Not yet installed or tested by a person. |
 | x86_64 | Supported (existing release job: MSI/NSIS + ASIO). |
 | ARM64 | **Not supported yet** — needs an ARM64 libmpv (CROSS_PLATFORM_COMPATIBILITY.md). |
 | Installation / upgrade / uninstall testing | **Not performed.** |
@@ -157,8 +158,7 @@ Not run: anything on macOS or Windows, packaging, signing, installation,
 
 ## 12. Outstanding issues (blocking release)
 
-1. **C1** — source availability (public repo or source archive with every
-   binary; libmpv/FFmpeg source mirrored).
+1. **C1** — attach the libmpv/FFmpeg source archives to the first release (the Cued source is public).
 2. macOS and Windows manual test passes (RELEASE_CHECKLIST.md).
 3. macOS signing + notarization (needs your Developer ID).
 4. Microsoft Store: package identity, first MSIX build + WACK, listing assets.
@@ -187,5 +187,5 @@ OSC, Windows ARM64, Cued's own updater key.
 | Apple Mac App Store readiness | **NOT APPLICABLE** — not pursued (GPL conflict, by decision) |
 | Windows application readiness | **NOT READY** — not built or tested on Windows in this audit |
 | Microsoft Store readiness | **NOT READY** — package configured; account, build, certification and assets pending |
-| GPL-3.0 compliance readiness | **NOT READY** — blocked by C1 (source availability); everything else in place |
+| GPL-3.0 compliance readiness | **READY WITH WARNINGS** — source public; attach the libmpv/FFmpeg source to each binary release |
 | Linux (bonus) | **READY WITH WARNINGS** — compiled, all tests pass, app runs; publish once C1 is resolved |
