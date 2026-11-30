@@ -1,8 +1,17 @@
 name: CI
 
 on:
+  # Pushes to main, and pull requests (Dependabot's branches were running CI
+  # twice — once for the push, once for the PR — starving the macOS queue).
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# A newer commit on the same branch/PR supersedes a running check.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
