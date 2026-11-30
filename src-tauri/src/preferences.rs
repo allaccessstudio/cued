@@ -429,7 +429,8 @@ pub struct DisplayPreferences {
 
 impl DisplayPreferences {
     fn default_theme() -> String {
-        "system".into()
+        // Dark booth theme by default; "system" and "light" stay available.
+        "dark".into()
     }
     fn default_timer_font() -> String {
         crate::bundled_fonts::FONT_FAMILY.into()

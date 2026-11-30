@@ -610,6 +610,9 @@ interface UiLayout {
   showSearchBar: boolean;
   showActiveCues: boolean;
   inspectorWidth: number;
+  /** Inspector docked under the cue list (default) or at the right. */
+  inspectorDock: "bottom" | "right";
+  inspectorHeight: number;
 }
 
 const INSPECTOR_MIN_WIDTH = 320;
@@ -619,12 +622,18 @@ const INSPECTOR_DEFAULT_WIDTH = 360;
 const clampInspectorWidth = (w: number) =>
   Math.min(INSPECTOR_MAX_WIDTH, Math.max(INSPECTOR_MIN_WIDTH, w));
 
+const INSPECTOR_DEFAULT_HEIGHT = 300;
+const clampInspectorHeight = (h: number) =>
+  Math.min(Math.max(window.innerHeight * 0.7, 200), Math.max(170, h));
+
 const DEFAULT_UI_LAYOUT: UiLayout = {
   showCueListTabs: true,
   inspectorOpen: true,
   showSearchBar: true,
   showActiveCues: true,
   inspectorWidth: INSPECTOR_DEFAULT_WIDTH,
+  inspectorDock: "bottom",
+  inspectorHeight: INSPECTOR_DEFAULT_HEIGHT,
 };
 
 function loadUiLayout(): UiLayout {
@@ -638,6 +647,8 @@ function loadUiLayout(): UiLayout {
       showSearchBar: parsed.showSearchBar ?? true,
       showActiveCues: parsed.showActiveCues ?? true,
       inspectorWidth: clampInspectorWidth(parsed.inspectorWidth ?? INSPECTOR_DEFAULT_WIDTH),
+      inspectorDock: parsed.inspectorDock === "right" ? "right" : "bottom",
+      inspectorHeight: clampInspectorHeight(parsed.inspectorHeight ?? INSPECTOR_DEFAULT_HEIGHT),
     };
   } catch {
     return DEFAULT_UI_LAYOUT;
@@ -757,6 +768,8 @@ export default function App() {
   const [showSearchBar, setShowSearchBar]         = useState(() => loadUiLayout().showSearchBar);
   const [showActiveCues, setShowActiveCues]       = useState(() => loadUiLayout().showActiveCues);
   const [inspectorWidth, setInspectorWidth]       = useState(() => loadUiLayout().inspectorWidth);
+  const [inspectorDock, setInspectorDock]         = useState(() => loadUiLayout().inspectorDock);
+  const [inspectorHeight, setInspectorHeight]     = useState(() => loadUiLayout().inspectorHeight);
   const [editorCueId, setEditorCueId]             = useState<string | null>(null);
   const [curveCueId, setCurveCueId]               = useState<string | null>(null);
   const [inspectorReload, setInspectorReload]     = useState(0);
@@ -783,8 +796,22 @@ export default function App() {
 
   // Persist panel visibility + inspector width across launches.
   useEffect(() => {
-    saveUiLayout({ showCueListTabs, inspectorOpen, showSearchBar, showActiveCues, inspectorWidth });
-  }, [showCueListTabs, inspectorOpen, showSearchBar, showActiveCues, inspectorWidth]);
+    saveUiLayout({ showCueListTabs, inspectorOpen, showSearchBar, showActiveCues, inspectorWidth, inspectorDock, inspectorHeight });
+  }, [showCueListTabs, inspectorOpen, showSearchBar, showActiveCues, inspectorWidth, inspectorDock, inspectorHeight]);
+
+  // Drag-resize the bottom-docked inspector from its top edge.
+  const handleInspectorHeightStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = inspectorHeight;
+    const onMove = (ev: PointerEvent) => setInspectorHeight(clampInspectorHeight(startH + (startY - ev.clientY)));
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
 
   // Drag-resize the inspector from its left edge (pointer capture keeps the
   // drag alive even when the cursor leaves the 5 px handle).
@@ -1464,6 +1491,7 @@ export default function App() {
             { label: "Active Cues",    checked: showActiveCues,       onClick: () => setShowActiveCues((v) => !v) },
             { label: "Search Bar",     checked: showSearchBar,         onClick: handleToggleSearch, shortcut: "Ctrl+F" },
             { label: "Inspector",      checked: inspectorOpen,         onClick: () => setInspectorOpen((v) => !v) },
+            { label: "Inspector on the Right", checked: inspectorDock === "right", onClick: () => setInspectorDock((d) => (d === "right" ? "bottom" : "right")) },
             { label: "Output Surface", checked: outputSurfaceVisible,  onClick: () => void handleToggleSurface() },
           ]}
         />
@@ -1546,8 +1574,11 @@ export default function App() {
       {/* Runtime health banner (device/network faults) */}
       <HealthBanner />
 
-      {/* Main area */}
-      <div style={{ display: "flex", flex: 1, overflow: "hidden" }}>
+      {/* Standby: GO + the cue standing by — always visible, Show Mode included */}
+      <TransportBar onRefresh={handleRefresh} />
+
+      {/* Main area — the inspector docks under the list (default) or at the right */}
+      <div style={{ display: "flex", flexDirection: inspectorDock === "bottom" ? "column" : "row", flex: 1, overflow: "hidden" }}>
         {showMode ? (
           <ShowModeView />
         ) : (
@@ -1633,19 +1664,28 @@ export default function App() {
             </div>
             {inspectorOpen && (
               <div
-                style={{
-                  width: inspectorWidth, position: "relative",
-                  borderLeft: "1px solid var(--wc-border)",
-                  overflow: "hidden", display: "flex", flexDirection: "column", flexShrink: 0,
-                }}
+                style={
+                  inspectorDock === "bottom"
+                    ? {
+                        height: inspectorHeight, position: "relative",
+                        borderTop: "1px solid var(--wc-border)",
+                        overflow: "hidden", display: "flex", flexDirection: "column", flexShrink: 0,
+                      }
+                    : {
+                        width: inspectorWidth, position: "relative",
+                        borderLeft: "1px solid var(--wc-border)",
+                        overflow: "hidden", display: "flex", flexDirection: "column", flexShrink: 0,
+                      }
+                }
               >
                 <div
-                  onPointerDown={handleInspectorResizeStart}
+                  onPointerDown={inspectorDock === "bottom" ? handleInspectorHeightStart : handleInspectorResizeStart}
                   title="Drag to resize"
-                  style={{
-                    position: "absolute", left: 0, top: 0, bottom: 0, width: 5,
-                    cursor: "ew-resize", zIndex: 2,
-                  }}
+                  style={
+                    inspectorDock === "bottom"
+                      ? { position: "absolute", left: 0, right: 0, top: 0, height: 5, cursor: "ns-resize", zIndex: 2 }
+                      : { position: "absolute", left: 0, top: 0, bottom: 0, width: 5, cursor: "ew-resize", zIndex: 2 }
+                  }
                 />
                 <InspectorPanel
                   selectedCue={selectedCue}
@@ -1655,14 +1695,13 @@ export default function App() {
                   onOpenCurveEditor={(id) => setCurveCueId(id)}
                   reloadToken={inspectorReload}
                   onCueSaved={() => setEditorReload((n) => n + 1)}
+                  docked={inspectorDock}
                 />
               </div>
             )}
           </>
         )}
       </div>
-
-      <TransportBar onRefresh={handleRefresh} />
     </div>
   );
 }

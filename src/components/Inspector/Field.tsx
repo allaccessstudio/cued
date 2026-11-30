@@ -55,9 +55,11 @@ export function Section({
 }) {
   return (
     <div
+      className="cued-section"
       style={{
         background: "var(--wc-bg-deepest)",
         border: "1px solid var(--wc-border)",
+        breakInside: "avoid",
         borderRadius: 6,
         padding: "10px 12px 6px",
         marginBottom: 10,

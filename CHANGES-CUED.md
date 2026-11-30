@@ -286,6 +286,21 @@ green tint with D3D11 hwdec, software-decode fallback (1.3.2) · #7 megathread
   Both machines should run the same Cued version (checked) and ideally the
   same hardware (audio patches are mirrored as-is).
 
+## Round 8 — show-control layout
+
+- **Standby panel at the top**: a large GO, the standing-by cue's number and
+  name in large type with its notes underneath, what is running, then Stop
+  all / Pause all, the OSC / Lighting / Mixer buttons and the meters. Visible
+  in Show Mode too. Replaces the bottom transport bar.
+- **Inspector docked under the cue list** by default, wide and short: title
+  and tabs on one row, sections flowing into side-by-side columns (never
+  split). Height is draggable; View → "Inspector on the Right" restores the
+  side panel.
+- **Graphite dark theme** is now the default for new users: neutral greys so
+  cue colours read true in a dark booth. Light, Navy and System remain.
+- Conventions of show-control software (GO + standby at the top, list in the
+  middle, inspector below); Cued keeps its own icons, colours and name.
+
 ## Known gaps vs QLab (not done yet)
 
 - **QLab Target cues in *patch* mode**, which retarget an audio patch rather

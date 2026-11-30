@@ -47,6 +47,8 @@ interface Props {
   reloadToken?: number;
   /** Called after every inspector save, so the clip editor dock can reload. */
   onCueSaved?: () => void;
+  /** Where the panel sits: "bottom" lays the sections out in columns. */
+  docked?: "right" | "bottom";
 }
 
 type Tab =
@@ -99,7 +101,7 @@ function tabsFor(type: CueType): { id: Tab; label: string }[] {
   return tabs;
 }
 
-export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenEditor, onOpenCurveEditor, reloadToken, onCueSaved }: Props) {
+export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenEditor, onOpenCurveEditor, reloadToken, onCueSaved, docked = "right" }: Props) {
   const [cueData, setCueData] = useState<CueData | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("basics");
 
@@ -217,39 +219,70 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
         fontSize: 13,
       }}
     >
-      {/* Title */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          gap: 8,
-          padding: "8px 12px",
-          borderBottom: "1px solid var(--wc-border)",
-          background: "var(--wc-bg-deepest)",
-        }}
-      >
-        <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {CUE_ICONS[type] ?? "📝"} {cueData.name}
-        </span>
-        {selectedCue.number && (
-          <span style={{ fontSize: 11, color: "var(--wc-text-muted)", flexShrink: 0 }}>
-            #{selectedCue.number}
+      {docked === "bottom" ? (
+        // Docked at the bottom: title and tabs share one row to save height.
+        <div style={{ display: "flex", alignItems: "stretch", borderBottom: "1px solid var(--wc-border)", background: "var(--wc-bg-deepest)" }}>
+          <span
+            style={{
+              fontWeight: 600, padding: "0 14px 0 12px", display: "flex", alignItems: "center", gap: 8,
+              maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+              borderRight: "1px solid var(--wc-border)",
+            }}
+          >
+            {CUE_ICONS[type] ?? "📝"} {cueData.name}
+            {selectedCue.number && (
+              <span style={{ fontSize: 11, color: "var(--wc-text-muted)", fontWeight: 400 }}>#{selectedCue.number}</span>
+            )}
           </span>
-        )}
-      </div>
+          <div style={{ display: "flex", flexWrap: "wrap" }}>
+            {tabsFor(type).map((t) => (
+              <button key={t.id} style={tabStyle(t.id)} onClick={() => setActiveTab(t.id)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+      {/* Title */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            gap: 8,
+            padding: "8px 12px",
+            borderBottom: "1px solid var(--wc-border)",
+            background: "var(--wc-bg-deepest)",
+          }}
+        >
+          <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {CUE_ICONS[type] ?? "📝"} {cueData.name}
+          </span>
+          {selectedCue.number && (
+            <span style={{ fontSize: 11, color: "var(--wc-text-muted)", flexShrink: 0 }}>
+              #{selectedCue.number}
+            </span>
+          )}
+        </div>
+  
+        {/* Tabs — flexWrap so every tab stays reachable however narrow the
+            inspector gets (a fixed row cropped the trailing tabs). */}
+        <div style={{ display: "flex", flexWrap: "wrap", borderBottom: "1px solid var(--wc-border)" }}>
+          {tabsFor(type).map((t) => (
+            <button key={t.id} style={tabStyle(t.id)} onClick={() => setActiveTab(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        </>
+      )}
 
-      {/* Tabs — flexWrap so every tab stays reachable however narrow the
-          inspector gets (a fixed row cropped the trailing tabs). */}
-      <div style={{ display: "flex", flexWrap: "wrap", borderBottom: "1px solid var(--wc-border)" }}>
-        {tabsFor(type).map((t) => (
-          <button key={t.id} style={tabStyle(t.id)} onClick={() => setActiveTab(t.id)}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Tab content */}
-      <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
+      {/* Tab content — docked at the bottom, sections flow into columns
+          (wide and short, like a show-control inspector). */}
+      <div
+        className={docked === "bottom" ? "cued-inspector-columns" : undefined}
+        style={docked === "bottom" ? { flex: 1, minHeight: 0, padding: 12 } : { flex: 1, overflowY: "auto", padding: 12 }}
+      >
         {activeTab === "basics" && (
           <BasicsTab
             cue={cueData}

@@ -10,29 +10,31 @@
     <style>
       /* ── Theme tokens ─────────────────────────────────────────────────────── */
       :root, :root[data-theme="dark"] {
-        --wc-bg-deepest:   #0a0a0d;
-        --wc-bg-app:       #0d0d10;
-        --wc-bg-surface:   #16151a;
-        --wc-bg-input:     #131217;
-        --wc-bg-hover:     #1c1b22;
-        --wc-bg-selected:  rgba(61, 186, 111, 0.14);
-        --wc-bg-running:   #112016;
-        --wc-bg-paused:    #221604;
-        --wc-bg-group:     #0b0a0e;
-        --wc-bg-drag-over: #112016;
-        --wc-border:        #222130;
-        --wc-border-strong: #2a2838;
-        --wc-text-bright:    #f2f0f7;
-        --wc-text:           #e8e6f0;
-        --wc-text-secondary: #7a788a;
-        --wc-text-muted:     #56546a;
-        --wc-text-faint:     #3a3848;
+        /* Graphite booth theme: neutral greys (no blue/green cast) so cue
+           colours read true in a dark room. */
+        --wc-bg-deepest:   #141517;
+        --wc-bg-app:       #1a1b1e;
+        --wc-bg-surface:   #222327;
+        --wc-bg-input:     #18191c;
+        --wc-bg-hover:     #2b2d32;
+        --wc-bg-selected:  rgba(61, 186, 111, 0.16);
+        --wc-bg-running:   #15281c;
+        --wc-bg-paused:    #2a1f0a;
+        --wc-bg-group:     #17181a;
+        --wc-bg-drag-over: #15281c;
+        --wc-border:        #2e3035;
+        --wc-border-strong: #3a3d43;
+        --wc-text-bright:    #f4f4f5;
+        --wc-text:           #e4e4e7;
+        --wc-text-secondary: #a1a1aa;
+        --wc-text-muted:     #7a7a84;
+        --wc-text-faint:     #55565e;
         --wc-accent:       #3dba6f;
         --wc-accent-hover: #34a862;
         --wc-accent-fg:    #06140c;
         --wc-accent-dim:   rgba(61, 186, 111, 0.15);
-        color-scheme: dark;
       }
+
       :root[data-theme="navy"] {
         --wc-bg-deepest:   #08090f;
         --wc-bg-app:       #0f1117;
@@ -117,6 +119,9 @@
           var t = localStorage.getItem("wc_theme");
           if (t && t !== "system") {
             document.documentElement.setAttribute("data-theme", t);
+          } else if (!t) {
+            // First run: the dark booth theme.
+            document.documentElement.setAttribute("data-theme", "dark");
           } else {
             document.documentElement.setAttribute(
               "data-theme",

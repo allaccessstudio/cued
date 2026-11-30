@@ -304,7 +304,6 @@ export function TransportBar({ onRefresh }: Props) {
   const hasRunning = cues.some((c) => c.state === "running");
   const hasPaused = cues.some((c) => c.state === "paused");
   const pauseDisabled = !hasRunning && !hasPaused;
-  const pauseLabel = hasRunning ? "⏸ PAUSE" : hasPaused ? "▶ RESUME" : "⏸ PAUSE";
 
   const handlePauseToggle = async () => {
     try {
@@ -319,203 +318,115 @@ export function TransportBar({ onRefresh }: Props) {
     onRefresh();
   };
 
+  // Standby panel (top of the workspace): GO, the cue it will fire with its
+  // notes, what is running, then Stop / Pause, the monitors and the meters.
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 12,
-        padding: "0 16px",
-        background: "var(--wc-bg-surface)",
-        borderTop: "1px solid var(--wc-border)",
-        height: 88,
-        flexShrink: 0,
-      }}
-    >
-      {/* GO */}
+    <div className="cued-standby">
       <button
+        className="cued-go"
         onClick={async () => { await go().catch(console.error); onRefresh(); }}
         title="GO (Space)"
-        style={{
-          padding: "14px 36px",
-          fontSize: 22,
-          fontWeight: 700,
-          background: "#16a34a",
-          color: "white",
-          border: "none",
-          borderRadius: 10,
-          cursor: "pointer",
-          letterSpacing: "0.12em",
-          boxShadow: "0 1px 0 rgba(255,255,255,0.18) inset, 0 4px 14px rgba(22,163,74,0.35)",
-          minWidth: 120,
-          flexShrink: 0,
-        }}
       >
         GO
       </button>
 
-      {/* STOP */}
-      <button
-        onMouseDown={(e) => {
-          if (e.button !== 0) return;
-          document.dispatchEvent(
-            new CustomEvent("cued:cue-drag-start", {
-              detail: { cueType: "stop", startX: e.clientX, startY: e.clientY },
-            }),
-          );
-        }}
-        onClick={async () => { await stopAll().catch(console.error); onRefresh(); }}
-        title="Stop All (Escape) · Drag into cue list to insert a Stop cue"
-        style={{
-          padding: "14px 22px",
-          fontSize: 18,
-          fontWeight: 600,
-          background: "#991b1b",
-          color: "white",
-          border: "none",
-          borderRadius: 10,
-          cursor: "grab",
-          flexShrink: 0,
-          userSelect: "none",
-        }}
-      >
-        ■ STOP
-      </button>
-
-      {/* PAUSE / RESUME (toggle) */}
-      <button
-        onClick={handlePauseToggle}
-        disabled={pauseDisabled}
-        title="Pause all running cues / resume all paused cues"
-        style={{
-          padding: "14px 22px",
-          fontSize: 18,
-          fontWeight: 600,
-          background: pauseDisabled ? "transparent" : "#0284c7",
-          color: pauseDisabled ? "var(--wc-text-faint)" : "white",
-          border: pauseDisabled ? "1px solid var(--wc-border)" : "1px solid transparent",
-          borderRadius: 10,
-          cursor: pauseDisabled ? "default" : "pointer",
-          boxShadow: "none",
-          flexShrink: 0,
-          userSelect: "none",
-        }}
-      >
-        {pauseLabel}
-      </button>
-
-      {/* Running cue info */}
-      <div style={{ flex: 1, overflow: "hidden" }}>
-        {runningCues.length === 0 ? (
-          // Idle: show what GO will fire — the one thing an operator needs here.
-          nextCue ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-              <span style={{ fontSize: 12, color: "var(--wc-text-muted)" }}>Next on GO</span>
-              <span
-                style={{
-                  fontSize: 18, fontWeight: 600, color: "var(--wc-text-bright)",
-                  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-                }}
-              >
-                {nextCue.number ? <span style={{ color: "var(--wc-text-secondary)" }}>{nextCue.number}  </span> : null}
-                {nextCue.name || "Untitled cue"}
-              </span>
+      <div className="cued-standby-info">
+        {nextCue ? (
+          <>
+            <div className="cued-standby-name">
+              {nextCue.number ? <span className="num">{nextCue.number}</span> : null}
+              <span className="name">{nextCue.name || "Untitled cue"}</span>
             </div>
-          ) : (
-            <span style={{ color: "var(--wc-text-muted)", fontSize: 14 }}>
-              {cues.length === 0 ? "Add a cue to get started" : "End of the cue list"}
-            </span>
-          )
+            {nextCue.notes ? (
+              <div className="cued-standby-notes" title={nextCue.notes}>{nextCue.notes}</div>
+            ) : (
+              <div className="cued-standby-notes faint">Standing by</div>
+            )}
+          </>
         ) : (
-          runningCues.slice(0, 3).map((c) => (
-            <div
-              key={c.id}
-              style={{
-                fontSize: 16,
-                fontWeight: 600,
-                color: c.state === "paused" ? "#f97316" : "#4ade80",
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                display: "flex",
-                alignItems: "baseline",
-                gap: 8,
-              }}
-            >
-              {c.output_patch_name && (
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: c.state === "paused" ? "#f97316" : "#4ade80",
-                    flexShrink: 0,
-                  }}
-                >
-                  Output: {c.output_patch_name}
-                </span>
-              )}
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                {c.state === "paused" ? "⏸" : "▶"}{" "}
-                {c.number ? `[${c.number}] ` : ""}
-                {c.name}
+          <div className="cued-standby-name">
+            <span className="name faint">{cues.length === 0 ? "Add a cue to get started" : "End of the cue list"}</span>
+          </div>
+        )}
+        {runningCues.length > 0 && (
+          <div className="cued-standby-running">
+            {runningCues.slice(0, 4).map((c) => (
+              <span key={c.id} data-paused={c.state === "paused" || undefined}>
+                {c.state === "paused" ? "⏸" : "▶"} {c.number ? `${c.number} ` : ""}{c.name}
               </span>
-            </div>
-          ))
+            ))}
+            {runningCues.length > 4 && <span>+{runningCues.length - 4} more</span>}
+          </div>
         )}
       </div>
 
-      <TcStatusIndicator />
-
-      {/* OSC activity indicator — click to open/close monitor */}
-      <button
-        className="cued-quick"
-        aria-pressed={oscMonitorOpen}
-        title="OSC monitor — the light flashes when a message arrives"
-        onClick={() => setOscMonitorOpen((v) => !v)}
-      >
-        <span
-          className="dot"
-          aria-hidden
-          style={{ background: oscActive ? "#4ade80" : "var(--wc-border-strong)", transition: "background 0.1s" }}
-        />
-        OSC
-      </button>
-      {oscMonitorOpen && <OscMonitor onClose={() => setOscMonitorOpen(false)} />}
-
-      {/* DMX lighting panel toggle */}
-      <button
-        className="cued-quick"
-        aria-pressed={lightingOpen}
-        title="Lighting: DMX levels over sACN / Art-Net"
-        onClick={() => setLightingOpen((v) => !v)}
-      >
-        Lighting
-      </button>
-      {lightingOpen && <LightingPanel onClose={() => setLightingOpen(false)} />}
-
-      {/* Floating output mixer */}
-      <button
-        className="cued-quick"
-        title="Mixer: a fader and meter for each output patch (opens a window)"
-        onClick={() => void openMixerWindow().catch(console.error)}
-      >
-        Mixer
-      </button>
-
-      {/* Meter + slider block */}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "center",
-          gap: 3,
-        }}
-      >
-        <TickRow />
-        <MeterRow label="L" fillPct={meterL.fill} holdPct={meterL.hold} />
-        <MeterRow label="R" fillPct={meterR.fill} holdPct={meterR.hold} />
-        <VolumeRow valueDb={volumeDb} onChange={handleVolumeChange} />
+      <div className="cued-standby-actions">
+        <button
+          className="cued-stop"
+          onMouseDown={(e) => {
+            if (e.button !== 0) return;
+            document.dispatchEvent(
+              new CustomEvent("cued:cue-drag-start", {
+                detail: { cueType: "stop", startX: e.clientX, startY: e.clientY },
+              }),
+            );
+          }}
+          onClick={async () => { await stopAll().catch(console.error); onRefresh(); }}
+          title="Stop all (Escape) — drag into the list to insert a Stop cue"
+        >
+          Stop all
+        </button>
+        <button
+          className="cued-pause"
+          onClick={handlePauseToggle}
+          disabled={pauseDisabled}
+          title="Pause all running cues / resume all paused cues"
+        >
+          {hasRunning ? "Pause all" : hasPaused ? "Resume all" : "Pause all"}
+        </button>
       </div>
+
+      <div className="cued-standby-side">
+        <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+          <TcStatusIndicator />
+          <button
+            className="cued-quick"
+            aria-pressed={oscMonitorOpen}
+            title="OSC monitor — the light flashes when a message arrives"
+            onClick={() => setOscMonitorOpen((v) => !v)}
+          >
+            <span
+              className="dot"
+              aria-hidden
+              style={{ background: oscActive ? "#4ade80" : "var(--wc-border-strong)", transition: "background 0.1s" }}
+            />
+            OSC
+          </button>
+          <button
+            className="cued-quick"
+            aria-pressed={lightingOpen}
+            title="Lighting: DMX levels over sACN / Art-Net"
+            onClick={() => setLightingOpen((v) => !v)}
+          >
+            Lighting
+          </button>
+          <button
+            className="cued-quick"
+            title="Mixer: a fader and meter for each output patch (opens a window)"
+            onClick={() => void openMixerWindow().catch(console.error)}
+          >
+            Mixer
+          </button>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+          <TickRow />
+          <MeterRow label="L" fillPct={meterL.fill} holdPct={meterL.hold} />
+          <MeterRow label="R" fillPct={meterR.fill} holdPct={meterR.hold} />
+          <VolumeRow valueDb={volumeDb} onChange={handleVolumeChange} />
+        </div>
+      </div>
+      {oscMonitorOpen && <OscMonitor onClose={() => setOscMonitorOpen(false)} />}
+      {lightingOpen && <LightingPanel onClose={() => setLightingOpen(false)} />}
     </div>
   );
 }
