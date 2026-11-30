@@ -160,6 +160,7 @@ export const TARGETING_PRESETS: TargetingPreset[] = [
   { label: "Reset", cueType: "reset", appliesTo: anyCue },
   { label: "Arm", cueType: "arm", appliesTo: anyCue },
   { label: "Disarm", cueType: "disarm", appliesTo: anyCue },
+  { label: "Retarget (Target Cue)", cueType: "target", appliesTo: anyCue },
 ];
 
 function adjustVolume(cue: CueJson, deltaDb: number): CueProperties | null {

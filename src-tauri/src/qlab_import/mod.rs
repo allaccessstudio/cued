@@ -26,6 +26,7 @@
 
 pub mod archive;
 pub mod cues;
+pub mod lights;
 pub mod outputs;
 pub mod patches;
 
@@ -67,6 +68,9 @@ pub struct ImportReport {
     /// screen before their cues can play anywhere but a floating window.
     pub video_outputs: Vec<String>,
     pub cues: Vec<ImportedCue>,
+    /// Workspace-level things the operator must check (e.g. a light patch
+    /// rebuilt from the cues).
+    pub notes: Vec<String>,
 }
 
 /// QLab class → Cued control cue type. Cued's `resume` has no QLab
@@ -110,12 +114,22 @@ pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
     // Pre-pass: learn each cue's starting pan from a following pan fade.
     let mut pan_starts = std::collections::HashMap::new();
     cues::collect_pan_starts(&root, &mut pan_starts);
+    // Pre-pass: every cue's number, so a Target cue's new target can be checked.
+    let mut numbers = std::collections::HashMap::new();
+    cues::collect_numbers(&root, &mut numbers);
+    // Pre-pass: the fixture patch every Light cue's commands need.
+    let mut rig = lights::LightRig::default();
+    rig.collect(&root);
+    rig.apply_patch(&settings);
 
     let base_dir = path.parent().unwrap_or(Path::new("."));
     let mut ctx = MapContext {
         patches: &patches,
         outputs: &video_outputs,
         pan_starts: &pan_starts,
+        numbers: &numbers,
+        rig: &rig,
+        triggers: Vec::new(),
         base_dir,
     };
     let mut report_cues = Vec::new();
@@ -141,13 +155,25 @@ pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
         "osc_patches": patches.osc,
         "video_outputs": video_outputs.extras(),
         "input_patches": [], "universe_outputs": [],
-        "fixtures": [], "fixture_groups": [],
+        "fixtures": rig.fixtures_json(), "fixture_groups": rig.groups_json(),
         "cue_lists": cue_lists,
         "active_cue_list_id": cue_lists[0]["id"],
     });
 
     let (media_found, media_missing) = count_media(&document, base_dir);
     let needs_attention = report_cues.iter().filter(|c| c.note.is_some()).count();
+    let mut notes = Vec::new();
+    if !rig.is_empty() {
+        notes.push(if rig.addresses_from_patch {
+            "Light patch: fixtures were rebuilt from the Light cues and addressed from the QLab \
+             patch. No DMX output is enabled yet — check the patch, then enable an output."
+                .to_string()
+        } else {
+            "Light patch: fixtures were rebuilt from the Light cues and laid out from address 1 \
+             in universe 1 — re-address them to match the rig. No DMX output is enabled yet."
+                .to_string()
+        });
+    }
 
     let report = ImportReport {
         workspace_name: document["workspace"]["name"].as_str().unwrap_or("").to_string(),
@@ -158,6 +184,7 @@ pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
         media_missing,
         video_outputs: video_outputs.names(),
         cues: report_cues,
+        notes,
     };
     Ok((serde_json::to_string(&document)?, report))
 }
@@ -169,11 +196,18 @@ struct MapContext<'a> {
     outputs: &'a VideoOutputs,
     /// Target cue id → the pan a following pan fade starts from.
     pan_starts: &'a std::collections::HashMap<String, f64>,
+    /// Normalised cue id → cue number, for Target cue checks.
+    numbers: &'a std::collections::HashMap<String, String>,
+    /// Triggers found while mapping the current list: (cue id, MIDI, hotkey).
+    triggers: Vec<(String, Option<Value>, Option<String>)>,
+    /// Fixture patch built from the Light cues.
+    rig: &'a lights::LightRig,
     /// The folder the workspace file sits in; media resolves against it.
     base_dir: &'a Path,
 }
 
 fn map_cue_list(list: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> Value {
+    ctx.triggers.clear();
     let cues: Vec<Value> = list
         .get("cues")
         .and_then(Value::as_array)
@@ -189,7 +223,20 @@ fn map_cue_list(list: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue
         cues.first().map(|c| c["id"].clone()).unwrap_or(Value::Null)
     };
 
+    let midi_triggers: Vec<Value> = ctx
+        .triggers
+        .iter()
+        .filter_map(|(id, midi, _)| midi.as_ref().map(|t| json!({ "cue_id": id, "trigger": t })))
+        .collect();
+    let hotkey_triggers: Vec<Value> = ctx
+        .triggers
+        .iter()
+        .filter_map(|(id, _, key)| key.as_ref().map(|k| json!({ "cue_id": id, "key": k })))
+        .collect();
+
     json!({
+        "midi_triggers": midi_triggers,
+        "hotkey_triggers": hotkey_triggers,
         "id": list.get("uniqueID").and_then(Value::as_str)
             .and_then(|s| uuid::Uuid::parse_str(s).ok())
             .unwrap_or_else(uuid::Uuid::new_v4).to_string(),
@@ -267,22 +314,19 @@ fn map_cue(cue: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> 
             cues::script(cue)
         }
         "LightCue" => {
-            let command = cue.get("commandText").and_then(Value::as_str).unwrap_or("");
-            note = Some("QLab's light command language has no Cued mapping".into());
-            cues::unconvertible(
-                cue,
-                "QLab Light cue",
-                &format!("Light command, to rebuild as an Cued Light Cue:\n{command}"),
-            )
+            let text = lights::command_text(cue);
+            let (targets, skipped) = ctx.rig.targets(&text);
+            if !skipped.is_empty() {
+                note = Some(format!("{} light command line(s) could not be read", skipped.len()));
+            }
+            cues::light(cue, targets, &text, &skipped)
         }
         "TargetCue" => {
-            let target = cue.get("targetCueNumber").and_then(Value::as_str).unwrap_or("");
-            note = Some("retargets a cue at runtime; Cued targets are fixed".into());
-            cues::unconvertible(
-                cue,
-                "QLab Target cue",
-                &format!("Retargets cue \"{target}\" at runtime; this has to be redesigned."),
-            )
+            let (mapped, resolved) = cues::target(cue, ctx.numbers);
+            if !resolved {
+                note = Some("Target cue imported without its new target — pick it in the Inspector".into());
+            }
+            mapped
         }
         other => {
             if let Some((_, cue_type)) = CONTROL_CLASSES.iter().find(|(c, _)| *c == other) {
@@ -308,6 +352,25 @@ fn map_cue(cue: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> 
     if matches!(mapped["cue_type"].as_str(), Some("video" | "image" | "camera" | "text")) {
         if let Some(fields) = mapped.as_object_mut() {
             fields.insert("output_id".into(), json!(ctx.outputs.output_of(cue)));
+        }
+    }
+
+    // Per-cue triggers live on the Cue List in Cued.
+    let midi = cues::midi_trigger(cue);
+    let key = match cues::hotkey(cue) {
+        Some(Ok(k)) => Some(k),
+        Some(Err(why)) => {
+            note = Some(match note.take() {
+                Some(n) => format!("{n}; {why}"),
+                None => why,
+            });
+            None
+        }
+        None => None,
+    };
+    if midi.is_some() || key.is_some() {
+        if let Some(id) = mapped["id"].as_str() {
+            ctx.triggers.push((id.to_string(), midi, key));
         }
     }
 

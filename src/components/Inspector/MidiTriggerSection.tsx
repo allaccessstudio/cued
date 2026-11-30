@@ -32,6 +32,8 @@ const TYPE_LABELS: Record<MidiTriggerType, string> = {
   note_off: "Note Off",
   control_change: "Control Change",
   program_change: "Program Change",
+  key_pressure: "Key Pressure",
+  channel_pressure: "Channel Pressure",
 };
 
 const DEFAULT_TRIGGER: MidiTrigger = {
@@ -44,12 +46,14 @@ const DEFAULT_TRIGGER: MidiTrigger = {
 function data1Label(type: MidiTriggerType): string {
   if (type === "control_change") return "CC#";
   if (type === "program_change") return "Program";
+  if (type === "channel_pressure") return "Pressure";
   return "Note";
 }
 
-/** Program Change carries no second data byte, so there is no value to require. */
+/** Program Change and Channel Pressure carry no second data byte, so there is
+ *  no value to require. */
 function hasValue(type: MidiTriggerType): boolean {
-  return type !== "program_change";
+  return type !== "program_change" && type !== "channel_pressure";
 }
 
 export function MidiTriggerSection({ cueId, onSave }: { cueId: string; onSave?: () => void }) {

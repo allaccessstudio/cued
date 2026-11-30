@@ -61,6 +61,9 @@ export function QlabImportDialog({
         </div>
 
         <div style={{ overflowY: "auto", flex: 1, minHeight: 0 }}>
+          {(report.notes ?? []).map((n, i) => (
+            <div key={i} style={{ fontSize: 12, color: "#fbbf24", marginBottom: 10 }}>{n}</div>
+          ))}
           {attention.length > 0 && (
             <>
               <div style={{ fontSize: 12, color: "var(--wc-text)", marginBottom: 8 }}>

@@ -7,7 +7,7 @@ export type CueType = "audio" | "memo" | "wait" | "group" | "fade" | "stop" | "d
 /** Cues whose action is performed on *other* cues (QLab's control cues).
  *  Distinct types — own colour, own row label, 1:1 with QLab on import — over
  *  one shared Rust implementation. Grouped behind the toolbar's "+ Command". */
-export type CommandCueType = "start" | "pause" | "resume" | "load" | "reset" | "goto" | "arm" | "disarm";
+export type CommandCueType = "start" | "pause" | "resume" | "load" | "reset" | "goto" | "arm" | "disarm" | "target";
 
 /** Hints are kept short enough to stay on one line in the toolbar dropdown —
  *  a wrapped row breaks the menu's rhythm. The inspector carries the longer
@@ -21,6 +21,7 @@ export const COMMAND_CUE_TYPES: { type: CommandCueType; label: string; hint: str
   { type: "goto",   label: "Goto",   hint: "Move the Playhead there" },
   { type: "arm",    label: "Arm",    hint: "Enable the targets" },
   { type: "disarm", label: "Disarm", hint: "Disable the targets" },
+  { type: "target", label: "Target", hint: "Give a cue a new target" },
 ];
 
 export const isCommandCueType = (t: CueType): t is CommandCueType =>
@@ -56,6 +57,7 @@ export const CUE_TYPE_COLORS: Record<CueType, string> = {
   goto:     "#0ea5e9",
   arm:      "#fb923c",
   disarm:   "#f97316",
+  target:   "#c084fc",          // violet — rewires another cue
   script:   "#94a3b8",       // slate — a utility cue, not a stage element
 };
 
@@ -127,10 +129,12 @@ export interface ImportReport {
   /** Extra video outputs created from QLab's stages / surfaces (names). */
   video_outputs: string[];
   cues: ImportedCue[];
+  /** Workspace-level items to check (e.g. a rebuilt light patch). */
+  notes?: string[];
 }
 
 /** Kinds of MIDI message that can fire a cue. */
-export type MidiTriggerType = "note_on" | "note_off" | "control_change" | "program_change";
+export type MidiTriggerType = "note_on" | "note_off" | "control_change" | "program_change" | "key_pressure" | "channel_pressure";
 
 /** A MIDI message bound to a cue. Stored on the Cue List, not the cue, so any
  *  cue type can carry one and it survives the rebuild every inspector edit does. */
@@ -537,6 +541,9 @@ export interface StopCueData extends CueSummary {
   target_cue_numbers: string[];
   /** true = immediate cut (no fade); false = soft stop with workspace fade-out. */
   hard_stop_mode: boolean;
+  /** Target Cue only: the cue target given to the target cue on GO. */
+  new_target_cue_ids?: string[];
+  new_target_cue_numbers?: string[];
 }
 
 export interface DevampCueData extends CueSummary {

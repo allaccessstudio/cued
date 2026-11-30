@@ -201,6 +201,9 @@ impl Transport {
             // before Auto-Follow is evaluated.
             let control_spec = cue_list.get(&cue_id).and_then(|c| c.control_specification());
             let mut commanded: Vec<CueId> = Vec::new();
+            // A Target cue's new target is read up front: the loop below holds
+            // the target cue mutably, so the commanding cue can't be read there.
+            let retarget = cue_list.get(&cue_id).and_then(|c| c.retarget_specification());
             if let Some((action, target_ids)) = control_spec {
                 // Never let a Command cue address itself: a Start targeting itself
                 // would recurse, and the rest are meaningless on an instant cue.
@@ -236,6 +239,15 @@ impl Transport {
                         }
                         ControlAction::Arm => target.set_disabled(false),
                         ControlAction::Disarm => target.set_disabled(true),
+                        ControlAction::Target => {
+                            let (ids, numbers) = retarget.clone().unwrap_or_default();
+                            // A cue with no cue target (Audio, Video, …) cannot
+                            // be retargeted; leave it untouched.
+                            if !target.set_cue_targets(ids, numbers) {
+                                log::warn!("Target cue: {target_id} has no cue target to change");
+                                continue;
+                            }
+                        }
                         ControlAction::Goto => unreachable!("handled above"),
                     }
                     commanded.push(target_id);

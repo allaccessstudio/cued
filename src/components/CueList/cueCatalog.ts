@@ -37,6 +37,7 @@ export const CUE_TYPES: { type: CueType; label: string; color: string }[] = (
     { type: "goto",     label: "Goto" },
     { type: "arm",      label: "Arm" },
     { type: "disarm",   label: "Disarm" },
+    { type: "target",   label: "Target" },
     { type: "script",   label: "Script" },
   ] as { type: CueType; label: string }[]
 ).map((c) => ({ ...c, color: CUE_TYPE_COLORS[c.type] }));

@@ -127,6 +127,52 @@ fn disarm_command_disables_its_target_and_arm_puts_it_back() {
 }
 
 #[test]
+fn target_command_retargets_a_stop_cue_at_runtime() {
+    // QLab Target cue: GO on it changes which cue a Stop cue will stop.
+    let reg = full_registry();
+    let (ctx, _rx) = test_context();
+    let mut transport = Transport::new(ctx);
+
+    let wait_a = reg.create(&CueType::Wait).unwrap();
+    let wait_b = reg.create(&CueType::Wait).unwrap();
+    let (id_a, id_b) = (wait_a.id(), wait_b.id());
+
+    let mut stop_json = reg.create(&CueType::Stop).unwrap().serialize();
+    stop_json["target_cue_ids"] = serde_json::json!([id_a.to_string()]);
+    let stop = reg.from_json(stop_json).unwrap();
+    let stop_id = stop.id();
+
+    let mut target_json = reg.create(&CueType::Target).unwrap().serialize();
+    target_json["target_cue_ids"] = serde_json::json!([stop_id.to_string()]);
+    target_json["new_target_cue_ids"] = serde_json::json!([id_b.to_string()]);
+    let retarget = reg.from_json(target_json).unwrap();
+
+    // Order: A, B, Target (retarget Stop → B), Stop.
+    let mut list = list_of(vec![wait_a, wait_b, retarget, stop]);
+    transport.go(&mut list).unwrap(); // A running
+    transport.go(&mut list).unwrap(); // B running
+    transport.go(&mut list).unwrap(); // Target cue: Stop now aims at B
+    let result = transport.go(&mut list).unwrap(); // Stop
+
+    assert_eq!(result.stopped, vec![id_b], "the Stop must follow its new target");
+    assert!(list.get(&id_a).unwrap().is_running(), "the old target is spared");
+    assert!(!list.get(&id_b).unwrap().is_running());
+}
+
+#[test]
+fn a_target_cue_leaves_cues_without_a_cue_target_alone() {
+    let reg = full_registry();
+    let wait = reg.create(&CueType::Wait).unwrap();
+    let wait_id = wait.id();
+    let mut target_json = reg.create(&CueType::Target).unwrap().serialize();
+    target_json["target_cue_ids"] = serde_json::json!([wait_id.to_string()]);
+    target_json["new_target_cue_ids"] = serde_json::json!([uuid::Uuid::new_v4().to_string()]);
+    let mut list = list_of(vec![wait, reg.from_json(target_json).unwrap()]);
+    go_command(&mut list); // must not panic or error
+    assert!(!list.get(&wait_id).unwrap().is_running());
+}
+
+#[test]
 fn pause_then_resume_commands_drive_a_running_target() {
     let reg = full_registry();
     let target = reg.create(&CueType::Wait).unwrap();

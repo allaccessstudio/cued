@@ -65,6 +65,7 @@ const CUE_TYPE_ICONS: Record<string, string> = {
   goto: "↪",
   arm: "🔓",
   disarm: "🔒",
+  target: "🎯",
   script: "⚙",
   midi_file: "🎼",
 };

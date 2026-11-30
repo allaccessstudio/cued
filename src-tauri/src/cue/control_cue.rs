@@ -1,5 +1,5 @@
 //! [`ControlCue`] — the family of cues whose action is performed **on other
-//! cues**: Start, Pause, Resume, Load, Reset, Goto, Arm and Disarm.
+//! cues**: Start, Pause, Resume, Load, Reset, Goto, Arm, Disarm and Target.
 //!
 //! QLab exposes each of these as its own cue type, and so does Cued — they
 //! keep their own colour, their own row label and a 1:1 mapping when importing
@@ -35,6 +35,9 @@ pub enum ControlAction {
     Goto,
     Arm,
     Disarm,
+    /// Gives the target cue a new cue target (QLab Target cue). The new
+    /// target lives on the cue ([`ControlCue::new_target_cue_ids`]).
+    Target,
 }
 
 impl ControlAction {
@@ -49,6 +52,7 @@ impl ControlAction {
             ControlAction::Goto => CueType::Goto,
             ControlAction::Arm => CueType::Arm,
             ControlAction::Disarm => CueType::Disarm,
+            ControlAction::Target => CueType::Target,
         }
     }
 
@@ -63,6 +67,7 @@ impl ControlAction {
             CueType::Goto => Some(ControlAction::Goto),
             CueType::Arm => Some(ControlAction::Arm),
             CueType::Disarm => Some(ControlAction::Disarm),
+            CueType::Target => Some(ControlAction::Target),
             _ => None,
         }
     }
@@ -83,12 +88,14 @@ impl ControlAction {
             ControlAction::Goto => "Goto",
             ControlAction::Arm => "Arm",
             ControlAction::Disarm => "Disarm",
+            ControlAction::Target => "Target",
         }
     }
 
-    /// Only one cue can hold the Playhead, so Goto ignores extra targets.
+    /// Only one cue can hold the Playhead, so Goto ignores extra targets; a
+    /// Target cue retargets exactly one cue, as in QLab.
     pub fn is_single_target(self) -> bool {
-        self == ControlAction::Goto
+        matches!(self, ControlAction::Goto | ControlAction::Target)
     }
 
     fn default_color(self) -> CueColor {
@@ -97,6 +104,7 @@ impl ControlAction {
             ControlAction::Pause | ControlAction::Load => CueColor::Yellow,
             ControlAction::Reset | ControlAction::Goto => CueColor::Cyan,
             ControlAction::Arm | ControlAction::Disarm => CueColor::Orange,
+            ControlAction::Target => CueColor::Purple,
         }
     }
 }
@@ -123,6 +131,10 @@ pub struct ControlCue {
     /// Human-readable numbers kept alongside the ids for display, and used to
     /// resolve targets when loading a workspace that only carried numbers.
     pub target_cue_numbers: Vec<String>,
+    /// Target Cue only: the cue target given to the target cue on GO.
+    pub new_target_cue_ids: Vec<CueId>,
+    /// Numbers alongside `new_target_cue_ids`, as for `target_cue_numbers`.
+    pub new_target_cue_numbers: Vec<String>,
     is_disabled: bool,
 }
 
@@ -143,6 +155,8 @@ impl ControlCue {
             action,
             target_cue_ids: Vec::new(),
             target_cue_numbers: Vec::new(),
+            new_target_cue_ids: Vec::new(),
+            new_target_cue_numbers: Vec::new(),
             is_disabled: false,
         }
     }
@@ -225,11 +239,32 @@ impl Cue for ControlCue {
         Some((self.action, targets))
     }
 
+    fn retarget_specification(&self) -> Option<(Vec<CueId>, Vec<String>)> {
+        (self.action == ControlAction::Target)
+            .then(|| (self.new_target_cue_ids.clone(), self.new_target_cue_numbers.clone()))
+    }
+
+    fn set_cue_targets(&mut self, ids: Vec<CueId>, numbers: Vec<String>) -> bool {
+        self.target_cue_ids = ids;
+        self.target_cue_numbers = numbers;
+        true
+    }
+
     fn validate(
         &self,
         ctx: &crate::cue::validation::ValidationContext,
     ) -> Vec<crate::cue::validation::CueIssue> {
         use crate::cue::validation::CueIssue;
+        if self.action == ControlAction::Target && !self.target_cue_ids.is_empty() {
+            if self.new_target_cue_ids.is_empty() {
+                return vec![CueIssue::warning(
+                    "Target Cue has no new target — its target will be left without one",
+                )];
+            }
+            if self.new_target_cue_ids.iter().any(|id| !ctx.all_cue_ids.contains(id)) {
+                return vec![CueIssue::warning("Target Cue's new target not found (cue deleted)")];
+            }
+        }
         if self.target_cue_ids.is_empty() {
             return vec![CueIssue::warning(format!(
                 "{} Cue has no target — it will do nothing",
@@ -253,6 +288,15 @@ impl Cue for ControlCue {
                 if let Some(&id) = number_to_id.get(num) {
                     if !self.target_cue_ids.contains(&id) {
                         self.target_cue_ids.push(id);
+                    }
+                }
+            }
+        }
+        if self.new_target_cue_ids.is_empty() {
+            for num in &self.new_target_cue_numbers {
+                if let Some(&id) = number_to_id.get(num) {
+                    if !self.new_target_cue_ids.contains(&id) {
+                        self.new_target_cue_ids.push(id);
                     }
                 }
             }
@@ -288,6 +332,8 @@ impl Cue for ControlCue {
             "continue_mode": self.continue_mode,
             "target_cue_ids": self.target_cue_ids.iter().map(|id| id.to_string()).collect::<Vec<_>>(),
             "target_cue_numbers": self.target_cue_numbers,
+            "new_target_cue_ids": self.new_target_cue_ids.iter().map(|id| id.to_string()).collect::<Vec<_>>(),
+            "new_target_cue_numbers": self.new_target_cue_numbers,
             "is_disabled": self.is_disabled,
         })
     }
@@ -353,6 +399,15 @@ impl CueFactory for ControlCueFactory {
                 .filter_map(|v| v.as_str().map(|s| s.to_string()))
                 .collect();
         }
+        if let Some(arr) = value.get("new_target_cue_ids").and_then(|v| v.as_array()) {
+            cue.new_target_cue_ids = arr.iter().filter_map(|v| v.as_str()?.parse().ok()).collect();
+        }
+        if let Some(arr) = value.get("new_target_cue_numbers").and_then(|v| v.as_array()) {
+            cue.new_target_cue_numbers = arr
+                .iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect();
+        }
         if let Some(b) = value.get("is_disabled").and_then(|v| v.as_bool()) {
             cue.is_disabled = b;
         }
@@ -362,7 +417,7 @@ impl CueFactory for ControlCueFactory {
 }
 
 /// Every Command action, for registry wiring and UI listings.
-pub const ALL_CONTROL_ACTIONS: [ControlAction; 8] = [
+pub const ALL_CONTROL_ACTIONS: [ControlAction; 9] = [
     ControlAction::Start,
     ControlAction::Pause,
     ControlAction::Resume,
@@ -371,6 +426,7 @@ pub const ALL_CONTROL_ACTIONS: [ControlAction; 8] = [
     ControlAction::Goto,
     ControlAction::Arm,
     ControlAction::Disarm,
+    ControlAction::Target,
 ];
 
 /// Parse a Command cue type from its serialised name — used by the frontend

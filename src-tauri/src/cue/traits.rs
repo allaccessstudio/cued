@@ -464,6 +464,21 @@ pub trait Cue: Send {
         None
     }
 
+    /// Target Cue only: the new cue target to give each of this cue's targets,
+    /// as `(ids, numbers)`. `None` for every other cue type.
+    fn retarget_specification(&self) -> Option<(Vec<CueId>, Vec<String>)> {
+        None
+    }
+
+    /// Replace this cue's cue targets (what a Target Cue does to it).
+    ///
+    /// Returns `false` for cue types that have no cue target — Audio, Video
+    /// and the like — so the transport can ignore them. Cue types that do
+    /// (Fade, Stop, Devamp, Command cues) override it.
+    fn set_cue_targets(&mut self, _ids: Vec<CueId>, _numbers: Vec<String>) -> bool {
+        false
+    }
+
     /// Fade Cue only: drain the cue ids whose cues should be hard-stopped now
     /// that a `stop_at_end` fade has finished.  The event loop calls this every
     /// tick and stops the returned cues (the Fade cannot reach the cue list from

@@ -54,7 +54,7 @@ use commands::{
     },
     midi_cmds::{
         clear_midi_learn, get_cue_midi_trigger, get_midi_trigger_config, learn_midi_trigger,
-        list_midi_input_ports, list_midi_output_ports, send_midi_test, send_midi_message_test, set_cue_midi_trigger,
+        list_midi_input_ports, list_midi_output_ports, send_midi_test, send_midi_message_test, get_cue_hotkey, set_cue_hotkey, list_hotkey_triggers, set_cue_midi_trigger,
         set_midi_trigger_config,
     },
     network_cmds::{get_network_config, list_network_interfaces, set_network_config},
@@ -617,6 +617,9 @@ pub fn run() {
             list_midi_output_ports,
             send_midi_test,
             send_midi_message_test,
+            get_cue_hotkey,
+            set_cue_hotkey,
+            list_hotkey_triggers,
             list_midi_input_ports,
             get_midi_trigger_config,
             set_midi_trigger_config,

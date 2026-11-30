@@ -63,7 +63,7 @@ const CUE_ICONS: Partial<Record<CueType, string>> = {
   midi: "🎹", osc: "📡", stop: "⏹", light: "💡", mic: "🎤", timecode: "🕐",
   text: "🔤", camera: "📷", devamp: "🔁",
   start: "▶", pause: "⏸", resume: "⏯", load: "⏏", reset: "⏮",
-  goto: "↪", arm: "🔓", disarm: "🔒", script: "⚙", midi_file: "🎼", memo: "📝",
+  goto: "↪", arm: "🔓", disarm: "🔒", target: "🎯", script: "⚙", midi_file: "🎼", memo: "📝",
 };
 
 /** Ordered tab list for a cue type: identity first, the type's main tab next,

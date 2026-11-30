@@ -13,7 +13,11 @@ import {
   resumeCue,
   addCue,
   setPlayhead,
+  goCue,
+  listHotkeyTriggers,
 } from "../lib/commands";
+import { comboFromEvent } from "../lib/hotkeys";
+import { listen } from "@tauri-apps/api/event";
 // Edit operations are shared with the Edit / Action menus so a shortcut and
 // its menu entry can never behave differently.
 import {
@@ -42,6 +46,32 @@ export function useKeyboardShortcuts(
   const lastEscapeRef = useRef<number>(0);
   const lastGoRef = useRef<number>(0);
   const { selectedCueId, generalPrefs } = useWorkspaceStore();
+  const activeCueListId = useWorkspaceStore((s) => s.activeCueListId);
+  // Per-cue hotkeys of the active Cue List: combo → cue ids. Kept in a ref so
+  // the key handler reads it synchronously (a trigger must fire on keydown,
+  // not after a round trip), refreshed whenever the list or workspace changes.
+  const hotkeysRef = useRef<Map<string, string[]>>(new Map());
+
+  useEffect(() => {
+    let disposed = false;
+    const refresh = () =>
+      listHotkeyTriggers()
+        .then((items) => {
+          if (disposed) return;
+          const map = new Map<string, string[]>();
+          for (const { cue_id, key } of items) map.set(key, [...(map.get(key) ?? []), cue_id]);
+          hotkeysRef.current = map;
+        })
+        .catch(() => { /* not in Tauri (tests / browser dev) */ });
+    refresh();
+    const unlisteners = ["workspace-modified", "cue-list-refresh", "cue-lists-changed"].map((ev) =>
+      listen(ev, refresh).catch(() => () => {}),
+    );
+    return () => {
+      disposed = true;
+      unlisteners.forEach((p) => p.then((u) => u()).catch(() => {}));
+    };
+  }, [activeCueListId]);
 
   useEffect(() => {
     const handler = async (e: KeyboardEvent) => {
@@ -63,6 +93,19 @@ export function useKeyboardShortcuts(
         target.isContentEditable
       ) {
         return;
+      }
+
+      // Hotkey triggers come before the built-in bindings — the Inspector
+      // never lets a hotkey take a reserved key, so nothing is shadowed.
+      if (!e.repeat) {
+        const combo = comboFromEvent(e);
+        const ids = combo ? hotkeysRef.current.get(combo) : undefined;
+        if (ids && ids.length > 0) {
+          e.preventDefault();
+          for (const id of ids) await goCue(id).catch(console.error);
+          onRefresh();
+          return;
+        }
       }
 
       switch (e.key) {

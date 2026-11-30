@@ -32,6 +32,10 @@ pub enum MidiTriggerType {
     NoteOff,
     ControlChange,
     ProgramChange,
+    /// Polyphonic key pressure (aftertouch) — note + pressure.
+    KeyPressure,
+    /// Channel pressure (aftertouch) — one data byte.
+    ChannelPressure,
 }
 
 /// Channel-voice status bytes run 0x80–0xEF. Anything at or above 0xF0 is a
@@ -44,7 +48,7 @@ fn is_channel_voice(status: u8) -> bool {
 impl MidiTriggerType {
     /// `true` when the message carries no second data byte.
     fn is_two_byte(self) -> bool {
-        matches!(self, MidiTriggerType::ProgramChange)
+        matches!(self, MidiTriggerType::ProgramChange | MidiTriggerType::ChannelPressure)
     }
 }
 
@@ -95,8 +99,10 @@ impl MidiTrigger {
                     MidiTriggerType::NoteOn
                 }
             }
+            0xA0 => MidiTriggerType::KeyPressure,
             0xB0 => MidiTriggerType::ControlChange,
             0xC0 => MidiTriggerType::ProgramChange,
+            0xD0 => MidiTriggerType::ChannelPressure,
             _ => return false,
         };
         if incoming_type != self.message_type {
@@ -140,8 +146,10 @@ impl MidiTrigger {
                     MidiTriggerType::NoteOn
                 }
             }
+            0xA0 => MidiTriggerType::KeyPressure,
             0xB0 => MidiTriggerType::ControlChange,
             0xC0 => MidiTriggerType::ProgramChange,
+            0xD0 => MidiTriggerType::ChannelPressure,
             _ => return None,
         };
         Some(Self {
@@ -159,6 +167,8 @@ impl MidiTrigger {
             MidiTriggerType::NoteOff => "Note Off",
             MidiTriggerType::ControlChange => "CC",
             MidiTriggerType::ProgramChange => "Program",
+            MidiTriggerType::KeyPressure => "Key Pressure",
+            MidiTriggerType::ChannelPressure => "Ch Pressure",
         };
         let channel = if self.channel == 0 {
             "any ch".to_string()
@@ -463,5 +473,15 @@ mod tests {
         assert!(json.contains("control_change"), "snake_case on the wire: {json}");
         let back: MidiTrigger = serde_json::from_str(&json).unwrap();
         assert_eq!(back, trigger);
+    }
+
+    #[test]
+    fn pressure_triggers_match() {
+        let kp = MidiTrigger { message_type: MidiTriggerType::KeyPressure, channel: 2, data1: 60, data2: None };
+        assert!(kp.matches(&[0xA1, 60, 33]));
+        assert!(!kp.matches(&[0xA1, 61, 33]));
+        let cp = MidiTrigger { message_type: MidiTriggerType::ChannelPressure, channel: 0, data1: 90, data2: Some(5) };
+        assert!(cp.matches(&[0xD4, 90]), "two-byte message: value requirement can't apply");
+        assert_eq!(MidiTrigger::from_message(&[0xD0, 10]).unwrap().message_type, MidiTriggerType::ChannelPressure);
     }
 }

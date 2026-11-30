@@ -125,6 +125,51 @@ pub fn set_cue_midi_trigger(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Per-cue hotkey triggers (matched in the UI, stored on the Cue List)
+// ---------------------------------------------------------------------------
+
+/// The hotkey bound to a cue in the active Cue List, if any.
+#[tauri::command]
+pub fn get_cue_hotkey(cue_id: String, state: State<'_, AppState>) -> Option<String> {
+    let id: Uuid = cue_id.parse().ok()?;
+    let ws = state.workspace.lock().ok()?;
+    ws.active_cue_list()?.hotkey_triggers.get(&id).cloned()
+}
+
+/// Bind (or, with `key: null` / empty, unbind) a hotkey on a cue.
+#[tauri::command]
+pub fn set_cue_hotkey(
+    cue_id: String,
+    key: Option<String>,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<(), String> {
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    ws.mark_modified();
+    let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
+    match key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
+        Some(k) => { cue_list.hotkey_triggers.insert(id, k); }
+        None => { cue_list.hotkey_triggers.remove(&id); }
+    }
+    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    Ok(())
+}
+
+/// Every hotkey in the active Cue List, for the UI's key handler. Triggers
+/// left behind by deleted cues are omitted.
+#[tauri::command]
+pub fn list_hotkey_triggers(state: State<'_, AppState>) -> Vec<serde_json::Value> {
+    let Ok(ws) = state.workspace.lock() else { return Vec::new() };
+    let Some(list) = ws.active_cue_list() else { return Vec::new() };
+    list.hotkey_triggers
+        .iter()
+        .filter(|(id, _)| list.get_recursive(id).is_some())
+        .map(|(id, key)| serde_json::json!({ "cue_id": id.to_string(), "key": key }))
+        .collect()
+}
+
 /// MIDI learn: the most recent message the listener saw, as a ready-made
 /// trigger. Returns `None` until something arrives, so the UI can poll while
 /// the operator presses the key they want.

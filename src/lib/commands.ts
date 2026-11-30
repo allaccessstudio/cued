@@ -446,6 +446,13 @@ export const sendMidiTest = (
 export const sendMidiMessageTest = (message: MidiMessage) =>
   invoke<void>("send_midi_message_test", { message });
 
+// Per-cue hotkey triggers
+export const getCueHotkey = (cueId: CueId) => invoke<string | null>("get_cue_hotkey", { cueId });
+export const setCueHotkey = (cueId: CueId, key: string | null) =>
+  invoke<void>("set_cue_hotkey", { cueId, key });
+export const listHotkeyTriggers = () =>
+  invoke<{ cue_id: string; key: string }[]>("list_hotkey_triggers");
+
 // Per-cue MIDI triggers
 export const listMidiInputPorts = () => invoke<string[]>("list_midi_input_ports");
 export const getMidiTriggerConfig = () =>

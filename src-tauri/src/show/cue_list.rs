@@ -174,6 +174,11 @@ pub struct CueList {
     /// without a per-type code change, and a trigger survives the cue rebuild
     /// that every inspector edit performs.
     pub midi_triggers: HashMap<CueId, MidiTrigger>,
+    /// Per-cue keyboard (hotkey) triggers: cue_id → key combo, written the way
+    /// the frontend produces it ("F1", "Shift+A", "Alt+7"). Kept on the list
+    /// for the same reasons as [`Self::midi_triggers`]; matching happens in the
+    /// UI, which owns the keyboard.
+    pub hotkey_triggers: HashMap<CueId, String>,
     /// Runtime mirror of `GeneralPreferences::auto_renumber_on_reorder`
     /// (not persisted). When `false` (default), structural mutations leave cue
     /// numbers untouched; when `true`, they resequence via [`renumber_all`].
@@ -194,6 +199,7 @@ impl CueList {
             tc_triggers: HashMap::new(),
             tc_last_triggered_frame: 0,
             midi_triggers: HashMap::new(),
+            hotkey_triggers: HashMap::new(),
             auto_renumber: false,
         }
     }
@@ -832,6 +838,10 @@ impl CueList {
                 .filter(|(id, _)| live_ids.contains(id))
                 .map(|(id, t)| serde_json::json!({ "cue_id": id, "trigger": t }))
                 .collect::<Vec<_>>(),
+            "hotkey_triggers": self.hotkey_triggers.iter()
+                .filter(|(id, _)| live_ids.contains(id))
+                .map(|(id, k)| serde_json::json!({ "cue_id": id, "key": k }))
+                .collect::<Vec<_>>(),
             "cues": cues_json,
         })
     }
@@ -921,6 +931,20 @@ impl CueList {
             })
             .unwrap_or_default();
 
+        let hotkey_triggers: HashMap<CueId, String> = value
+            .get("hotkey_triggers")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter().filter_map(|item| {
+                    let id: CueId = item.get("cue_id")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| s.parse().ok())?;
+                    let key = item.get("key")?.as_str()?.trim();
+                    (!key.is_empty()).then(|| (id, key.to_string()))
+                }).collect()
+            })
+            .unwrap_or_default();
+
         Ok(Self {
             id,
             name,
@@ -931,6 +955,7 @@ impl CueList {
             tc_triggers,
             tc_last_triggered_frame: 0,
             midi_triggers,
+            hotkey_triggers,
             auto_renumber: false,
         })
     }
