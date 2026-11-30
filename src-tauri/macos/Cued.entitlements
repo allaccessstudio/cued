@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for the Developer ID (direct download) build.
+
+  Cued is distributed outside the Mac App Store, so it is NOT sandboxed (no
+  com.apple.security.app-sandbox): show control needs to open media anywhere
+  on disk by relative path, run Script cues, and talk to MIDI / DMX / OSC
+  devices freely. Each entitlement below maps to a feature:
+
+  - device.camera       Camera Cues (live capture feeds)
+  - device.audio-input  Mic Cues (live inputs routed through the engine)
+  - automation.apple-events
+                        Script cues that drive other apps with osascript;
+                        macOS still asks the operator per target app.
+
+  Deliberately absent: allow-jit / allow-unsigned-executable-memory (WebKit
+  JITs in its own process) and disable-library-validation (the bundled libmpv
+  dylibs are signed with the same Developer ID by scripts/macos_sign_dylibs.sh).
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+</dict>
+</plist>

@@ -163,7 +163,13 @@ fn sanitize_for_filename(name: &str) -> String {
             c => c,
         })
         .collect();
-    s.trim().to_string()
+    let s = s.trim().to_string();
+    // "." / ".." are valid characters but would make the project folder the
+    // target folder itself or its parent.
+    if s.is_empty() || s.chars().all(|c| c == '.') {
+        return "Untitled".to_string();
+    }
+    s
 }
 
 /// Pick a filename for `orig` inside `dest_dir` that collides with neither a

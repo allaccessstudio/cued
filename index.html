@@ -5,9 +5,8 @@
     <link rel="icon" type="image/svg+xml" href="/cued-icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cued</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- UI font is bundled (src/main.tsx → @fontsource/space-grotesk): no request
+         to Google at launch (privacy), and it renders in an offline venue. -->
     <style>
       /* ── Theme tokens ─────────────────────────────────────────────────────── */
       :root, :root[data-theme="dark"] {

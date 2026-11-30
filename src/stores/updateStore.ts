@@ -8,6 +8,7 @@
 import { create } from "zustand";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { SELF_UPDATE } from "../lib/channel";
 
 export type UpdateStatus =
   | "idle"
@@ -44,6 +45,8 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   dismissed: false,
 
   checkForUpdates: async ({ silent = false } = {}) => {
+    // Store builds are updated by the Store; the updater is compiled out.
+    if (!SELF_UPDATE) return;
     const { status } = get();
     if (status === "checking" || status === "downloading" || status === "installing") return;
     set({ status: "checking", error: null });

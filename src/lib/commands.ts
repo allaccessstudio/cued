@@ -136,6 +136,14 @@ export const pasteCue = (afterCueId?: CueId | null) =>
  *  fields are valid here — typing it as one concrete cue was always a fiction. */
 export type CueProperties = Record<string, unknown>;
 
+/** Armed Script cues in every list — checked after opening a workspace. */
+export const listArmedScriptCues = () =>
+  invoke<{ id: string; number: string | null; name: string; command: string; args: string[] }[]>(
+    "list_armed_script_cues",
+  );
+/** Disarm every Script cue (the operator did not trust the workspace). */
+export const disarmScriptCues = () => invoke<number>("disarm_script_cues");
+
 export const updateCue = (cueId: CueId, properties: CueProperties) =>
   invoke<void>("update_cue", { cueId, properties });
 

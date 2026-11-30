@@ -84,7 +84,7 @@ use commands::{
     preflight_cmds::{check_workspace, relink_media},
     recovery_cmds::{check_recovery, discard_recovery, restore_recovery},
     workspace_cmds::{
-        collect_and_save_workspace, get_workspace_info, import_qlab_workspace, load_workspace,
+        collect_and_save_workspace, get_workspace_info, import_qlab_workspace, list_armed_script_cues, disarm_script_cues, load_workspace,
         new_workspace, save_workspace,
     },
 };
@@ -99,12 +99,17 @@ pub fn run() {
     // buffer for the in-app log viewer.  RUST_LOG=debug/trace still bumps the level.
     crate::logger::init();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+    // Microsoft Store builds (`--features store`) are updated by the Store,
+    // which forbids self-updating apps: the updater is compiled out there.
+    #[cfg(not(feature = "store"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    builder
         .on_window_event(|window, event| {
             // When the main window is destroyed, the Win32 output-window thread
             // and the audio / event-loop threads keep the process alive
@@ -551,6 +556,8 @@ pub fn run() {
             save_workspace,
             load_workspace,
             import_qlab_workspace,
+            list_armed_script_cues,
+            disarm_script_cues,
             get_workspace_info,
             collect_and_save_workspace,
             check_recovery,

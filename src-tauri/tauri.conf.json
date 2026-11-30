@@ -66,7 +66,20 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob:",
+        "media-src": "'self' data: blob:",
+        "font-src": "'self' data:",
+        "connect-src": "ipc: http://ipc.localhost",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
+      },
+      "devCsp": null
     }
   },
   "plugins": {
@@ -98,7 +111,11 @@
     },
     "linux": {
       "deb": {
-        "depends": ["libmpv2 | libmpv1", "libxkbcommon-x11-0", "libpipewire-0.3-0t64 | libpipewire-0.3-0"]
+        "depends": [
+          "libmpv2 | libmpv1",
+          "libxkbcommon-x11-0",
+          "libpipewire-0.3-0t64 | libpipewire-0.3-0"
+        ]
       }
     }
   }

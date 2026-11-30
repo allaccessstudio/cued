@@ -22,12 +22,11 @@ name: Release
 #    Without these secrets the build still succeeds but the .app won't be notarized
 #    and Gatekeeper will block it.
 #
-# 3. Tauri updater signing (REQUIRED since 1.1.0 — the in-app auto-updater is
-#    enabled and `bundle.createUpdaterArtifacts` is on, so builds FAIL without
-#    the private key):
-#    The key pair already exists: the public key is in tauri.conf.json
-#    (plugins.updater.pubkey); the private key lives in ~/.tauri/cued.key on
-#    the maintainer's machine (NEVER commit it).
+# 3. Tauri updater signing (OPTIONAL for Cued until set up — see RELEASE.md):
+#    `bundle.createUpdaterArtifacts` is off and the pubkey in tauri.conf.json is
+#    still upstream Inkue's. Generate Cued's own key pair
+#    (`pnpm tauri signer generate`), put the public key in tauri.conf.json,
+#    turn createUpdaterArtifacts on, then:
 #    Set these repository secrets (Settings → Secrets → Actions):
 #      TAURI_SIGNING_PRIVATE_KEY          contents of ~/.tauri/cued.key
 #      TAURI_SIGNING_PRIVATE_KEY_PASSWORD key password (this key has none — set "")
@@ -91,6 +90,10 @@ jobs:
             tauri-args: ''
 
     runs-on: ${{ matrix.platform }}
+
+    env:
+      # Secrets cannot be used in `if:` — expose whether macOS signing is set up.
+      HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -167,6 +170,28 @@ jobs:
         if: matrix.platform == 'macos-latest'
         run: bash scripts/merge_universal_macos_libs.sh src-tauri/vendor/mpv/macos libmpv-x86_64
 
+      # Notarization rejects ad-hoc-signed Mach-Os, and Tauri does not sign the
+      # libmpv bundle (it ships as Resources): import the Developer ID cert into
+      # a throwaway keychain and sign every dylib before `tauri build`.
+      - name: Sign bundled dylibs with Developer ID (macOS)
+        if: matrix.platform == 'macos-latest' && env.HAS_APPLE_SIGNING == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/dylib-signing.keychain-db"
+          KC_PASS="$(uuidgen)"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KC_PASS" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KC_PASS" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          bash scripts/macos_sign_dylibs.sh src-tauri/vendor/mpv/macos
+
       - name: Install system dependencies (Linux)
         if: matrix.platform == 'ubuntu-22.04'
         run: |
@@ -197,7 +222,31 @@ jobs:
           "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
 
       # ── Build + publish ───────────────────────────────────────────────────────
+      - name: Build and publish release (macOS signed + notarized)
+        if: matrix.platform == 'macos-latest' && env.HAS_APPLE_SIGNING == 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Cued ${{ github.ref_name }}
+          releaseDraft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
+
+      # Unsigned fallback (Windows, Linux, and macOS until the Apple secrets
+      # exist). An unsigned macOS build is a development artifact — never
+      # publish it as a release (RELEASE_CHECKLIST.md).
       - name: Build and publish release
+        if: matrix.platform != 'macos-latest' || env.HAS_APPLE_SIGNING != 'true'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -217,3 +266,66 @@ jobs:
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
+
+  # ── Microsoft Store package ──────────────────────────────────────────────────
+  # Unsigned MSIX — Partner Center signs it. Runs only once the package identity
+  # from Partner Center is stored as repository *variables* (not secrets — they
+  # are public in the Store listing anyway):
+  #   MSIX_IDENTITY_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_DISPLAY_NAME
+  msix:
+    if: vars.MSIX_IDENTITY_NAME != ''
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Download pinned libmpv
+        shell: pwsh
+        run: |
+          $LIBMPV_URL    = 'https://downloads.sourceforge.net/project/mpv-player-windows/libmpv/mpv-dev-x86_64-20260412-git-062f4bf.7z'
+          $LIBMPV_SHA256 = 'f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806'
+          New-Item -ItemType Directory -Force src-tauri/vendor/mpv | Out-Null
+          curl.exe -fSL -o mpv-dev.7z $LIBMPV_URL
+          if ((Get-FileHash mpv-dev.7z -Algorithm SHA256).Hash.ToLower() -ne $LIBMPV_SHA256) { throw "libmpv checksum mismatch" }
+          7z e -y mpv-dev.7z libmpv-2.dll "-osrc-tauri/vendor/mpv"
+      - name: libclang for ASIO bindgen
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files\LLVM\bin\libclang.dll')) { choco install llvm --no-progress -y }
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+      - name: Build MSIX
+        shell: pwsh
+        run: >
+          ./scripts/windows/build-msix.ps1
+          -IdentityName "${{ vars.MSIX_IDENTITY_NAME }}"
+          -Publisher "${{ vars.MSIX_PUBLISHER }}"
+          -PublisherDisplayName "${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cued-msix
+          path: dist-msix/*.msix
+          if-no-files-found: error
+
+  # ── Checksums ───────────────────────────────────────────────────────────────
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: SHA256SUMS for the draft release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir assets && cd assets
+          gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" --pattern '*'
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "${{ github.ref_name }}" SHA256SUMS.txt --repo "${{ github.repository }}" --clobber

@@ -1,0 +1,19 @@
+Cued — show control for live events
+Copyright (C) 2025-2026 Inkue contributors
+Copyright (C) 2026 Cued contributors (All Access Studio)
+
+Cued is a modified version of Inkue (https://github.com/FonograF/Inkue),
+version 1.4.1. It was modified starting 30 November 2026; every change is
+recorded in the git history of https://github.com/allaccessstudio/cued and
+summarised in CHANGES-CUED.md (GPL-3.0 section 5(a)).
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed WITHOUT ANY WARRANTY; see the LICENSE file.
+
+Third-party components and their licences: THIRD_PARTY_NOTICES.md.
+How to obtain the complete corresponding source: SOURCE_OFFER.md.
+
+QLab is a trademark of Figure 53, LLC. ASIO is a trademark of Steinberg Media
+Technologies GmbH. Cued is not affiliated with or endorsed by either.

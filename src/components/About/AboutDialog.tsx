@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { CuedMark } from "../common/CuedMark";
 import { openExternalUrl } from "../../lib/commands";
+import { SELF_UPDATE } from "../../lib/channel";
 import { useUpdateStore } from "../../stores/updateStore";
 
 export function AboutDialog({ onClose }: { onClose: () => void }) {
@@ -48,6 +49,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           <CuedMark size={28} />
           <span style={{ fontSize: 20, fontWeight: 700, color: "var(--wc-text-bright)" }}>Cued</span>
           <span style={{ fontSize: 13, color: "var(--wc-text-muted)" }}>v{version}</span>
+          {SELF_UPDATE ? (
           <button
             onClick={() => void checkForUpdates()}
             disabled={updateStatus === "checking"}
@@ -62,6 +64,11 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           >
             Check for Updates
           </button>
+          ) : (
+            <span style={{ fontSize: 12, color: "var(--wc-text-muted)" }}>
+              Updates are delivered by the Microsoft Store
+            </span>
+          )}
         </div>
 
         {updateStatusText && (

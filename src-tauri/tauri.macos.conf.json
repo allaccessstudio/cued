@@ -2,7 +2,12 @@
   "bundle": {
     "resources": {
       "vendor/mpv/macos/**/*": "."
-    }
+    },
+    "macOS": {
+      "hardenedRuntime": true,
+      "entitlements": "macos/Cued.entitlements",
+      "minimumSystemVersion": "12.0"
+    },
+    "copyright": "Copyright \u00a9 Inkue contributors and Cued contributors. GPL-3.0-or-later."
   }
 }
-

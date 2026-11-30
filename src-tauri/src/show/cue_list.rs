@@ -252,22 +252,33 @@ impl CueList {
     ///
     /// Used when applying preloaded audio to cues that may live inside groups.
     pub fn get_mut_recursive(&mut self, id: &CueId) -> Option<&mut dyn Cue> {
-        fn search(cues: &mut Vec<Box<dyn crate::cue::traits::Cue>>, id: &CueId) -> Option<*mut dyn crate::cue::traits::Cue> {
-            for cue in cues.iter_mut() {
+        // Two passes, entirely safe: find the index path immutably, then walk
+        // it mutably. (This used to return a raw pointer out of the search.)
+        fn path_to(cues: &[Box<dyn crate::cue::traits::Cue>], id: &CueId, path: &mut Vec<usize>) -> bool {
+            for (i, cue) in cues.iter().enumerate() {
+                path.push(i);
                 if cue.id() == *id {
-                    return Some(cue.as_mut() as *mut dyn crate::cue::traits::Cue);
+                    return true;
                 }
-                if let Some(children) = cue.child_cues_mut() {
-                    if let Some(ptr) = search(children, id) {
-                        return Some(ptr);
+                if let Some(children) = cue.child_cues() {
+                    if path_to(children, id, path) {
+                        return true;
                     }
                 }
+                path.pop();
             }
-            None
+            false
         }
-        // SAFETY: the pointer is valid as long as `self` is borrowed mutably,
-        // which is guaranteed by the lifetime of the returned reference.
-        search(&mut self.cues, id).map(|ptr| unsafe { &mut *ptr })
+        let mut path = Vec::new();
+        if !path_to(&self.cues, id, &mut path) {
+            return None;
+        }
+        let (&last, parents) = path.split_last()?;
+        let mut level: &mut Vec<Box<dyn crate::cue::traits::Cue>> = &mut self.cues;
+        for &i in parents {
+            level = level.get_mut(i)?.child_cues_mut()?;
+        }
+        level.get_mut(last).map(|c| c.as_mut() as &mut dyn Cue)
     }
 
     /// Find a cue by ID (immutable), searching recursively through group

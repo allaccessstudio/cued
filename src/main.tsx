@@ -1,4 +1,10 @@
 import React from "react";
+// UI typeface, bundled locally (SIL OFL 1.1) instead of loaded from Google Fonts.
+import "@fontsource/space-grotesk/300.css";
+import "@fontsource/space-grotesk/400.css";
+import "@fontsource/space-grotesk/500.css";
+import "@fontsource/space-grotesk/600.css";
+import "@fontsource/space-grotesk/700.css";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { PreferencesStandalone } from "./components/Preferences/PreferencesStandalone";

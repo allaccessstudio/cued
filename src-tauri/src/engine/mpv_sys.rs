@@ -359,6 +359,22 @@ impl MpvLib {
         ))
     }
 
+    /// The process-wide libmpv, loaded on first use and **never unloaded**.
+    ///
+    /// Short-lived users (the audio-decode fallback, thumbnails) must use this
+    /// rather than [`Self::load`]: dropping a `MpvLib` `dlclose`s libmpv, and
+    /// libmpv / FFmpeg threads can still be finishing at that moment — a
+    /// script thread then executes code from an unmapped library and the whole
+    /// process segfaults (seen intermittently in `media_decode_tests`).
+    pub fn shared() -> Result<&'static MpvLib> {
+        static SHARED: std::sync::OnceLock<std::result::Result<MpvLib, String>> =
+            std::sync::OnceLock::new();
+        SHARED
+            .get_or_init(|| MpvLib::load().map_err(|e| format!("{e:#}")))
+            .as_ref()
+            .map_err(|e| anyhow::anyhow!("{e}"))
+    }
+
     pub fn load() -> Result<Self> {
         let lib = Self::open_dll()?;
 

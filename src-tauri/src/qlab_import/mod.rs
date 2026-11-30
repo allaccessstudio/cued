@@ -90,6 +90,15 @@ const CONTROL_CLASSES: [(&str, &str); 7] = [
 /// Returns `(workspace_json, report)`. The JSON carries bundle-relative media
 /// paths; load it with the file's parent directory as the base.
 pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
+    // QLab workspaces are kilobytes to a few megabytes (media lives beside
+    // them); refuse anything absurd before reading it into memory.
+    const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+    let size = std::fs::metadata(path)
+        .with_context(|| format!("cannot read {}", path.display()))?
+        .len();
+    if size > MAX_FILE_BYTES {
+        return Err(anyhow!("{} is too large to be a QLab workspace", path.display()));
+    }
     let bytes = std::fs::read(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let outer = archive::resolve(&bytes)?;

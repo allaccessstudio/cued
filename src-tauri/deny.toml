@@ -1,0 +1,46 @@
+# cargo-deny policy for Cued (GPL-3.0-or-later). Run: cargo deny check
+# CI runs it on every push; a new dependency with a GPL-incompatible licence,
+# an unknown source, or an unassessed security advisory fails the build.
+
+[graph]
+all-features = false
+
+[advisories]
+# Every vulnerability fails. "Unmaintained" notices are reviewed in
+# PRODUCTION_READINESS_REPORT.md rather than failing the build (they are all
+# transitive dependencies of Tauri / winit we cannot replace locally).
+unmaintained = "none"
+yanked = "warn"
+ignore = []
+
+[licenses]
+# Licences compatible with distributing the whole work under GPL-3.0.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",   # webpki-root-certs (certificate data)
+  "GPL-3.0-or-later",      # Cued itself
+  "ISC",
+  "LGPL-2.1-or-later",     # r-efi option (multi-licensed)
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",               # symphonia, cssparser: GPL-compatible (MPL §3.3)
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

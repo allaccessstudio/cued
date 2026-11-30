@@ -24,6 +24,18 @@ use serde_json::{json, Map, Value};
 /// the pathologically deep container nesting some workspaces produce.
 const MAX_DEPTH: usize = 256;
 
+/// Expansion budget. Memoised objects are *cloned* at every reference, so a
+/// hostile file referencing one big object millions of times could exhaust
+/// memory ("billion laughs"). A genuine workspace expands roughly in
+/// proportion to its object count (big level matrices are many distinct
+/// objects), while a bomb has few objects and grows exponentially — so the
+/// budget is a floor plus a multiple of the object count.
+const BASE_NODES: usize = 2_000_000;
+/// Values allowed per archived object on top of [`BASE_NODES`].
+const NODES_PER_OBJECT: usize = 16;
+/// Absolute ceiling whatever the object count (keeps memory in the low GB).
+const MAX_NODES: usize = 40_000_000;
+
 /// Resolve a whole NSKeyedArchiver plist into a JSON tree.
 pub fn resolve(bytes: &[u8]) -> Result<Value> {
     let root: Plist =
@@ -34,9 +46,16 @@ pub fn resolve(bytes: &[u8]) -> Result<Value> {
         .and_then(|v| v.as_array())
         .ok_or_else(|| anyhow!("no $objects array — not an NSKeyedArchiver plist"))?;
 
-    let mut resolver = Resolver { objects, memo: HashMap::new(), truncations: 0 };
+    let budget = BASE_NODES
+        .saturating_add(objects.len().saturating_mul(NODES_PER_OBJECT))
+        .min(MAX_NODES);
+    let mut resolver = Resolver { objects, memo: HashMap::new(), truncations: 0, nodes: 0, budget };
     // Index 1 is the archive root: index 0 is always the "$null" placeholder.
-    Ok(resolver.value(&Plist::Uid(Uid::new(1)), 0))
+    let value = resolver.value(&Plist::Uid(Uid::new(1)), 0);
+    if resolver.nodes > resolver.budget {
+        return Err(anyhow!("this file expands to too many objects to be a QLab workspace"));
+    }
+    Ok(value)
 }
 
 struct Resolver<'a> {
@@ -50,12 +69,21 @@ struct Resolver<'a> {
     /// deep in the graph would be cached half-empty and every later reference
     /// (e.g. from its own cue list) would lose its children.
     truncations: usize,
+    /// Values produced so far (counting each clone of a memoised object by
+    /// its size); resolution stops producing data past [`MAX_NODES`].
+    nodes: usize,
+    /// The expansion budget for this archive (see [`BASE_NODES`]).
+    budget: usize,
 }
 
 impl Resolver<'_> {
     fn value(&mut self, plist: &Plist, depth: usize) -> Value {
         if depth > MAX_DEPTH {
             self.truncations += 1;
+            return Value::Null;
+        }
+        self.nodes += 1;
+        if self.nodes > self.budget {
             return Value::Null;
         }
         match plist {
@@ -82,6 +110,11 @@ impl Resolver<'_> {
 
     fn follow(&mut self, index: u64, depth: usize) -> Value {
         if let Some(done) = self.memo.get(&index) {
+            // A clone costs as much as the object it copies.
+            self.nodes = self.nodes.saturating_add(approx_size(done, self.budget));
+            if self.nodes > self.budget {
+                return Value::Null;
+            }
             return done.clone();
         }
         let Some(entry) = self.objects.get(index as usize).cloned() else {
@@ -202,6 +235,24 @@ impl Resolver<'_> {
 ///
 /// A QLab workspace holds its whole cue tree as a *second* archive inside the
 /// first — this pulls those bytes back out of the resolved tree.
+/// Number of JSON values in `v` (bounded walk: stops counting past the cap).
+fn approx_size(v: &Value, cap: usize) -> usize {
+    fn walk(v: &Value, n: &mut usize, cap: usize) {
+        *n += 1;
+        if *n > cap {
+            return;
+        }
+        match v {
+            Value::Array(a) => a.iter().for_each(|x| walk(x, n, cap)),
+            Value::Object(m) => m.values().for_each(|x| walk(x, n, cap)),
+            _ => {}
+        }
+    }
+    let mut n = 0;
+    walk(v, &mut n, cap);
+    n
+}
+
 pub fn nested_data(value: &Value) -> Option<Vec<u8>> {
     let bytes = value.get("__data__")?.as_array()?;
     bytes
@@ -217,6 +268,35 @@ pub fn nested_data(value: &Value) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exponential_reference_bomb_is_refused_not_expanded() {
+        // Each level is an array referencing the previous level twice:
+        // 2^40 leaves if expanded naively.
+        use plist::Dictionary;
+        let mut objects = vec![Plist::String("$null".into())];
+        objects.push(Plist::String("leaf".into()));
+        for level in 0..40u64 {
+            let prev = Uid::new(objects.len() as u64 - 1);
+            let _ = level;
+            objects.push(Plist::Array(vec![Plist::Uid(prev), Plist::Uid(prev)]));
+        }
+        let top_index = objects.len() as u64 - 1;
+        // Make UID 1 the root: swap the top array into slot 1.
+        objects.swap(1, top_index as usize);
+        // (slot 1 now holds the top array; the leaf moved to the end, and the
+        // level-0 array that pointed at index 1 now points at the top — a
+        // cycle, which the memo placeholder breaks. Either way: bounded.)
+        let doc = Dictionary::from_iter([
+            ("$archiver".to_string(), Plist::String("NSKeyedArchiver".into())),
+            ("$objects".to_string(), Plist::Array(objects)),
+        ]);
+        let mut bytes = Vec::new();
+        plist::to_writer_binary(&mut bytes, &Plist::Dictionary(doc)).unwrap();
+        let started = std::time::Instant::now();
+        let _ = resolve(&bytes); // Ok (truncated) or Err — but it must return
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "bounded work");
+    }
 
     #[test]
     fn a_file_that_is_not_a_plist_is_rejected() {

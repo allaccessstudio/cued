@@ -229,7 +229,8 @@ fn decode_via_mpv(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
     use crate::engine::mpv_sys::{MpvLib, MPV_EVENT_END_FILE, MPV_EVENT_SHUTDOWN};
     use std::ffi::CString;
 
-    let mpv = MpvLib::load().context("libmpv not available for audio fallback")?;
+    // Shared and never unloaded: see `MpvLib::shared`.
+    let mpv = MpvLib::shared().context("libmpv not available for audio fallback")?;
 
     let tmp_path = std::env::temp_dir()
         .join(format!("cued_audio_{}.wav", uuid::Uuid::new_v4().simple()));
@@ -251,6 +252,16 @@ fn decode_via_mpv(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
                 }
             };
 
+            // A decode-only instance: no user config, no scripts (no Lua /
+            // youtube-dl threads to outlive the handle, and a path that looks
+            // like a URL is never handed to youtube-dl), no input or terminal.
+            set("config", "no");
+            set("load-scripts", "no");
+            set("ytdl", "no");
+            set("osc", "no");
+            set("input-default-bindings", "no");
+            set("input-vo-keyboard", "no");
+            set("terminal", "no");
             set("video", "no");
             set("vo", "null");
             set("ao", "pcm");

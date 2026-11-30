@@ -309,6 +309,75 @@ pub fn get_workspace_info(
 }
 
 // ---------------------------------------------------------------------------
+// Script cue trust
+// ---------------------------------------------------------------------------
+
+/// Every **armed** Script cue in every Cue List, with the program it runs.
+///
+/// A Script cue runs an arbitrary program on GO, so a workspace received from
+/// someone else could run anything. The UI calls this after opening a file
+/// and asks the operator before such a show is allowed to run programs.
+#[tauri::command]
+pub fn list_armed_script_cues(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    fn walk(cues: &[Box<dyn crate::cue::traits::Cue>], out: &mut Vec<serde_json::Value>) {
+        for cue in cues {
+            if cue.cue_type() == crate::cue::types::CueType::Script && !cue.is_disabled() {
+                let json = cue.serialize();
+                out.push(serde_json::json!({
+                    "id": cue.id().to_string(),
+                    "number": cue.number(),
+                    "name": cue.name(),
+                    "command": json.get("command").cloned().unwrap_or_default(),
+                    "args": json.get("args").cloned().unwrap_or_default(),
+                }));
+            }
+            if let Some(children) = cue.child_cues() {
+                walk(children, out);
+            }
+        }
+    }
+    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for list in &ws.cue_lists {
+        walk(&list.cues, &mut out);
+    }
+    Ok(out)
+}
+
+/// Disarm every Script cue in every Cue List (the operator declined to trust
+/// the workspace). Returns how many were disarmed.
+#[tauri::command]
+pub fn disarm_script_cues(
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<usize, String> {
+    fn walk(cues: &mut [Box<dyn crate::cue::traits::Cue>]) -> usize {
+        let mut n = 0;
+        for cue in cues.iter_mut() {
+            if cue.cue_type() == crate::cue::types::CueType::Script && !cue.is_disabled() {
+                cue.set_disabled(true);
+                n += 1;
+            }
+            if let Some(children) = cue.child_cues_mut() {
+                n += walk(children);
+            }
+        }
+        n
+    }
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut n = 0;
+    for list in ws.cue_lists.iter_mut() {
+        n += walk(&mut list.cues);
+    }
+    if n > 0 {
+        ws.mark_modified();
+        let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+        let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    }
+    Ok(n)
+}
+
+// ---------------------------------------------------------------------------
 // QLab import
 // ---------------------------------------------------------------------------
 

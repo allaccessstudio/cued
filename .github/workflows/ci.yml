@@ -8,6 +8,21 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Versions in package.json, Cargo.toml and tauri.conf.json must agree — the
+  # Store rejects a package whose version does not move, and the updater
+  # compares against tauri.conf.json.
+  version-consistency:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check versions match
+        run: |
+          pkg=$(jq -r .version package.json)
+          conf=$(jq -r .version src-tauri/tauri.conf.json)
+          cargo=$(grep -m1 '^version' src-tauri/Cargo.toml | sed -E 's/.*"(.*)"/\1/')
+          echo "package.json=$pkg tauri.conf.json=$conf Cargo.toml=$cargo"
+          [ "$pkg" = "$conf" ] && [ "$conf" = "$cargo" ] || { echo "::error::version mismatch"; exit 1; }
+
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -22,6 +37,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
+      # Store build of the frontend (no self-updater UI) must also compile.
+      - run: pnpm build
+        env:
+          VITE_CUED_CHANNEL: store
+
+  # Dependency advisories, licence policy (GPL-3.0 compatible only) and sources.
+  supply-chain:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: src-tauri/Cargo.toml
+          command: check advisories bans licenses sources
 
   check-windows:
     runs-on: windows-latest
@@ -31,6 +63,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -40,7 +74,8 @@ jobs:
           [System.IO.File]::WriteAllBytes("vendor\mpv\libmpv-2.dll", @())
       - name: Create empty frontend dist for tauri::generate_context!
         run: New-Item -ItemType Directory -Force ..\dist | Out-Null
-      - run: cargo check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets --features store -- -D warnings
       - run: cargo test
 
   check-macos:
@@ -51,6 +86,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -60,8 +97,10 @@ jobs:
           touch vendor/mpv/macos/libmpv.2.dylib
       - name: Create empty frontend dist for tauri::generate_context!
         run: mkdir -p ../dist
-      - run: cargo clippy --all-targets
+      - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      - name: Entitlements and Info.plist are valid plists
+        run: plutil -lint macos/Cued.entitlements Info.plist
 
   check-linux:
     runs-on: ubuntu-latest
@@ -71,6 +110,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -85,7 +126,9 @@ jobs:
             librsvg2-dev \
             libasound2-dev \
             libpipewire-0.3-dev \
+            libmpv-dev \
             libclang-dev
       - name: Create empty frontend dist for tauri::generate_context!
         run: mkdir -p ../dist
-      - run: cargo check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test

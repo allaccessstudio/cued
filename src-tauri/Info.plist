@@ -11,5 +11,7 @@
 	<string>Cued shows live camera feeds in Camera Cues.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Cued plays live audio inputs in Mic Cues.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Script cues can control other applications when your show asks them to.</string>
 </dict>
 </plist>

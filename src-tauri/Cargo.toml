@@ -44,7 +44,7 @@ cpal = { version = "0.18", features = ["wasm-bindgen"] }
 libloading = "0.8"
 
 # Lock-free comms
-ringbuf = "0.4"
+ringbuf = "0.5"
 crossbeam-channel = "0.5"
 # Wait-free voice-list snapshot read by the real-time audio callback (no lock,
 # no allocation, no dealloc on the RT thread — see VoicePool in audio_engine).
@@ -147,6 +147,9 @@ custom-protocol = ["tauri/custom-protocol"]
 #   2. CPAL_ASIO_DIR env var pointing to the SDK root before building
 #   3. Build with: cargo build --features asio-support  (Windows only)
 asio-support = ["cpal/asio"]
+# Microsoft Store (MSIX) build: no self-updater — the Store delivers updates.
+# Pair with VITE_CUED_CHANNEL=store for the frontend (scripts/windows/build-msix.ps1).
+store = []
 
 [profile.release]
 opt-level = 3

@@ -28,6 +28,8 @@ import { LogViewerModal } from "./components/Logs/LogViewerModal";
 import { HealthBanner } from "./components/Health/HealthBanner";
 import type { CollectReport, ImportReport, RecoveryInfo, CueType } from "./lib/types";
 import { QlabImportDialog } from "./components/Import/QlabImportDialog";
+import { confirmScriptCues } from "./lib/scriptTrust";
+import { SELF_UPDATE } from "./lib/channel";
 import type { CueSummary } from "./lib/types";
 import { COMMAND_CUE_TYPES, CUE_TYPE_COLORS } from "./lib/types";
 
@@ -798,7 +800,7 @@ export default function App() {
   // Silent update check shortly after startup (production builds only —
   // dev builds have no signed update artifacts to compare against).
   useEffect(() => {
-    if (!import.meta.env.PROD) return;
+    if (!import.meta.env.PROD || !SELF_UPDATE) return;
     const timer = window.setTimeout(() => {
       void useUpdateStore.getState().checkForUpdates({ silent: true });
     }, 5000);
@@ -922,7 +924,9 @@ export default function App() {
   }, [workspaceInfo, refreshWorkspaceInfo, handleSaveAs]);
 
   const openWorkspacePath = useCallback(async (path: string) => {
-    await loadWorkspace(path).catch(console.error);
+    const loaded = await loadWorkspace(path).then(() => true).catch((e) => { console.error(e); return false; });
+    // A received workspace must not be able to run programs unasked.
+    if (loaded) await confirmScriptCues(path);
     setRecentFiles(pushRecentFile(path));
     setSearchQuery("");
   }, []);
