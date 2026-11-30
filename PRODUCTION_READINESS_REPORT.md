@@ -142,7 +142,7 @@ choose *Free* in Partner Center → Pricing and availability.
 
 | Command | Result |
 |---|---|
-| `cargo test` (src-tauri) | **Pass** — 598 unit tests; integration: crossfade 18, cue_behavior 25, media_decode 15, qlab_import_synthetic 5, registry_contract 7, transport_go 22, workspace_persistence 15; 3 ignored (need a camera / a real QLab file). |
+| `cargo test` (src-tauri) | **Pass** — 655 unit tests (incl. merged PR #17); integration: crossfade 18, cue_behavior 32, media_decode 17, qlab_import_synthetic 5, registry_contract 7, transport_go 22, workspace_persistence 15; 3 ignored (need a camera / a real QLab file). |
 | `media_decode_tests` ×30 after the libmpv fix | 30/30 pass (crashed ~2 in 5 before) |
 | `cargo clippy --all-targets -- -D warnings` | **Pass** (default and `--features store`) |
 | `cargo audit` | **0 vulnerabilities**; 6 unmaintained + 1 unsound (glib, Linux GTK) notices — all transitive except `chrono` |
