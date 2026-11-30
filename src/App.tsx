@@ -973,6 +973,7 @@ export default function App() {
           // nothing is written into the user's QLab project. Save As is the
           // operator's next step.
           setImportReport(await importQlabWorkspace(path));
+          await confirmScriptCues(`qlab:${path}`);
           setSearchQuery("");
         } catch (err) {
           setLoadError(String(err));

@@ -142,6 +142,7 @@ fn server_loop(
         // 50 ms window catches Windows loopback duplicates and OSC controllers
         // that send each message twice at the same millisecond.
         let mut dedup = DedupCache::new(Duration::from_millis(50));
+        let mut gate = PasscodeGate::default();
 
         loop {
             // Check for config changes before blocking.
@@ -166,7 +167,27 @@ fn server_loop(
                         continue;
                     }
                     match rosc::decoder::decode_udp(&buf[..n]) {
-                        Ok((_, packet)) => handle_packet(&packet, &app_handle),
+                        Ok((_, packet)) => {
+                            match gate.check(&config.passcode, src.ip(), &packet, Instant::now()) {
+                                Gate::Pass => handle_packet(&packet, &app_handle),
+                                Gate::Connected => {
+                                    log::info!("OSC: {src} connected with the passcode");
+                                    if let Some(r) = connect_reply("ok") {
+                                        let _ = socket.send_to(&r, src);
+                                    }
+                                }
+                                Gate::BadPass => {
+                                    log::warn!("OSC: wrong passcode from {src}");
+                                    if let Some(r) = connect_reply("badpass") {
+                                        let _ = socket.send_to(&r, src);
+                                    }
+                                }
+                                Gate::Disconnected => log::info!("OSC: {src} disconnected"),
+                                Gate::Denied => log::debug!(
+                                    "OSC: ignoring {src} — send /connect <passcode> first"
+                                ),
+                            }
+                        }
                         Err(e) => log::debug!("OSC: decode error: {e}"),
                     }
                 }
@@ -175,6 +196,101 @@ fn server_loop(
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Passcode (QLab-style `/connect <passcode>`)
+// ---------------------------------------------------------------------------
+
+/// How long a connected sender stays connected without sending anything.
+const PASSCODE_IDLE: Duration = Duration::from_secs(60 * 60);
+
+/// What the passcode gate decided for one packet.
+#[derive(Debug, PartialEq, Eq)]
+enum Gate {
+    /// No passcode set, or the sender is connected: handle the packet.
+    Pass,
+    /// A `/connect` with the right passcode: sender is now connected.
+    Connected,
+    /// A `/connect` with the wrong passcode.
+    BadPass,
+    /// `/disconnect` from a connected sender.
+    Disconnected,
+    /// Not connected: drop the packet.
+    Denied,
+}
+
+/// Tracks which senders (by IP) have sent the right passcode.
+#[derive(Default)]
+struct PasscodeGate {
+    connected: std::collections::HashMap<std::net::IpAddr, Instant>,
+}
+
+/// Constant-time string comparison (the passcode is a secret).
+fn secret_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// First message of a packet (a bundle's first message, recursively).
+fn first_message(p: &rosc::OscPacket) -> Option<&rosc::OscMessage> {
+    match p {
+        rosc::OscPacket::Message(m) => Some(m),
+        rosc::OscPacket::Bundle(b) => b.content.iter().find_map(first_message),
+    }
+}
+
+impl PasscodeGate {
+    fn check(
+        &mut self,
+        passcode: &str,
+        src: std::net::IpAddr,
+        packet: &rosc::OscPacket,
+        now: Instant,
+    ) -> Gate {
+        if passcode.is_empty() {
+            return Gate::Pass;
+        }
+        self.connected
+            .retain(|_, seen| now.duration_since(*seen) < PASSCODE_IDLE);
+        let msg = first_message(packet);
+        match msg.map(|m| m.addr.as_str()) {
+            Some("/connect") => {
+                let given = msg
+                    .and_then(|m| m.args.first())
+                    .and_then(|a| match a {
+                        rosc::OscType::String(s) => Some(s.clone()),
+                        rosc::OscType::Int(i) => Some(i.to_string()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                if secret_eq(given.trim(), passcode) {
+                    self.connected.insert(src, now);
+                    Gate::Connected
+                } else {
+                    Gate::BadPass
+                }
+            }
+            Some("/disconnect") if self.connected.remove(&src).is_some() => Gate::Disconnected,
+            _ => match self.connected.get_mut(&src) {
+                Some(seen) => {
+                    *seen = now;
+                    Gate::Pass
+                }
+                None => Gate::Denied,
+            },
+        }
+    }
+}
+
+/// QLab-style `/reply/connect` answer: `"ok"` or `"badpass"`.
+fn connect_reply(data: &str) -> Option<Vec<u8>> {
+    let json = serde_json::json!({ "address": "/connect", "status": "ok", "data": data });
+    rosc::encoder::encode(&rosc::OscPacket::Message(rosc::OscMessage {
+        addr: "/reply/connect".into(),
+        args: vec![rosc::OscType::String(json.to_string())],
+    }))
+    .ok()
 }
 
 fn is_timeout(e: &std::io::Error) -> bool {
@@ -371,6 +487,65 @@ mod tests {
             resolve_action("/nope/go", &[]),
             OscAction::Unmatched
         ));
+    }
+
+    fn msg(addr: &str, args: Vec<rosc::OscType>) -> rosc::OscPacket {
+        rosc::OscPacket::Message(rosc::OscMessage {
+            addr: addr.into(),
+            args,
+        })
+    }
+
+    #[test]
+    fn passcode_gate_requires_connect_first() {
+        let mut g = PasscodeGate::default();
+        let a: std::net::IpAddr = "10.0.0.5".parse().unwrap();
+        let b: std::net::IpAddr = "10.0.0.6".parse().unwrap();
+        let t = Instant::now();
+        let go = msg("/cued/go", vec![]);
+        // No passcode configured: everything passes.
+        assert_eq!(g.check("", a, &go, t), Gate::Pass);
+        // Passcode set: denied until connected.
+        assert_eq!(g.check("1234", a, &go, t), Gate::Denied);
+        let bad = msg("/connect", vec![rosc::OscType::String("0000".into())]);
+        assert_eq!(g.check("1234", a, &bad, t), Gate::BadPass);
+        assert_eq!(g.check("1234", a, &go, t), Gate::Denied);
+        let good = msg("/connect", vec![rosc::OscType::String("1234".into())]);
+        assert_eq!(g.check("1234", a, &good, t), Gate::Connected);
+        assert_eq!(g.check("1234", a, &go, t), Gate::Pass);
+        // Another sender is still not connected.
+        assert_eq!(g.check("1234", b, &go, t), Gate::Denied);
+        // Integer passcodes (some controllers send numbers) work too.
+        let int = msg("/connect", vec![rosc::OscType::Int(1234)]);
+        assert_eq!(g.check("1234", b, &int, t), Gate::Connected);
+        // Disconnect, then denied again.
+        assert_eq!(
+            g.check("1234", a, &msg("/disconnect", vec![]), t),
+            Gate::Disconnected
+        );
+        assert_eq!(g.check("1234", a, &go, t), Gate::Denied);
+    }
+
+    #[test]
+    fn passcode_gate_expires_idle_senders() {
+        let mut g = PasscodeGate::default();
+        let a: std::net::IpAddr = "10.0.0.5".parse().unwrap();
+        let t = Instant::now();
+        let good = msg("/connect", vec![rosc::OscType::String("pw".into())]);
+        assert_eq!(g.check("pw", a, &good, t), Gate::Connected);
+        let go = msg("/cued/go", vec![]);
+        assert_eq!(g.check("pw", a, &go, t + PASSCODE_IDLE / 2), Gate::Pass);
+        // Activity refreshed the session…
+        assert_eq!(g.check("pw", a, &go, t + PASSCODE_IDLE), Gate::Pass);
+        // …but a full idle period later it is gone.
+        assert_eq!(g.check("pw", a, &go, t + PASSCODE_IDLE * 3), Gate::Denied);
+    }
+
+    #[test]
+    fn secret_eq_compares_exactly() {
+        assert!(secret_eq("abc", "abc"));
+        assert!(!secret_eq("abc", "abd"));
+        assert!(!secret_eq("abc", "abcd"));
     }
 
     #[test]

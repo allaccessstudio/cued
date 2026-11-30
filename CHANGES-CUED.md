@@ -137,7 +137,7 @@ test.**
 
 | # | Issue | Status in Cued |
 |---|---|---|
-| 20 | Excessive RAM when adding large audio files (Linux) | **Improved.** A shared decode cache means cues using the same file (assign, duplicate, paste, relink, video audio) hold one buffer instead of one each, freed when the last cue lets go. Measured: a 20-min stereo 48 kHz WAV decodes in one allocation (0.7× peak overhead, no doubling). **Still by design:** every file is fully decoded to f32 in RAM (~1.4 GB per hour of stereo 48 kHz). Very long files need disk streaming, which is a larger engine change. |
+| 20 | Excessive RAM when adding large audio files (Linux) | **Fixed.** (1) A shared decode cache: cues using the same file hold one buffer, freed when the last cue lets go. (2) **Disk streaming:** a decode past 256 MB of f32 (~23 min stereo 48 kHz; `CUED_PCM_SPILL_MB` overrides) is written to a private cache file *while decoding* and played through a read-only memory map. A prefetch thread keeps the 10 s ahead of each playing voice (and 2 s after its loop start) resident, so the audio callback never waits on the disk. Cache files are unlinked as soon as mapped (Unix) or opened delete-on-close (Windows), so they vanish even after a crash. Measured: a 25-min file (549 MB decoded) peaks at **261 MB RSS** (`long_audio_stream_tests`). |
 | 19 | Video window black on Linux Mint | **Fixed.** mpv 0.38 changed `loadfile` to take an extra *index* argument; Cued always sent it, so libmpv ≤ 0.37 (Mint, Ubuntu 24.04) rejected every video load and the test pattern. Reproduced on libmpv 0.37 (`invalid parameter`). `MpvLib::loadfile` now picks the form from the client API version, retries the other form once, and remembers it. Regression test loads a file with options on the installed libmpv. |
 | 18 | Spout / NDI output & input | Not done (feature request). |
 | 16 | Looping video ignores the In point | **Fixed** for video *and* audio. Measured: mpv `loop-file` with `start=` wraps to 0:00. A looping video with an In point now plays as one A–B segment (In → Out or end of file), and the paired audio follows sample-accurately. Looping audio cues now restart at the In point in the real-time engine (`loop_start_frame`). Tests for both. |
@@ -170,8 +170,28 @@ green tint with D3D11 hwdec, software-decode fallback (1.3.2) · #7 megathread
   3. It vendors an unmodified copy of `coremidi` (~4,000 lines) via
      `[patch.crates-io]` for no functional change.
 
-  The MMC decoder and the Group `seek` propagation are worth porting later as
-  an opt-in "MMC transport" setting.
+  **Ported in a safer form:** an opt-in *Obey MIDI Machine Control* setting
+  (Preferences → MIDI Triggers, with a device ID) maps MMC Play / Deferred
+  Play → GO, Stop → Stop All, Pause → Pause All, through the same path as the
+  OSC commands. No CC is taken over, SysEx is only read when the setting is
+  on, and Locate is ignored rather than half-implemented (seeking a whole
+  show from MTC is a bigger design question).
+
+## Round 4 — hardening
+
+- **Script cues blocked in the engine until trusted.** Opening a workspace
+  (or importing a QLab one) locks every Script cue *before* the file loads;
+  the lock lifts only when the operator answers the trust prompt (or there's
+  nothing to ask). A MIDI, timecode, OSC or hotkey trigger firing while the
+  dialog is up now runs nothing and raises a health warning. Test:
+  `script_lock_tests`.
+- **OSC passcode** (Preferences → OSC). When set, a sender's commands are
+  ignored until it sends `/connect <passcode>`; Cued answers
+  `/reply/connect` with `ok` or `badpass` like QLab, compares in constant
+  time, and forgets a sender after an hour of silence or `/disconnect`.
+- **Website** (`site/`, deployed by the *Website* workflow to GitHub Pages):
+  landing and download page, plus `privacy.html` rendered from PRIVACY.md at
+  build time so the two can't drift. No external fonts, scripts or trackers.
 
 ## Known gaps vs QLab (not done yet)
 

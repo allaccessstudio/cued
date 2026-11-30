@@ -24,6 +24,24 @@ use super::{
     types::{ContinueMode, CueColor, CueId, CueState, CueType},
 };
 
+/// Process-wide Script cue lock: set when a workspace is opened from a file,
+/// cleared once the operator has allowed (or disarmed) its Script cues. While
+/// set, [`ScriptCue`] GO runs nothing.
+static SCRIPTS_LOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `true` while Script cues are blocked pending the operator's trust decision.
+pub fn scripts_locked() -> bool {
+    SCRIPTS_LOCKED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Block (`true`) or allow (`false`) Script cues from running programs.
+pub fn set_scripts_locked(locked: bool) {
+    SCRIPTS_LOCKED.store(locked, std::sync::atomic::Ordering::SeqCst);
+    if !locked {
+        crate::health::clear("script-cues-blocked");
+    }
+}
+
 /// Default kill deadline; long enough for a real task, short enough that a hung
 /// process cannot linger for a whole performance.
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
@@ -194,7 +212,23 @@ impl Cue for ScriptCue {
         self.started_at = Some(Instant::now());
         context.emit(CueEvent::ActionStarted { cue_id: self.id });
 
-        if !self.command.trim().is_empty() {
+        if scripts_locked() && !self.command.trim().is_empty() {
+            // The operator has not yet answered "Allow Script cues?" for the
+            // workspace just opened — a MIDI, timecode, OSC or hotkey trigger
+            // firing meanwhile must not run a program.
+            log::warn!(
+                "[script] '{}' not run: Script cues are blocked until the workspace is trusted",
+                self.name
+            );
+            crate::health::set(crate::health::HealthAlert::new(
+                "script-cues-blocked",
+                crate::health::HealthLevel::Warning,
+                format!(
+                    "Script cue '{}' was blocked: this workspace's Script cues are not allowed yet",
+                    self.name
+                ),
+            ));
+        } else if !self.command.trim().is_empty() {
             run_detached(
                 self.name.clone(),
                 self.command.clone(),

@@ -12,7 +12,12 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
   shapes, MIDI and hotkey triggers, MSC/SysEx, UDP network cues.
 - Microsoft Store (MSIX) build without self-updater; macOS hardened runtime +
   entitlements + dylib signing for notarization.
-- Script-cue trust prompt when opening a workspace.
+- Script-cue trust prompt when opening a workspace; Script cues are blocked
+  in the engine until it is answered.
+- Long audio files stream from a memory-mapped disk cache instead of RAM.
+- OSC passcode (`/connect <passcode>`, QLab-compatible).
+- Opt-in MIDI Machine Control transport (Play / Stop / Pause).
+- Project website with download links and the privacy policy.
 
 ### Changed
 - Renamed to Cued (`.inkue` files and `/inkue/` OSC still accepted).

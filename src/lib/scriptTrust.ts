@@ -5,9 +5,14 @@
 // Cued lists its armed Script cues and asks before allowing them; declining
 // disarms them. A "yes" is remembered for that file *and that exact set of
 // commands*, so editing a script — or someone swapping the file — asks again.
+//
+// The backend blocks every Script cue from the moment a file is opened until
+// this module calls `allowScriptCues` — so a MIDI/timecode/OSC/hotkey trigger
+// firing while the dialog is up cannot run anything. If listing fails the
+// lock simply stays on (safe default).
 
 import { ask } from "@tauri-apps/plugin-dialog";
-import { disarmScriptCues, listArmedScriptCues } from "./commands";
+import { allowScriptCues, disarmScriptCues, listArmedScriptCues } from "./commands";
 
 const STORAGE_KEY = "cued.trustedScriptWorkspaces";
 
@@ -47,11 +52,17 @@ export async function confirmScriptCues(path: string): Promise<void> {
   } catch {
     return;
   }
-  if (cues.length === 0) return;
+  if (cues.length === 0) {
+    await allowScriptCues().catch(console.error);
+    return;
+  }
 
   const fingerprint = scriptFingerprint(cues);
   const trusted = loadTrusted();
-  if (trusted[path] === fingerprint) return;
+  if (trusted[path] === fingerprint) {
+    await allowScriptCues().catch(console.error);
+    return;
+  }
 
   const lines = cues.slice(0, 8).map((c) => {
     const label = c.number ? `${c.number} ${c.name}` : c.name;
@@ -74,4 +85,6 @@ export async function confirmScriptCues(path: string): Promise<void> {
   } else {
     await disarmScriptCues().catch(console.error);
   }
+  // Disarmed cues stay disarmed; re-arming one in the Inspector is a deliberate act.
+  await allowScriptCues().catch(console.error);
 }

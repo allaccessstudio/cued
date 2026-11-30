@@ -81,8 +81,9 @@ use commands::{
     },
     undo_cmds::{can_redo, can_undo, copy_cue, paste_cue, redo, undo},
     workspace_cmds::{
-        collect_and_save_workspace, disarm_script_cues, get_workspace_info, import_qlab_workspace,
-        list_armed_script_cues, load_workspace, new_workspace, save_workspace,
+        allow_script_cues, collect_and_save_workspace, disarm_script_cues, get_workspace_info,
+        import_qlab_workspace, list_armed_script_cues, load_workspace, new_workspace,
+        save_workspace,
     },
 };
 use engine::{AudioEngine, DmxEngine, OscServer, OutputEngine};
@@ -257,7 +258,10 @@ pub fn run() {
                 if config.enabled {
                     if let Ok(mut slot) = midi_listener.lock() {
                         *slot = Some(Arc::new(
-                            crate::engine::midi_trigger::MidiTriggerListener::new(config.port),
+                            crate::engine::midi_trigger::MidiTriggerListener::with_mmc(
+                                config.port.clone(),
+                                config.mmc_device(),
+                            ),
                         ));
                     }
                 }
@@ -557,6 +561,7 @@ pub fn run() {
             import_qlab_workspace,
             list_armed_script_cues,
             disarm_script_cues,
+            allow_script_cues,
             get_workspace_info,
             collect_and_save_workspace,
             check_recovery,

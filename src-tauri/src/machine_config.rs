@@ -158,6 +158,21 @@ pub struct MidiTriggerMachineConfig {
     /// MIDI input port name. `None` = the first available port.
     #[serde(default)]
     pub port: Option<String>,
+    /// Obey MIDI Machine Control Play / Stop / Pause on that port (off by
+    /// default: a DAW sending MMC would otherwise drive the show).
+    #[serde(default)]
+    pub mmc_transport: bool,
+    /// MMC device ID (0–126) to obey; messages to 127 ("all") are always
+    /// accepted while MMC is on.
+    #[serde(default)]
+    pub mmc_device_id: u8,
+}
+
+impl MidiTriggerMachineConfig {
+    /// The MMC device ID to obey, if MMC transport is on.
+    pub fn mmc_device(&self) -> Option<u8> {
+        self.mmc_transport.then_some(self.mmc_device_id.min(126))
+    }
 }
 
 fn midi_trigger_config_path() -> std::path::PathBuf {

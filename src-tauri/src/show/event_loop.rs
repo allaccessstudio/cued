@@ -372,11 +372,24 @@ fn tick(
     // pressing the same key twice fires the cue twice, which is what an
     // operator with a pad expects.
     {
-        let messages = midi_listener
+        let (messages, mmc_device) = midi_listener
             .lock()
             .ok()
-            .and_then(|slot| slot.as_ref().map(|l| l.drain()))
+            .and_then(|slot| slot.as_ref().map(|l| (l.drain(), l.mmc_device())))
             .unwrap_or_default();
+        // Opt-in MMC transport: handed to the frontend exactly like the
+        // equivalent OSC command, so it takes the same GO / Stop All path.
+        if let Some(device) = mmc_device {
+            for message in &messages {
+                if let Some(cmd) = crate::engine::midi_trigger::decode_mmc(message, device) {
+                    log::info!("[midi] MMC {cmd:?}");
+                    let _ = handle.emit(
+                        "osc-command",
+                        serde_json::json!({ "command": cmd.command_name() }),
+                    );
+                }
+            }
+        }
         if !messages.is_empty() {
             if let Ok(ws) = workspace.try_lock() {
                 for message in &messages {

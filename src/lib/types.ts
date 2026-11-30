@@ -153,6 +153,10 @@ export interface MidiTrigger {
 export interface MidiTriggerConfig {
   enabled: boolean;
   port: string | null;
+  /** Obey MIDI Machine Control Play / Stop / Pause (opt-in). */
+  mmc_transport?: boolean;
+  /** MMC device ID 0–126 (127 = "all" is always accepted). */
+  mmc_device_id?: number;
 }
 
 /** Memo Cue payload. A Memo performs no action; `memo_text` is its whole
@@ -768,6 +772,8 @@ export interface OscReceiveConfig {
   enabled: boolean;
   port: number;
   allowed_ips: string[];
+  /** When set, senders must send `/connect <passcode>` first. Empty = none. */
+  passcode?: string;
   feedback_enabled: boolean;
   feedback_host: string;
   feedback_port: number;

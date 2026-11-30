@@ -56,8 +56,8 @@ fixes — see CHANGES-CUED.md.
 | MEDIUM | No Content-Security-Policy on the WebView. | Strict CSP (no remote script/connect, no `eval`, `object-src 'none'`), **verified by running the app**. Dev mode is unchanged (`devCsp: null`). |
 | MEDIUM | The UI loaded its font from **Google Fonts at every launch** (an IP leak to a third party, and it broke offline). | Font bundled (`@fontsource/space-grotesk`, OFL). |
 | LOW | Collect & Save with a workspace named `..` wrote into the parent of the chosen folder. | Name sanitised. |
-| LOW (residual) | OSC remote control has no authentication (same as QLab without a passcode). It's off by default, has an IP allow-list, and accepts transport commands only. | Documented in SECURITY.md; consider adding a passcode later. |
-| LOW (residual) | A MIDI or timecode trigger arriving *during* the Script-cue trust dialog could fire a script before the operator answers. | Requires a malicious workspace and attacker-controlled MIDI or timecode at that moment. A later hardening would disarm Script cues backend-side until approval. |
+| LOW | OSC remote control had no authentication. | **Fixed:** optional QLab-style passcode (`/connect`), on top of the IP allow-list; still off by default. Plain UDP, so not encryption — documented. |
+| LOW | A MIDI or timecode trigger arriving *during* the Script-cue trust dialog could fire a script before the operator answers. | **Fixed:** the engine blocks all Script cues from the moment a file is opened until the prompt is answered (`script_lock_tests`). |
 | INFO | The updater public key is upstream Inkue's, so no update can currently install. | By design until you generate Cued's key (RELEASE.md). |
 
 Not found: no telemetry, no hard-coded secrets, no shell invocation with
@@ -71,7 +71,8 @@ by serde_json.
 |---|---|
 | The archive resolver cloned memoised objects on every reference without bound. | Budgeted (see Security). |
 | Launch blocked on a remote font request when online, with a fallback-font flash offline. | Removed (bundled font). |
-| Real-time audio path | Reviewed: unchanged, allocation-free. |
+| Real-time audio path | Reviewed: still allocation- and lock-free. |
+| Long audio held entirely in RAM (~1.4 GB/hour) — Inkue #20. | **Fixed:** decodes past 256 MB stream to a memory-mapped disk cache with a prefetch thread; 25-min file peaks at 261 MB RSS instead of > 549 MB. |
 
 No further bottlenecks were measured. The upstream project already optimised
 the UI repaint rate and event loop (see PROGRESS.md).

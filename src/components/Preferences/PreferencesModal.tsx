@@ -860,6 +860,23 @@ function OscContent({
             </span>
           </div>
         </Row>
+        <Row label="Passcode">
+          <div style={{ flex: 1 }}>
+            <input
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="None"
+              value={config.passcode ?? ""}
+              onChange={(e) => onChange({ ...config, passcode: e.target.value })}
+              style={{ ...inputStyle, width: 160, fontFamily: "monospace" }}
+            />
+            <span style={{ fontSize: 11, color: "var(--wc-text-faint)", display: "block", marginTop: 2 }}>
+              When set, a controller must send <code>/connect &lt;passcode&gt;</code> first (as with QLab).
+              Not encryption — use it together with the allowlist on a trusted network.
+            </span>
+          </div>
+        </Row>
         <Row label="Address reference">
           <div style={{ flex: 1, fontSize: 11, color: "var(--wc-text-muted)", lineHeight: 1.6 }}>
             <code style={{ fontFamily: "monospace" }}>/cued/go</code> · <code>/cued/stop</code> · <code>/cued/hardstop</code><br />
@@ -982,7 +999,7 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
   const [theme, setTheme] = useState({ ...DEFAULT_DISPLAY_PREFS });
   const [draftTheme, setDraftTheme] = useState({ ...DEFAULT_DISPLAY_PREFS });
   const [availableBackends, setAvailableBackends] = useState<string[]>(["wasapi_shared", "wasapi_exclusive"]);
-  const [oscConfig, setOscConfig_] = useState<OscReceiveConfig>({ enabled: false, port: 53001, allowed_ips: [], feedback_enabled: false, feedback_host: "127.0.0.1", feedback_port: 53000, feedback_progress_hz: 10 });
+  const [oscConfig, setOscConfig_] = useState<OscReceiveConfig>({ enabled: false, port: 53001, allowed_ips: [], passcode: "", feedback_enabled: false, feedback_host: "127.0.0.1", feedback_port: 53000, feedback_progress_hz: 10 });
   const [applyError, setApplyError] = useState<string | null>(null);
   const [justApplied, setJustApplied] = useState(false);
   const [initFailed, setInitFailed] = useState(false);

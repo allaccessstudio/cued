@@ -84,6 +84,10 @@ pub fn load_workspace(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
+    // A file may come from anyone: no Script cue runs until the UI has asked
+    // (`confirmScriptCues` → `allow_script_cues`). Locked before loading so no
+    // trigger can fire in between.
+    crate::cue::script_cue::set_scripts_locked(true);
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
     let loaded = Workspace::load(PathBuf::from(&path), &registry).map_err(|e| e.to_string())?;
     drop(registry);
@@ -360,6 +364,13 @@ pub fn list_armed_script_cues(
     Ok(out)
 }
 
+/// Lift the Script cue lock set when a workspace was opened: the operator
+/// allowed its Script cues, disarmed them, or it has none.
+#[tauri::command]
+pub fn allow_script_cues() {
+    crate::cue::script_cue::set_scripts_locked(false);
+}
+
 /// Disarm every Script cue in every Cue List (the operator declined to trust
 /// the workspace). Returns how many were disarmed.
 #[tauri::command]
@@ -409,6 +420,7 @@ pub fn import_qlab_workspace(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<crate::qlab_import::ImportReport, String> {
+    crate::cue::script_cue::set_scripts_locked(true);
     let source = PathBuf::from(&path);
     let (document, report) =
         crate::qlab_import::import_workspace(&source).map_err(|e| format!("{e:#}"))?;

@@ -144,6 +144,9 @@ export const listArmedScriptCues = () =>
 /** Disarm every Script cue (the operator did not trust the workspace). */
 export const disarmScriptCues = () => invoke<number>("disarm_script_cues");
 
+/** Lift the backend Script cue lock set when a workspace is opened. */
+export const allowScriptCues = () => invoke<void>("allow_script_cues");
+
 export const updateCue = (cueId: CueId, properties: CueProperties) =>
   invoke<void>("update_cue", { cueId, properties });
 

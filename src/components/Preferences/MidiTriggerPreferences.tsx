@@ -88,6 +88,37 @@ export function MidiTriggerPreferences() {
         </div>
       )}
 
+      {config.enabled && (
+        <div style={{ marginBottom: 12 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+            <input
+              type="checkbox"
+              checked={!!config.mmc_transport}
+              onChange={(e) => apply({ ...config, mmc_transport: e.target.checked })}
+              style={{ accentColor: "var(--wc-accent)", width: 14, height: 14 }}
+            />
+            Obey MIDI Machine Control (Play = GO, Stop = Stop All, Pause = Pause All)
+          </label>
+          {config.mmc_transport && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6, fontSize: 11, color: "var(--wc-text-secondary)" }}>
+              Device ID
+              <input
+                type="number"
+                min={0}
+                max={126}
+                value={config.mmc_device_id ?? 0}
+                onChange={(e) => {
+                  const n = Math.max(0, Math.min(126, Math.round(Number(e.target.value) || 0)));
+                  apply({ ...config, mmc_device_id: n });
+                }}
+                style={{ ...inputStyle, width: 64 }}
+              />
+              <span style={{ color: "var(--wc-text-faint)" }}>messages to 127 (all) are always accepted</span>
+            </div>
+          )}
+        </div>
+      )}
+
       <div style={{ fontSize: 11, color: "var(--wc-text-faint)" }}>
         Bind a message to a cue in its Triggers tab — the Learn button fills it
         in from whatever you press. Timing clock and active sensing are ignored,

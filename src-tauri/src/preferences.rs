@@ -263,6 +263,11 @@ pub struct OscReceiveConfig {
     /// IP addresses allowed to send OSC commands.  Empty list = accept all.
     #[serde(default)]
     pub allowed_ips: Vec<String>,
+    /// OSC passcode. When non-empty, a sender must first send
+    /// `/connect <passcode>` (QLab-compatible) before its commands are
+    /// accepted. Empty = no passcode.
+    #[serde(default)]
+    pub passcode: String,
 
     /// When `true`, Cued broadcasts the running cue's name and number to
     /// `feedback_host:feedback_port` whenever the active cue changes.
@@ -302,6 +307,7 @@ impl Default for OscReceiveConfig {
             enabled: false,
             port: Self::default_port(),
             allowed_ips: Vec::new(),
+            passcode: String::new(),
             feedback_enabled: false,
             feedback_host: Self::default_feedback_host(),
             feedback_port: Self::default_feedback_port(),

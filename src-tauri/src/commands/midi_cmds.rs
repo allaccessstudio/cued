@@ -90,9 +90,12 @@ pub fn set_midi_trigger_config(
     let mut slot = state.midi_listener.lock().map_err(|e| e.to_string())?;
     // The listener owns its connection for its whole life, so a port change is
     // a fresh listener rather than a reconfiguration.
-    *slot = config
-        .enabled
-        .then(|| Arc::new(MidiTriggerListener::new(config.port.clone())));
+    *slot = config.enabled.then(|| {
+        Arc::new(MidiTriggerListener::with_mmc(
+            config.port.clone(),
+            config.mmc_device(),
+        ))
+    });
     Ok(())
 }
 

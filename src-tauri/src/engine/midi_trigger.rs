@@ -206,9 +206,58 @@ pub fn list_midi_input_ports() -> Vec<String> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// MIDI Machine Control (opt-in transport)
+// ---------------------------------------------------------------------------
+
+/// A transport command decoded from an MMC SysEx message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MmcCommand {
+    /// MMC Play / Deferred Play → GO.
+    Play,
+    /// MMC Stop → Stop All.
+    Stop,
+    /// MMC Pause → Pause All.
+    Pause,
+}
+
+impl MmcCommand {
+    /// The `osc-command` payload the frontend already handles for this action.
+    pub fn command_name(self) -> &'static str {
+        match self {
+            MmcCommand::Play => "go",
+            MmcCommand::Stop => "stop_all",
+            MmcCommand::Pause => "pause_all",
+        }
+    }
+}
+
+/// Decode an MMC command: `F0 7F <device> 06 <cmd> … F7`.
+///
+/// `device` is this machine's MMC device ID (0–126); messages addressed to it
+/// or to 127 ("all call") are accepted. Only Play (02), Deferred Play (03),
+/// Stop (01) and Pause (09) are acted on — Locate, shuttle and record are
+/// ignored rather than guessed at.
+pub fn decode_mmc(message: &[u8], device: u8) -> Option<MmcCommand> {
+    let [0xF0, 0x7F, dev, 0x06, cmd, ..] = *message else {
+        return None;
+    };
+    if message.last() != Some(&0xF7) || (dev != 0x7F && dev != device) {
+        return None;
+    }
+    match cmd {
+        0x01 => Some(MmcCommand::Stop),
+        0x02 | 0x03 => Some(MmcCommand::Play),
+        0x09 => Some(MmcCommand::Pause),
+        _ => None,
+    }
+}
+
 /// Listens on one MIDI input port and queues the channel-voice messages that
 /// arrive, for the show layer to match against its cues.
 pub struct MidiTriggerListener {
+    /// MMC device ID to obey, or `None` when MMC transport is off.
+    mmc_device: Option<u8>,
     receiver: Receiver<Vec<u8>>,
     /// Most recent message, for the inspector's Learn button.
     last_message: Arc<Mutex<Option<Vec<u8>>>>,
@@ -216,8 +265,15 @@ pub struct MidiTriggerListener {
 }
 
 impl MidiTriggerListener {
-    /// Start listening on `port_name` (or the first available port).
+    /// Start listening on `port_name` (or the first available port), with MMC
+    /// transport off.
     pub fn new(port_name: Option<String>) -> Self {
+        Self::with_mmc(port_name, None)
+    }
+
+    /// Start listening; `mmc_device` = `Some(id)` also obeys MMC transport
+    /// commands addressed to `id` (see [`decode_mmc`]).
+    pub fn with_mmc(port_name: Option<String>, mmc_device: Option<u8>) -> Self {
         let (sender, receiver) = crossbeam_channel::unbounded();
         let last_message = Arc::new(Mutex::new(None));
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -226,13 +282,27 @@ impl MidiTriggerListener {
         let thread_shutdown = Arc::clone(&shutdown);
         let _ = std::thread::Builder::new()
             .name("cued-midi-trigger".into())
-            .spawn(move || listen(port_name, sender, thread_last, thread_shutdown));
+            .spawn(move || {
+                listen(
+                    port_name,
+                    mmc_device.is_some(),
+                    sender,
+                    thread_last,
+                    thread_shutdown,
+                )
+            });
 
         Self {
+            mmc_device,
             receiver,
             last_message,
             shutdown,
         }
+    }
+
+    /// MMC device ID this listener obeys, if MMC transport is on.
+    pub fn mmc_device(&self) -> Option<u8> {
+        self.mmc_device
     }
 
     /// Take everything received since the last call. Never blocks.
@@ -261,6 +331,7 @@ impl Drop for MidiTriggerListener {
 
 fn listen(
     port_name: Option<String>,
+    mmc: bool,
     sender: Sender<Vec<u8>>,
     last_message: Arc<Mutex<Option<Vec<u8>>>>,
     shutdown: Arc<AtomicBool>,
@@ -270,7 +341,12 @@ fn listen(
         return;
     };
     // Clock and active sensing would otherwise flood the queue at 24 ppqn.
-    midi_in.ignore(midir::Ignore::All);
+    // SysEx is only let through for MMC transport.
+    midi_in.ignore(if mmc {
+        midir::Ignore::TimeAndActiveSense
+    } else {
+        midir::Ignore::All
+    });
 
     let ports = midi_in.ports();
     let port = match &port_name {
@@ -293,11 +369,15 @@ fn listen(
             if callback_shutdown.load(Ordering::Relaxed) {
                 return;
             }
-            // Channel-voice messages only; everything else is noise here.
+            // Channel-voice messages, plus MMC SysEx when MMC transport is on;
+            // everything else is noise here.
             let Some(&status) = message.first() else {
                 return;
             };
             if !is_channel_voice(status) {
+                if mmc && message.get(..2) == Some(&[0xF0, 0x7F]) {
+                    let _ = sender.send(message.to_vec());
+                }
                 return;
             }
             let owned = message.to_vec();
@@ -494,6 +574,43 @@ mod tests {
         );
         let back: MidiTrigger = serde_json::from_str(&json).unwrap();
         assert_eq!(back, trigger);
+    }
+
+    #[test]
+    fn mmc_transport_decodes_and_respects_device_id() {
+        assert_eq!(
+            decode_mmc(&[0xF0, 0x7F, 0x7F, 0x06, 0x02, 0xF7], 0),
+            Some(MmcCommand::Play)
+        );
+        assert_eq!(
+            decode_mmc(&[0xF0, 0x7F, 0x05, 0x06, 0x03, 0xF7], 5),
+            Some(MmcCommand::Play)
+        );
+        assert_eq!(
+            decode_mmc(&[0xF0, 0x7F, 0x05, 0x06, 0x01, 0xF7], 5),
+            Some(MmcCommand::Stop)
+        );
+        assert_eq!(
+            decode_mmc(&[0xF0, 0x7F, 0x05, 0x06, 0x09, 0xF7], 5),
+            Some(MmcCommand::Pause)
+        );
+        // Addressed to another device.
+        assert_eq!(decode_mmc(&[0xF0, 0x7F, 0x06, 0x06, 0x02, 0xF7], 5), None);
+        // Locate (44) is deliberately ignored.
+        let locate = [
+            0xF0, 0x7F, 0x7F, 0x06, 0x44, 0x06, 0x01, 0x21, 0, 0, 0, 0, 0xF7,
+        ];
+        assert_eq!(decode_mmc(&locate, 0), None);
+        // Not MMC (non-realtime universal, truncated, channel voice).
+        assert_eq!(decode_mmc(&[0xF0, 0x7E, 0x7F, 0x06, 0x02, 0xF7], 0), None);
+        assert_eq!(decode_mmc(&[0xF0, 0x7F, 0x7F, 0x06, 0x02], 0), None);
+        assert_eq!(decode_mmc(&[0x90, 60, 100], 0), None);
+    }
+
+    #[test]
+    fn mmc_never_matches_a_cue_trigger() {
+        let trigger = note_on_trigger();
+        assert!(!trigger.matches(&[0xF0, 0x7F, 0x7F, 0x06, 0x02, 0xF7]));
     }
 
     #[test]
