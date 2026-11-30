@@ -13,8 +13,16 @@ use cued_lib::cue::traits::Cue;
 fn marker_cue(marker: &std::path::Path) -> ScriptCue {
     let mut cue = ScriptCue::new();
     if cfg!(windows) {
+        // Separate arguments, no embedded quotes: Rust escapes quotes in a
+        // way cmd.exe doesn't parse.
         cue.command = "cmd".into();
-        cue.args = vec!["/C".into(), format!("type nul > \"{}\"", marker.display())];
+        cue.args = vec![
+            "/C".into(),
+            "copy".into(),
+            "/Y".into(),
+            "NUL".into(),
+            marker.display().to_string(),
+        ];
     } else {
         cue.command = "touch".into();
         cue.args = vec![marker.display().to_string()];
