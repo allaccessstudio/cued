@@ -37,6 +37,7 @@ import { OutputPatchesPanel } from "../OutputPatches/OutputPatchesPanel";
 import { TcPreferences } from "../Timecode/TcPreferences";
 import { MidiTriggerPreferences } from "./MidiTriggerPreferences";
 import { NetworkInterfaceSection } from "./NetworkInterfaceSection";
+import { SyncSection } from "../Sync/SyncSection";
 import { OutputsSection } from "./OutputsSection";
 import { ProjectorToolsSection } from "./ProjectorToolsSection";
 import { listInputDevices } from "../../lib/commands";
@@ -1378,6 +1379,7 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
                 {category === "network" && (
                   <>
                     <NetworkInterfaceSection />
+                    <SyncSection />
                     <OscContent
                       config={oscConfig}
                       onChange={async (c) => {

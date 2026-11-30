@@ -51,6 +51,8 @@ import type {
   WaveformData,
   WorkspaceInfo,
   WallClockTrigger,
+  SyncConfig,
+  SyncStatus,
 } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -539,3 +541,13 @@ export const updateFixtureGroup = (group: FixtureGroup) =>
   invoke<void>("update_fixture_group", { group });
 export const removeFixtureGroup = (groupId: string) =>
   invoke<void>("remove_fixture_group", { groupId });
+
+// ---------------------------------------------------------------------------
+// Main / Backup redundancy
+// ---------------------------------------------------------------------------
+
+export const getSyncConfig = () => invoke<SyncConfig>("get_sync_config");
+export const setSyncConfig = (config: SyncConfig) => invoke<void>("set_sync_config", { config });
+export const getSyncStatus = () => invoke<SyncStatus>("get_sync_status");
+export const syncTakeControl = () => invoke<void>("sync_take_control");
+export const syncFollowAgain = () => invoke<void>("sync_follow_again");

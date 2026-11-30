@@ -117,6 +117,7 @@ pub fn set_active_cue_list(
         return Err("Cue list not found".into());
     }
     ws.active_cue_list_id = target;
+    crate::sync::publish(crate::sync::protocol::TransportEvent::ActiveList { list_id: target });
     let new_playhead = ws.active_cue_list().and_then(|cl| cl.playhead_cue_id);
     emit_cue_lists_changed(&handle, &ws);
     let _ = handle.emit(

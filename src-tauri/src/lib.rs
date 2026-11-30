@@ -13,6 +13,7 @@ pub mod qlab_import;
 pub mod recovery;
 pub mod show;
 pub mod state;
+pub mod sync;
 
 use std::sync::Arc;
 
@@ -73,6 +74,9 @@ use commands::{
     },
     preflight_cmds::{check_workspace, relink_media},
     recovery_cmds::{check_recovery, discard_recovery, restore_recovery},
+    sync_cmds::{
+        get_sync_config, get_sync_status, set_sync_config, sync_follow_again, sync_take_control,
+    },
     timecode_cmds::{
         get_cue_tc_trigger, get_cuelist_tc_config, get_tc_config, get_tc_position,
         list_tc_midi_input_ports, set_cue_tc_trigger, set_cuelist_tc_config, set_tc_config,
@@ -210,6 +214,9 @@ pub fn run() {
                 tc_receiver,
             );
             app.manage(app_state);
+            // Main/Backup redundancy, as configured on this machine (needs the
+            // managed AppState, so it starts only now).
+            crate::sync::configure(app.handle(), crate::machine_config::load_sync());
             // Inject the machine buffer size into the runtime audio prefs so that
             // the CueContext can forward it to ensure_input_feed for Mic Cues.
             {
@@ -635,6 +642,11 @@ pub fn run() {
             set_cue_wallclock_trigger,
             import_powerpoint,
             powerpoint_supported,
+            get_sync_config,
+            set_sync_config,
+            get_sync_status,
+            sync_take_control,
+            sync_follow_again,
             set_cue_hotkey,
             list_hotkey_triggers,
             list_midi_input_ports,

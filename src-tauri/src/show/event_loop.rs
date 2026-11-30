@@ -893,7 +893,16 @@ fn tick(
     // 9b. Fire cues whose timecode trigger was crossed this tick (section 0),
     //     through the same real GO path so playback actually starts and
     //     Auto-Continue / Auto-Follow chains still work.
+    // A backup following its main fires only what the main sends; the main
+    // mirrors every trigger it fires.
+    if crate::sync::is_following() {
+        tc_fire.clear();
+    }
     for (list_id, cue_id) in &tc_fire {
+        crate::sync::publish(crate::sync::protocol::TransportEvent::GoCue {
+            list_id: *list_id,
+            cue_id: *cue_id,
+        });
         if let Some(cl) = ws.cue_list_by_id_mut(*list_id) {
             let context = make_context(
                 audio_engine,

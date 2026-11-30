@@ -73,6 +73,7 @@ pub mod powerpoint_cmds;
 pub mod preferences_cmds;
 pub mod preflight_cmds;
 pub mod recovery_cmds;
+pub mod sync_cmds;
 pub mod timecode_cmds;
 pub mod transport_cmds;
 pub mod undo_cmds;

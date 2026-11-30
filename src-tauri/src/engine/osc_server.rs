@@ -239,8 +239,8 @@ struct PasscodeGate {
     connected: std::collections::HashMap<std::net::IpAddr, Instant>,
 }
 
-/// Constant-time string comparison (the passcode is a secret).
-fn secret_eq(a: &str, b: &str) -> bool {
+/// Constant-time string comparison (passcodes are secrets).
+pub fn secret_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }

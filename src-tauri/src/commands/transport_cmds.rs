@@ -91,6 +91,11 @@ pub(super) fn make_context(state: &AppState, stop_fade_ms: u32) -> CueContext {
 /// Video Cues stream directly from disk and are never skipped.
 #[tauri::command]
 pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
+    // A backup following its main runs the main's GOs, not its own.
+    if !crate::sync::local_go_allowed() {
+        log::info!("[sync] GO ignored: this backup is following its main");
+        return Ok(());
+    }
     // Double-GO protection: silently ignore a second GO that arrives within
     // `double_go_protection_ms` of the previous one (default 500 ms).
     // This catches duplicate UDP packets from OSC controllers and accidental
@@ -152,6 +157,12 @@ pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<()
     }
 
     let result = transport.go(cue_list).map_err(|e| e.to_string())?;
+    if let Some(&fired) = result.triggered.first() {
+        crate::sync::publish(crate::sync::protocol::TransportEvent::GoCue {
+            list_id: cue_list.id,
+            cue_id: fired,
+        });
+    }
 
     // Emit state changes for cues stopped by a Stop Cue action.
     for id in &result.stopped {
@@ -201,6 +212,10 @@ pub fn go_cue(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    if !crate::sync::local_go_allowed() {
+        log::info!("[sync] GO ignored: this backup is following its main");
+        return Ok(());
+    }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
@@ -225,6 +240,10 @@ pub fn go_cue(
     let result = transport
         .go_by_id(cue_list, &id)
         .map_err(|e| e.to_string())?;
+    crate::sync::publish(crate::sync::protocol::TransportEvent::GoCue {
+        list_id: cue_list.id,
+        cue_id: id,
+    });
 
     for stopped_id in &result.stopped {
         let _ = app_handle.emit(
@@ -259,6 +278,7 @@ pub fn go_cue(
 /// Stop all running cues with a soft fade-out.
 #[tauri::command]
 pub fn stop_all(app_handle: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    crate::sync::publish(crate::sync::protocol::TransportEvent::StopAll);
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let context = make_context(&state, stop_fade_ms);
@@ -296,6 +316,7 @@ pub fn hard_stop_all(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    crate::sync::publish(crate::sync::protocol::TransportEvent::HardStopAll);
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let context = make_context(&state, stop_fade_ms);
@@ -334,6 +355,9 @@ pub fn stop_cue(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    if let Ok(id) = cue_id.parse() {
+        crate::sync::publish(crate::sync::protocol::TransportEvent::StopCue { cue_id: id });
+    }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
@@ -361,6 +385,9 @@ pub fn pause_cue(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    if let Ok(id) = cue_id.parse() {
+        crate::sync::publish(crate::sync::protocol::TransportEvent::PauseCue { cue_id: id });
+    }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
@@ -403,6 +430,9 @@ pub fn resume_cue(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    if let Ok(id) = cue_id.parse() {
+        crate::sync::publish(crate::sync::protocol::TransportEvent::ResumeCue { cue_id: id });
+    }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;

@@ -1151,3 +1151,24 @@ export interface WallClockTrigger {
   /** Days it fires: bit 0 = Monday … bit 6 = Sunday. */
   days: number;
 }
+
+/** Main/Backup role of this computer. */
+export type SyncRole = "off" | "main" | "backup";
+
+/** Machine-level Main/Backup settings. */
+export interface SyncConfig {
+  role: SyncRole;
+  port: number;
+  main_host: string;
+  passcode: string;
+}
+
+/** Main/Backup sync status (pushed as `sync-status`). */
+export type SyncStatus =
+  | { state: "off" }
+  | { state: "serving"; backups: number }
+  | { state: "connecting"; main: string }
+  | { state: "following"; main: string; files_pending: number }
+  | { state: "main_lost"; main: string }
+  | { state: "in_control" }
+  | { state: "error"; message: string };

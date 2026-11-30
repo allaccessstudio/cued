@@ -251,6 +251,41 @@ green tint with D3D11 hwdec, software-decode fallback (1.3.2) · #7 megathread
   (QLab import, Collect and Save…); it now shows what actually failed. The
   Script cue was missing from the new Add cue palette.
 
+## Round 7 — Main / Backup redundancy
+
+- **Preferences → Network → Backup machine**: one computer is the main,
+  another a backup (same passcode on both; TCP port 53110 by default).
+- **Edits** on the main reach the backup as a full snapshot within ~150 ms
+  of any change (cues, triggers, patches, settings). Cues *playing* on the
+  backup keep running through a snapshot; decoded audio is reused, so an edit
+  never re-decodes the show.
+- **Where we are**: GO (including go-to-cue and every trigger: timecode,
+  MIDI, wall clock), Stop / Hard Stop / Pause / Resume, the Playhead and the
+  active Cue List are mirrored as they happen. The backup's own GO and
+  triggers are off while it follows (Stop still works), so nothing fires
+  twice.
+- **Media**: files the backup lacks or has an older copy of (size + mtime)
+  are copied on a second connection, so a big video never delays a GO; they
+  go to a local mirror folder and the cues are re-pointed. Only files the
+  main's current show references can be requested.
+- **Failover**: if the main is silent for 2.5 s the backup raises "Lost the
+  main — this backup is now running the show on its own" and keeps going;
+  it follows again when the main returns. A header pill shows the state
+  (Main · backup connected / Backup · in sync / copying N files / main lost /
+  in control) with **Take control** and **Follow the main again**.
+- **Verified in the app** with two instances on one machine (main + backup
+  over 127.0.0.1): added cues appeared on the backup immediately; GO on the
+  main started the same cue on the backup at the same moment and moved both
+  playheads; an audio file assigned on the main was copied to the backup
+  byte-identical and its cue lost the missing-file warning; GO on the
+  following backup was ignored; killing the main raised the takeover banner
+  and re-enabled GO; Take control / Follow again worked. Found and fixed on
+  the way: a startup panic (sync started before app state existed) and a
+  race where a blocked network thread overwrote "In control".
+- Not encrypted (plain TCP + passcode) — meant for a private show network.
+  Both machines should run the same Cued version (checked) and ideally the
+  same hardware (audio patches are mirrored as-is).
+
 ## Known gaps vs QLab (not done yet)
 
 - **QLab Target cues in *patch* mode**, which retarget an audio patch rather

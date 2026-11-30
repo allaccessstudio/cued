@@ -724,6 +724,10 @@ pub fn set_playhead(
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list.set_playhead(id).map_err(|e| e.to_string())?;
+    crate::sync::publish(crate::sync::protocol::TransportEvent::Playhead {
+        list_id: cue_list.id,
+        cue_id: id,
+    });
     // The resulting outer Playhead may differ from `id` (a group child parks the
     // Playhead on its ancestor group), so emit the actual outer Playhead.
     let outer_playhead = cue_list.playhead_cue_id;

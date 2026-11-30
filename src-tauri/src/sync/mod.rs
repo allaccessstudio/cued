@@ -1,0 +1,1086 @@
+//! Main / Backup redundancy.
+//!
+//! One machine runs as **Main**, one (or more) as **Backup**. The backup keeps
+//! a live copy of the show and runs it in step, so it can take over the moment
+//! the main fails:
+//!
+//! * **Edits** — every change on the main (cues, triggers, patches, settings)
+//!   reaches the backup as a fresh workspace snapshot within ~150 ms.
+//! * **Where we are** — GO, Stop, Pause/Resume and the Playhead are mirrored
+//!   as they happen, so the backup plays the same cues at the same moment.
+//! * **Media** — files the backup does not have yet (or has an older copy of)
+//!   are copied across on a second connection, so a big video never delays a
+//!   GO. They land in a local mirror folder; the backup's cues point there.
+//!
+//! While following, the backup's own GO is disabled (Stop still works) and its
+//! own triggers stay quiet — the main decides. If the main goes silent for
+//! [`MAIN_TIMEOUT`], the backup raises a banner and runs on its own; it
+//! follows again when the main comes back. "Take control" stops following.
+//!
+//! Transport: TCP, length-prefixed frames, a shared passcode. Only files that
+//! the main's current show references can be requested.
+
+pub mod protocol;
+
+use std::collections::{HashMap, HashSet};
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use tauri::{Emitter, Listener, Manager};
+
+use crate::state::app_state::AppState;
+use protocol::{read_frame, write_frame, Frame, MediaEntry, Msg, TransportEvent, PROTOCOL_VERSION};
+
+/// Default TCP port for Main/Backup sync.
+pub const DEFAULT_PORT: u16 = 53110;
+/// Silence from the main after which the backup takes over.
+pub const MAIN_TIMEOUT: Duration = Duration::from_millis(2500);
+const HEARTBEAT: Duration = Duration::from_millis(500);
+const SNAPSHOT_DEBOUNCE: Duration = Duration::from_millis(150);
+
+/// This machine's part in a redundant pair.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Standalone.
+    #[default]
+    Off,
+    /// Serves the show to backups.
+    Main,
+    /// Follows a main.
+    Backup,
+}
+
+/// Machine-level sync settings (`<config>/Cued/sync.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncConfig {
+    /// This machine's role.
+    #[serde(default)]
+    pub role: Role,
+    /// Port the main listens on / the backup connects to.
+    #[serde(default = "default_port")]
+    pub port: u16,
+    /// The main's address (backup only), e.g. "192.168.1.20".
+    #[serde(default)]
+    pub main_host: String,
+    /// Shared passcode; both machines must match. Required.
+    #[serde(default)]
+    pub passcode: String,
+}
+
+fn default_port() -> u16 {
+    DEFAULT_PORT
+}
+
+impl Default for SyncConfig {
+    fn default() -> Self {
+        Self {
+            role: Role::Off,
+            port: DEFAULT_PORT,
+            main_host: String::new(),
+            passcode: String::new(),
+        }
+    }
+}
+
+/// What the status pill shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum SyncStatus {
+    /// Redundancy off.
+    Off,
+    /// Main: listening; `backups` connected.
+    Serving { backups: usize },
+    /// Backup: trying to reach the main.
+    Connecting { main: String },
+    /// Backup: in step with the main; `files_pending` still copying.
+    Following { main: String, files_pending: usize },
+    /// Backup: the main went silent — this machine is running the show.
+    MainLost { main: String },
+    /// Backup: the operator took control; not following.
+    InControl,
+    /// Misconfigured (no passcode, port in use…).
+    Error { message: String },
+}
+
+// ---------------------------------------------------------------------------
+// Global state
+// ---------------------------------------------------------------------------
+
+struct Shared {
+    app: Option<tauri::AppHandle>,
+    config: SyncConfig,
+    status: SyncStatus,
+    /// Main: one sender per connected backup control connection.
+    backups: Vec<Sender<Msg>>,
+    /// Main: paths the current show references (the only files served).
+    manifest: HashSet<String>,
+    /// Bumped on every (re)configure so old threads exit.
+    generation: u64,
+}
+
+fn shared() -> &'static Mutex<Shared> {
+    static S: OnceLock<Mutex<Shared>> = OnceLock::new();
+    S.get_or_init(|| {
+        Mutex::new(Shared {
+            app: None,
+            config: SyncConfig::default(),
+            status: SyncStatus::Off,
+            backups: Vec::new(),
+            manifest: HashSet::new(),
+            generation: 0,
+        })
+    })
+}
+
+static FOLLOWING: AtomicBool = AtomicBool::new(false);
+static SNAPSHOT_DIRTY: AtomicBool = AtomicBool::new(false);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// Set while the backup applies a mirrored transport event, so the local
+    /// "GO is disabled while following" guard lets it through.
+    static APPLYING_REMOTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `false` while this backup follows a main and the call is the local
+/// operator's own GO — the main decides. Mirrored events always pass.
+pub fn local_go_allowed() -> bool {
+    !FOLLOWING.load(Ordering::SeqCst) || APPLYING_REMOTE.with(|c| c.get())
+}
+
+/// `true` while this machine follows a main (its own triggers stay quiet).
+pub fn is_following() -> bool {
+    FOLLOWING.load(Ordering::SeqCst)
+}
+
+/// Current status.
+pub fn status() -> SyncStatus {
+    shared()
+        .lock()
+        .map(|s| s.status.clone())
+        .unwrap_or(SyncStatus::Off)
+}
+
+fn set_status(st: SyncStatus) {
+    let app = {
+        let Ok(mut s) = shared().lock() else { return };
+        if s.status == st {
+            return;
+        }
+        s.status = st.clone();
+        s.app.clone()
+    };
+    FOLLOWING.store(matches!(st, SyncStatus::Following { .. }), Ordering::SeqCst);
+    match &st {
+        SyncStatus::MainLost { main } => crate::health::set(crate::health::HealthAlert::new(
+            "sync",
+            crate::health::HealthLevel::Error,
+            format!("Lost the main ({main}) — this backup is now running the show on its own."),
+        )),
+        SyncStatus::Error { message } => crate::health::set(crate::health::HealthAlert::new(
+            "sync",
+            crate::health::HealthLevel::Warning,
+            format!("Backup sync: {message}"),
+        )),
+        _ => crate::health::clear("sync"),
+    }
+    if let Some(app) = app {
+        let _ = app.emit("sync-status", &st);
+    }
+}
+
+/// Main: send a transport event to every backup. No-op unless this machine is
+/// the main. Cheap and non-blocking — called from GO paths.
+pub fn publish(event: TransportEvent) {
+    let Ok(mut s) = shared().lock() else { return };
+    if s.config.role != Role::Main {
+        return;
+    }
+    let msg = Msg::Transport { event };
+    s.backups.retain(|tx| tx.send(msg.clone()).is_ok());
+}
+
+// ---------------------------------------------------------------------------
+// Start / reconfigure
+// ---------------------------------------------------------------------------
+
+/// Apply `config`: stops whatever was running and starts the new role.
+pub fn configure(app: &tauri::AppHandle, config: SyncConfig) {
+    let generation = {
+        let Ok(mut s) = shared().lock() else { return };
+        s.app = Some(app.clone());
+        s.config = config.clone();
+        s.backups.clear();
+        s.generation += 1;
+        s.generation
+    };
+    GENERATION.store(generation, Ordering::SeqCst);
+    FOLLOWING.store(false, Ordering::SeqCst);
+
+    if config.role != Role::Off && config.passcode.trim().is_empty() {
+        set_status(SyncStatus::Error {
+            message: "set a passcode on both machines".into(),
+        });
+        return;
+    }
+    match config.role {
+        Role::Off => set_status(SyncStatus::Off),
+        Role::Main => {
+            set_status(SyncStatus::Serving { backups: 0 });
+            let app = app.clone();
+            std::thread::Builder::new()
+                .name("cued-sync-main".into())
+                .spawn(move || run_main(app, config, generation))
+                .ok();
+        }
+        Role::Backup => {
+            if config.main_host.trim().is_empty() {
+                set_status(SyncStatus::Error {
+                    message: "enter the main's address".into(),
+                });
+                return;
+            }
+            set_status(SyncStatus::Connecting {
+                main: config.main_host.clone(),
+            });
+            let app = app.clone();
+            std::thread::Builder::new()
+                .name("cued-sync-backup".into())
+                .spawn(move || run_backup(app, config, generation))
+                .ok();
+        }
+    }
+}
+
+/// Backup: stop following and run the show locally until reconfigured.
+pub fn take_control() {
+    let Ok(mut s) = shared().lock() else { return };
+    if s.config.role != Role::Backup {
+        return;
+    }
+    s.generation += 1;
+    GENERATION.store(s.generation, Ordering::SeqCst);
+    drop(s);
+    set_status(SyncStatus::InControl);
+}
+
+fn alive(generation: u64) -> bool {
+    GENERATION.load(Ordering::SeqCst) == generation
+}
+
+/// Set the status only if this thread's configuration is still current — a
+/// thread that was blocked on the network must not overwrite "In control" or a
+/// new role's status when it wakes up.
+fn set_status_for(generation: u64, st: SyncStatus) {
+    let Ok(s) = shared().lock() else { return };
+    if s.generation != generation {
+        return;
+    }
+    drop(s);
+    set_status(st);
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+/// Build the current snapshot: the workspace (absolute media paths) and the
+/// media it references with size + mtime.
+fn build_snapshot(state: &AppState) -> Result<(String, Vec<MediaEntry>)> {
+    let json = {
+        let ws = state
+            .workspace
+            .lock()
+            .map_err(|_| anyhow::anyhow!("workspace lock poisoned"))?;
+        ws.to_recovery_json()?
+    };
+    let doc: serde_json::Value = serde_json::from_str(&json)?;
+    let mut paths = Vec::new();
+    collect_file_paths(&doc, &mut paths);
+    paths.sort();
+    paths.dedup();
+    let manifest = paths
+        .into_iter()
+        .filter_map(|p| {
+            let md = std::fs::metadata(&p).ok()?;
+            md.is_file().then(|| MediaEntry {
+                size: md.len(),
+                mtime: mtime_secs(&md),
+                path: p,
+            })
+        })
+        .collect();
+    Ok((json, manifest))
+}
+
+fn mtime_secs(md: &std::fs::Metadata) -> u64 {
+    md.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Every non-empty `"file_path"` string in a JSON tree.
+pub fn collect_file_paths(v: &serde_json::Value, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::Object(map) => {
+            for (k, val) in map {
+                if k == "file_path" {
+                    if let Some(s) = val.as_str().filter(|s| !s.is_empty()) {
+                        out.push(s.to_string());
+                    }
+                } else {
+                    collect_file_paths(val, out);
+                }
+            }
+        }
+        serde_json::Value::Array(a) => a.iter().for_each(|x| collect_file_paths(x, out)),
+        _ => {}
+    }
+}
+
+fn run_main(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
+    let addr = SocketAddr::new(crate::engine::net_interface::bind_ip(), config.port);
+    let listener = match TcpListener::bind(addr) {
+        Ok(l) => l,
+        Err(e) => {
+            set_status_for(
+                generation,
+                SyncStatus::Error {
+                    message: format!("cannot listen on port {}: {e}", config.port),
+                },
+            );
+            return;
+        }
+    };
+    let _ = listener.set_nonblocking(true);
+    log::info!("[sync] main listening on {addr}");
+
+    // Any edit → snapshot soon after.
+    let listener_id = app.listen_any("workspace-modified", |_| {
+        SNAPSHOT_DIRTY.store(true, Ordering::SeqCst);
+    });
+    SNAPSHOT_DIRTY.store(true, Ordering::SeqCst);
+
+    // Snapshot + heartbeat pump.
+    {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let mut last_beat = Instant::now();
+            while alive(generation) {
+                std::thread::sleep(SNAPSHOT_DEBOUNCE);
+                if SNAPSHOT_DIRTY.load(Ordering::SeqCst) {
+                    // Never panic this thread: no state yet = try next tick.
+                    let Some(state) = app.try_state::<AppState>() else {
+                        continue;
+                    };
+                    SNAPSHOT_DIRTY.store(false, Ordering::SeqCst);
+                    match build_snapshot(&state) {
+                        Ok((workspace, media)) => {
+                            if let Ok(mut s) = shared().lock() {
+                                s.manifest = media.iter().map(|m| m.path.clone()).collect();
+                                let msg = Msg::Snapshot { workspace, media };
+                                s.backups.retain(|tx| tx.send(msg.clone()).is_ok());
+                            }
+                        }
+                        Err(e) => log::warn!("[sync] snapshot failed: {e:#}"),
+                    }
+                }
+                if last_beat.elapsed() >= HEARTBEAT {
+                    last_beat = Instant::now();
+                    if let Ok(mut s) = shared().lock() {
+                        s.backups.retain(|tx| tx.send(Msg::Heartbeat).is_ok());
+                        let n = s.backups.len();
+                        drop(s);
+                        set_status_for(generation, SyncStatus::Serving { backups: n });
+                    }
+                }
+            }
+        });
+    }
+
+    while alive(generation) {
+        match listener.accept() {
+            Ok((stream, peer)) => {
+                let app = app.clone();
+                let passcode = config.passcode.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = serve_connection(app, stream, &passcode, generation) {
+                        log::info!("[sync] {peer}: {e:#}");
+                    }
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => {
+                log::warn!("[sync] accept: {e}");
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    }
+    app.unlisten(listener_id);
+}
+
+fn serve_connection(
+    app: tauri::AppHandle,
+    stream: TcpStream,
+    passcode: &str,
+    generation: u64,
+) -> Result<()> {
+    stream.set_nodelay(true).ok();
+    stream.set_nonblocking(false).ok();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut writer = BufWriter::new(stream.try_clone()?);
+    let Frame::Msg(Msg::Hello {
+        passcode: given,
+        channel,
+        version,
+    }) = read_frame(&mut reader)?
+    else {
+        bail!("expected Hello");
+    };
+    if version != PROTOCOL_VERSION {
+        write_frame(&mut writer, &Frame::Msg(Msg::Denied {
+            reason: format!("version mismatch (main {PROTOCOL_VERSION}, backup {version}) — update both to the same Cued"),
+        }))?;
+        bail!("protocol version {version}");
+    }
+    if !crate::engine::osc_server::secret_eq(given.trim(), passcode.trim()) {
+        write_frame(
+            &mut writer,
+            &Frame::Msg(Msg::Denied {
+                reason: "wrong passcode".into(),
+            }),
+        )?;
+        bail!("wrong passcode");
+    }
+    let name = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "main".into());
+    write_frame(&mut writer, &Frame::Msg(Msg::Welcome { main_name: name }))?;
+
+    match channel.as_str() {
+        "control" => {
+            let (tx, rx) = channel_pair();
+            if let Ok(mut s) = shared().lock() {
+                s.backups.push(tx);
+            }
+            SNAPSHOT_DIRTY.store(true, Ordering::SeqCst); // send it a full snapshot
+            let _ = app; // state is read by the pump thread
+            stream.set_read_timeout(None).ok();
+            for msg in rx {
+                if !alive(generation) {
+                    break;
+                }
+                write_frame(&mut writer, &Frame::Msg(msg))?;
+            }
+            Ok(())
+        }
+        "files" => {
+            stream.set_read_timeout(None).ok();
+            loop {
+                let Frame::Msg(Msg::FileRequest { path }) = read_frame(&mut reader)? else {
+                    bail!("expected FileRequest");
+                };
+                let allowed = shared()
+                    .lock()
+                    .map(|s| s.manifest.contains(&path))
+                    .unwrap_or(false);
+                if !allowed {
+                    write_frame(&mut writer, &Frame::Msg(Msg::FileMissing { path }))?;
+                    continue;
+                }
+                send_file(&mut writer, &path)?;
+                if !alive(generation) {
+                    return Ok(());
+                }
+            }
+        }
+        other => bail!("unknown channel {other}"),
+    }
+}
+
+fn channel_pair() -> (Sender<Msg>, Receiver<Msg>) {
+    channel()
+}
+
+fn send_file(w: &mut impl Write, path: &str) -> Result<()> {
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return write_frame(w, &Frame::Msg(Msg::FileMissing { path: path.into() }));
+    };
+    let md = f.metadata()?;
+    write_frame(
+        w,
+        &Frame::Msg(Msg::FileBegin {
+            path: path.into(),
+            size: md.len(),
+            mtime: mtime_secs(&md),
+        }),
+    )?;
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        write_frame(w, &Frame::Data(buf[..n].to_vec()))?;
+    }
+    write_frame(w, &Frame::Msg(Msg::FileEnd { path: path.into() }))
+}
+
+// ---------------------------------------------------------------------------
+// Backup
+// ---------------------------------------------------------------------------
+
+/// Folder where a backup keeps copies of the main's media.
+pub fn mirror_root() -> PathBuf {
+    crate::machine_config::config_base_dir()
+        .join("Cued")
+        .join("Backup media")
+}
+
+/// Local mirror path for one of the main's absolute paths. Drive letters and
+/// roots become plain folders; `..` and other odd components are dropped, so a
+/// path can never escape the mirror folder.
+pub fn mirror_path(root: &Path, main_path: &str) -> PathBuf {
+    let mut out = root.to_path_buf();
+    // Treat both separators as separators: the main may run another OS.
+    for part in main_path.split(['/', '\\']) {
+        let part = part.trim_end_matches(':');
+        if part.is_empty() || part == "." || part == ".." {
+            continue;
+        }
+        let clean: String = part
+            .chars()
+            .map(|c| {
+                if matches!(c, '<' | '>' | '"' | '|' | '?' | '*' | ':') {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        if Path::new(&clean)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+        {
+            out.push(clean);
+        }
+    }
+    out
+}
+
+/// Rewrite every `"file_path"` in a snapshot to the local mirror.
+pub fn rewrite_paths(v: &mut serde_json::Value, root: &Path) {
+    match v {
+        serde_json::Value::Object(map) => {
+            for (k, val) in map.iter_mut() {
+                if k == "file_path" {
+                    if let Some(s) = val.as_str().filter(|s| !s.is_empty()) {
+                        *val = serde_json::Value::String(
+                            mirror_path(root, s).to_string_lossy().into(),
+                        );
+                    }
+                } else {
+                    rewrite_paths(val, root);
+                }
+            }
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(|x| rewrite_paths(x, root)),
+        _ => {}
+    }
+}
+
+/// Which manifest entries the backup still needs (absent or different).
+pub fn files_needed(
+    root: &Path,
+    index: &HashMap<String, (u64, u64)>,
+    media: &[MediaEntry],
+) -> Vec<String> {
+    media
+        .iter()
+        .filter(|m| {
+            let local = mirror_path(root, &m.path);
+            let present = std::fs::metadata(&local)
+                .map(|md| md.len() == m.size)
+                .unwrap_or(false);
+            !(present && index.get(&m.path) == Some(&(m.size, m.mtime)))
+        })
+        .map(|m| m.path.clone())
+        .collect()
+}
+
+fn index_path(root: &Path) -> PathBuf {
+    root.join(".cued-index.json")
+}
+
+fn load_index(root: &Path) -> HashMap<String, (u64, u64)> {
+    std::fs::read_to_string(index_path(root))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_index(root: &Path, index: &HashMap<String, (u64, u64)>) {
+    if let Ok(s) = serde_json::to_string(index) {
+        let _ = std::fs::write(index_path(root), s);
+    }
+}
+
+fn connect(
+    config: &SyncConfig,
+    channel: &str,
+) -> Result<(BufReader<TcpStream>, BufWriter<TcpStream>, String)> {
+    let addr = format!("{}:{}", config.main_host.trim(), config.port);
+    let sock = std::net::ToSocketAddrs::to_socket_addrs(&addr)?
+        .next()
+        .with_context(|| format!("cannot resolve {addr}"))?;
+    let stream = TcpStream::connect_timeout(&sock, Duration::from_secs(2))?;
+    stream.set_nodelay(true).ok();
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut writer = BufWriter::new(stream);
+    write_frame(
+        &mut writer,
+        &Frame::Msg(Msg::Hello {
+            passcode: config.passcode.clone(),
+            channel: channel.into(),
+            version: PROTOCOL_VERSION,
+        }),
+    )?;
+    reader
+        .get_ref()
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .ok();
+    match read_frame(&mut reader)? {
+        Frame::Msg(Msg::Welcome { main_name }) => Ok((reader, writer, main_name)),
+        Frame::Msg(Msg::Denied { reason }) => bail!("the main refused: {reason}"),
+        _ => bail!("unexpected reply"),
+    }
+}
+
+fn run_backup(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
+    let root = mirror_root();
+    let _ = std::fs::create_dir_all(&root);
+    let main = config.main_host.trim().to_string();
+    let (req_tx, req_rx) = channel::<Vec<String>>();
+    let pending = Arc::new(AtomicU64::new(0));
+    let reapply = Arc::new(AtomicBool::new(false));
+
+    // File copier: its own connection, so a big file never delays a GO.
+    {
+        let config = config.clone();
+        let root = root.clone();
+        let pending = Arc::clone(&pending);
+        let reapply = Arc::clone(&reapply);
+        std::thread::spawn(move || file_worker(config, root, req_rx, pending, reapply, generation));
+    }
+
+    let mut had_contact = false;
+    let mut last_snapshot: Option<String> = None;
+    while alive(generation) {
+        let (mut reader, _writer, main_name) = match connect(&config, "control") {
+            Ok(c) => c,
+            Err(e) => {
+                let msg = format!("{e:#}");
+                if msg.contains("refused:") {
+                    set_status_for(generation, SyncStatus::Error { message: msg });
+                } else if had_contact {
+                    set_status_for(generation, SyncStatus::MainLost { main: main.clone() });
+                } else {
+                    set_status_for(generation, SyncStatus::Connecting { main: main.clone() });
+                }
+                std::thread::sleep(Duration::from_secs(2));
+                continue;
+            }
+        };
+        had_contact = true;
+        let label = format!("{main_name} ({main})");
+        log::info!("[sync] following {label}");
+        reader.get_ref().set_read_timeout(Some(MAIN_TIMEOUT)).ok();
+        set_status_for(
+            generation,
+            SyncStatus::Following {
+                main: label.clone(),
+                files_pending: 0,
+            },
+        );
+
+        loop {
+            if !alive(generation) {
+                return;
+            }
+            // Re-apply the last snapshot once copied files arrive, so cues
+            // pick up their media.
+            if reapply.swap(false, Ordering::SeqCst) {
+                if let Some(ws) = &last_snapshot {
+                    apply_snapshot(&app, ws, &root);
+                }
+            }
+            let frame = match read_frame(&mut reader) {
+                Ok(_) if !alive(generation) => return,
+                Ok(f) => f,
+                Err(_) if !alive(generation) => return,
+                Err(e) => {
+                    log::warn!("[sync] lost the main: {e:#}");
+                    set_status_for(
+                        generation,
+                        SyncStatus::MainLost {
+                            main: label.clone(),
+                        },
+                    );
+                    break;
+                }
+            };
+            match frame {
+                Frame::Msg(Msg::Snapshot { workspace, media }) => {
+                    let need = files_needed(&root, &load_index(&root), &media);
+                    if !need.is_empty() {
+                        pending.fetch_add(need.len() as u64, Ordering::SeqCst);
+                        let _ = req_tx.send(need);
+                    }
+                    apply_snapshot(&app, &workspace, &root);
+                    last_snapshot = Some(workspace);
+                }
+                Frame::Msg(Msg::Transport { event }) => apply_transport(&app, event),
+                Frame::Msg(Msg::Heartbeat) => {}
+                _ => {}
+            }
+            set_status_for(
+                generation,
+                SyncStatus::Following {
+                    main: label.clone(),
+                    files_pending: pending.load(Ordering::SeqCst) as usize,
+                },
+            );
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn file_worker(
+    config: SyncConfig,
+    root: PathBuf,
+    requests: Receiver<Vec<String>>,
+    pending: Arc<AtomicU64>,
+    reapply: Arc<AtomicBool>,
+    generation: u64,
+) {
+    let mut queue: std::collections::VecDeque<String> = Default::default();
+    let mut conn: Option<(BufReader<TcpStream>, BufWriter<TcpStream>)> = None;
+    while alive(generation) {
+        while let Ok(batch) = requests.try_recv() {
+            for p in batch {
+                if !queue.contains(&p) {
+                    queue.push_back(p);
+                } else {
+                    pending.fetch_sub(1, Ordering::SeqCst);
+                }
+            }
+        }
+        let Some(path) = queue.front().cloned() else {
+            match requests.recv_timeout(Duration::from_millis(500)) {
+                Ok(batch) => queue.extend(batch),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(_) => {}
+            }
+            continue;
+        };
+        if conn.is_none() {
+            match connect(&config, "files") {
+                Ok((r, w, _)) => {
+                    r.get_ref()
+                        .set_read_timeout(Some(Duration::from_secs(30)))
+                        .ok();
+                    conn = Some((r, w));
+                }
+                Err(_) => {
+                    std::thread::sleep(Duration::from_secs(2));
+                    continue;
+                }
+            }
+        }
+        let (r, w) = conn.as_mut().expect("connected above");
+        match fetch_file(r, w, &root, &path) {
+            Ok(done) => {
+                queue.pop_front();
+                pending.fetch_sub(1, Ordering::SeqCst);
+                if done {
+                    reapply.store(true, Ordering::SeqCst);
+                }
+            }
+            Err(e) => {
+                log::warn!("[sync] copying {path}: {e:#}");
+                conn = None;
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+    }
+}
+
+/// Request one file; write it via a temp file. `Ok(false)` if the main no
+/// longer has it.
+fn fetch_file(
+    r: &mut BufReader<TcpStream>,
+    w: &mut BufWriter<TcpStream>,
+    root: &Path,
+    path: &str,
+) -> Result<bool> {
+    write_frame(w, &Frame::Msg(Msg::FileRequest { path: path.into() }))?;
+    let (size, mtime) = match read_frame(r)? {
+        Frame::Msg(Msg::FileBegin { size, mtime, .. }) => (size, mtime),
+        Frame::Msg(Msg::FileMissing { .. }) => return Ok(false),
+        _ => bail!("unexpected reply"),
+    };
+    let dest = mirror_path(root, path);
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = dest.with_extension("cued-part");
+    let mut out = BufWriter::new(std::fs::File::create(&tmp)?);
+    let mut got = 0u64;
+    loop {
+        match read_frame(r)? {
+            Frame::Data(d) => {
+                got += d.len() as u64;
+                out.write_all(&d)?;
+            }
+            Frame::Msg(Msg::FileEnd { .. }) => break,
+            _ => bail!("unexpected frame during transfer"),
+        }
+    }
+    out.flush()?;
+    drop(out);
+    if got != size {
+        let _ = std::fs::remove_file(&tmp);
+        bail!("short transfer ({got} of {size} bytes)");
+    }
+    std::fs::rename(&tmp, &dest)?;
+    let mut index = load_index(root);
+    index.insert(path.into(), (size, mtime));
+    save_index(root, &index);
+    Ok(true)
+}
+
+/// Install a snapshot: cues playing on this backup keep running (their new
+/// version lands with the next snapshot after they stop), decoded audio is
+/// reused, media paths point at the local mirror.
+fn apply_snapshot(app: &tauri::AppHandle, workspace_json: &str, root: &Path) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let mut doc: serde_json::Value = match serde_json::from_str(workspace_json) {
+        Ok(d) => d,
+        Err(e) => return log::warn!("[sync] bad snapshot: {e}"),
+    };
+    rewrite_paths(&mut doc, root);
+    let Ok(text) = serde_json::to_string(&doc) else {
+        return;
+    };
+    let loaded = {
+        let Ok(registry) = state.registry.lock() else {
+            return;
+        };
+        match crate::show::workspace::Workspace::from_json_str(&text, None, &registry) {
+            Ok(w) => w,
+            Err(e) => return log::warn!("[sync] snapshot load failed: {e:#}"),
+        }
+    };
+    let mut loaded = loaded;
+    // Keep playing cues and hold on to every old cue until the new ones have
+    // their audio (the shared decode cache hands it over without re-decoding).
+    let keep_alive = {
+        let Ok(mut ws) = state.workspace.lock() else {
+            return;
+        };
+        for new_list in loaded.cue_lists.iter_mut() {
+            let Some(old_list) = ws.cue_lists.iter_mut().find(|l| l.id == new_list.id) else {
+                continue;
+            };
+            for new_cue in new_list.cues.iter_mut() {
+                if let Some(old_cue) = old_list.cues.iter_mut().find(|c| c.id() == new_cue.id()) {
+                    if old_cue.state() != crate::cue::types::CueState::Standby {
+                        std::mem::swap(new_cue, old_cue);
+                    }
+                }
+            }
+        }
+        ws.cue_lists
+            .iter_mut()
+            .map(|l| std::mem::take(&mut l.cues))
+            .collect::<Vec<_>>()
+    };
+    if let Err(e) = crate::commands::workspace_cmds::install_workspace(state.inner(), app, loaded) {
+        log::warn!("[sync] installing snapshot: {e}");
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(30));
+        drop(keep_alive);
+    });
+}
+
+fn apply_transport(app: &tauri::AppHandle, event: TransportEvent) {
+    use crate::commands::{cue_cmds, cue_list_cmds, transport_cmds};
+    APPLYING_REMOTE.with(|c| c.set(true));
+    let state = || app.state::<AppState>();
+    let result: Result<(), String> = (|| match event {
+        TransportEvent::GoCue { list_id, cue_id } => {
+            ensure_active_list(app, list_id)?;
+            transport_cmds::go_cue(cue_id.to_string(), app.clone(), state())
+        }
+        TransportEvent::StopAll => transport_cmds::stop_all(app.clone(), state()),
+        TransportEvent::HardStopAll => transport_cmds::hard_stop_all(app.clone(), state()),
+        TransportEvent::StopCue { cue_id } => {
+            transport_cmds::stop_cue(cue_id.to_string(), app.clone(), state())
+        }
+        TransportEvent::PauseCue { cue_id } => {
+            transport_cmds::pause_cue(cue_id.to_string(), app.clone(), state())
+        }
+        TransportEvent::ResumeCue { cue_id } => {
+            transport_cmds::resume_cue(cue_id.to_string(), app.clone(), state())
+        }
+        TransportEvent::Playhead { list_id, cue_id } => {
+            ensure_active_list(app, list_id)?;
+            cue_cmds::set_playhead(cue_id.map(|c| c.to_string()), state(), app.clone())
+        }
+        TransportEvent::ActiveList { list_id } => {
+            cue_list_cmds::set_active_cue_list(state(), app.clone(), list_id.to_string())
+        }
+    })();
+    APPLYING_REMOTE.with(|c| c.set(false));
+    if let Err(e) = result {
+        log::warn!("[sync] mirrored transport failed: {e}");
+    }
+}
+
+fn ensure_active_list(app: &tauri::AppHandle, list_id: uuid::Uuid) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let active = state
+        .workspace
+        .lock()
+        .map_err(|e| e.to_string())?
+        .active_cue_list_id;
+    if active != list_id {
+        crate::commands::cue_list_cmds::set_active_cue_list(
+            state,
+            app.clone(),
+            list_id.to_string(),
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mirror_paths_stay_inside_the_mirror_folder() {
+        let root = Path::new("/m");
+        assert_eq!(
+            mirror_path(root, r"C:\Shows\Gala\a.wav"),
+            Path::new("/m/C/Shows/Gala/a.wav")
+        );
+        assert_eq!(
+            mirror_path(root, "/Users/x/Show/b.mov"),
+            Path::new("/m/Users/x/Show/b.mov")
+        );
+        assert_eq!(
+            mirror_path(root, "/a/../../etc/passwd"),
+            Path::new("/m/a/etc/passwd")
+        );
+        assert_eq!(
+            mirror_path(root, r"\\server\share\c.wav"),
+            Path::new("/m/server/share/c.wav")
+        );
+        assert!(mirror_path(root, "/x/y").starts_with(root));
+    }
+
+    #[test]
+    fn paths_are_collected_and_rewritten_everywhere() {
+        let mut doc = serde_json::json!({
+            "cue_lists": [{ "cues": [
+                { "file_path": "/show/a.wav" },
+                { "children": [{ "file_path": "C:\\show\\b.mp4" }, { "file_path": "" }] },
+                { "loop_path": "not a file" }
+            ]}]
+        });
+        let mut found = Vec::new();
+        collect_file_paths(&doc, &mut found);
+        assert_eq!(found, vec!["/show/a.wav", "C:\\show\\b.mp4"]);
+        rewrite_paths(&mut doc, Path::new("/m"));
+        let cues = &doc["cue_lists"][0]["cues"];
+        assert_eq!(
+            cues[0]["file_path"],
+            Path::new("/m/show/a.wav").to_string_lossy().as_ref()
+        );
+        assert_eq!(
+            cues[1]["children"][0]["file_path"],
+            Path::new("/m/C/show/b.mp4").to_string_lossy().as_ref()
+        );
+        assert_eq!(cues[1]["children"][1]["file_path"], "");
+        assert_eq!(cues[2]["loop_path"], "not a file");
+    }
+
+    #[test]
+    fn only_missing_or_changed_files_are_requested() {
+        let dir =
+            std::env::temp_dir().join(format!("cued-sync-test-{}", uuid::Uuid::new_v4().simple()));
+        let have = mirror_path(&dir, "/show/have.wav");
+        std::fs::create_dir_all(have.parent().unwrap()).unwrap();
+        std::fs::write(&have, b"1234").unwrap();
+        let mut index = HashMap::new();
+        index.insert("/show/have.wav".to_string(), (4u64, 100u64));
+        let media = vec![
+            MediaEntry {
+                path: "/show/have.wav".into(),
+                size: 4,
+                mtime: 100,
+            },
+            MediaEntry {
+                path: "/show/changed.wav".into(),
+                size: 4,
+                mtime: 100,
+            },
+            MediaEntry {
+                path: "/show/new.wav".into(),
+                size: 9,
+                mtime: 1,
+            },
+        ];
+        assert_eq!(
+            files_needed(&dir, &index, &media),
+            vec!["/show/changed.wav", "/show/new.wav"]
+        );
+        // Same size but a newer mtime on the main: fetch again.
+        let newer = vec![MediaEntry {
+            path: "/show/have.wav".into(),
+            size: 4,
+            mtime: 200,
+        }];
+        assert_eq!(files_needed(&dir, &index, &newer), vec!["/show/have.wav"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn go_is_only_blocked_for_the_local_operator_while_following() {
+        FOLLOWING.store(false, Ordering::SeqCst);
+        assert!(local_go_allowed());
+        FOLLOWING.store(true, Ordering::SeqCst);
+        assert!(!local_go_allowed());
+        APPLYING_REMOTE.with(|c| c.set(true));
+        assert!(local_go_allowed(), "mirrored GO passes");
+        APPLYING_REMOTE.with(|c| c.set(false));
+        FOLLOWING.store(false, Ordering::SeqCst);
+    }
+}

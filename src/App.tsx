@@ -33,6 +33,7 @@ import { SELF_UPDATE } from "./lib/channel";
 import type { CueSummary } from "./lib/types";
 import { COMMAND_CUE_TYPES, CUE_TYPE_COLORS } from "./lib/types";
 import { AddCuePalette, type AddCueItem } from "./components/Toolbar/AddCuePalette";
+import { SyncPill } from "./components/Sync/SyncPill";
 
 // ---------------------------------------------------------------------------
 // Recent files
@@ -1526,6 +1527,7 @@ export default function App() {
             <AddCuePalette items={addCueItems} onDragStart={(t, e) => dispatchCueDrag(t, e)} />
           </>
         )}
+        <SyncPill />
         <span className="cued-header-sep" aria-hidden />
         <button
           className="cued-quick"

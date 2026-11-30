@@ -1,0 +1,173 @@
+//! Main/Backup wire format: frames of `u32` big-endian length + one kind byte
+//! + payload. Kind `J` = a JSON [`Msg`], kind `D` = raw file bytes.
+
+use std::io::{Read, Write};
+
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+
+/// Bumped on any incompatible change; main and backup must match.
+pub const PROTOCOL_VERSION: u32 = 1;
+/// Largest frame accepted (a snapshot of a very large show, or a data chunk).
+pub const MAX_FRAME: usize = 64 * 1024 * 1024;
+
+/// A media file the main's show references.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaEntry {
+    /// The main's absolute path.
+    pub path: String,
+    /// Size in bytes.
+    pub size: u64,
+    /// Modification time, seconds since the Unix epoch.
+    pub mtime: u64,
+}
+
+/// A transport action mirrored from main to backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TransportEvent {
+    /// A cue was fired (GO, go-to-cue, or a trigger).
+    GoCue {
+        list_id: uuid::Uuid,
+        cue_id: uuid::Uuid,
+    },
+    /// Stop All (with fades).
+    StopAll,
+    /// Hard Stop All (panic).
+    HardStopAll,
+    /// Stop one cue.
+    StopCue { cue_id: uuid::Uuid },
+    /// Pause one cue.
+    PauseCue { cue_id: uuid::Uuid },
+    /// Resume one cue.
+    ResumeCue { cue_id: uuid::Uuid },
+    /// Playhead moved.
+    Playhead {
+        list_id: uuid::Uuid,
+        cue_id: Option<uuid::Uuid>,
+    },
+    /// Another Cue List became active.
+    ActiveList { list_id: uuid::Uuid },
+}
+
+/// Control messages.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "msg", rename_all = "snake_case")]
+pub enum Msg {
+    /// Backup → main, first frame on each connection.
+    Hello {
+        passcode: String,
+        channel: String,
+        version: u32,
+    },
+    /// Main → backup: accepted.
+    Welcome { main_name: String },
+    /// Main → backup: refused, with the reason to show.
+    Denied { reason: String },
+    /// Main → backup: the whole show (absolute paths) and its media.
+    Snapshot {
+        workspace: String,
+        media: Vec<MediaEntry>,
+    },
+    /// Main → backup: mirror this transport action now.
+    Transport { event: TransportEvent },
+    /// Main → backup: still here.
+    Heartbeat,
+    /// Backup → main (files channel): send this file.
+    FileRequest { path: String },
+    /// Main → backup: file follows as `D` frames, then `FileEnd`.
+    FileBegin { path: String, size: u64, mtime: u64 },
+    /// Main → backup: end of file.
+    FileEnd { path: String },
+    /// Main → backup: not available (or not part of the show).
+    FileMissing { path: String },
+}
+
+/// One frame.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Frame {
+    /// A control message.
+    Msg(Msg),
+    /// A chunk of file data.
+    Data(Vec<u8>),
+}
+
+/// Write one frame and flush.
+pub fn write_frame(w: &mut impl Write, frame: &Frame) -> Result<()> {
+    let (kind, payload) = match frame {
+        Frame::Msg(m) => (b'J', serde_json::to_vec(m)?),
+        Frame::Data(d) => (b'D', d.clone()),
+    };
+    if payload.len() + 1 > MAX_FRAME {
+        bail!("frame too large ({} bytes)", payload.len());
+    }
+    w.write_all(&((payload.len() + 1) as u32).to_be_bytes())?;
+    w.write_all(&[kind])?;
+    w.write_all(&payload)?;
+    w.flush()?;
+    Ok(())
+}
+
+/// Read one frame.
+pub fn read_frame(r: &mut impl Read) -> Result<Frame> {
+    let mut len = [0u8; 4];
+    r.read_exact(&mut len)?;
+    let len = u32::from_be_bytes(len) as usize;
+    if len == 0 || len > MAX_FRAME {
+        bail!("bad frame length {len}");
+    }
+    let mut buf = vec![0u8; len];
+    r.read_exact(&mut buf)?;
+    match buf[0] {
+        b'J' => Ok(Frame::Msg(serde_json::from_slice(&buf[1..])?)),
+        b'D' => Ok(Frame::Data(buf[1..].to_vec())),
+        k => bail!("unknown frame kind {k}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_roundtrip() {
+        let frames = vec![
+            Frame::Msg(Msg::Hello {
+                passcode: "pw".into(),
+                channel: "control".into(),
+                version: PROTOCOL_VERSION,
+            }),
+            Frame::Msg(Msg::Transport {
+                event: TransportEvent::GoCue {
+                    list_id: uuid::Uuid::new_v4(),
+                    cue_id: uuid::Uuid::new_v4(),
+                },
+            }),
+            Frame::Msg(Msg::Transport {
+                event: TransportEvent::Playhead {
+                    list_id: uuid::Uuid::nil(),
+                    cue_id: None,
+                },
+            }),
+            Frame::Data(vec![0, 1, 2, 255]),
+            Frame::Msg(Msg::Heartbeat),
+        ];
+        let mut buf = Vec::new();
+        for f in &frames {
+            write_frame(&mut buf, f).unwrap();
+        }
+        let mut r = std::io::Cursor::new(buf);
+        for f in &frames {
+            assert_eq!(&read_frame(&mut r).unwrap(), f);
+        }
+        assert!(read_frame(&mut r).is_err(), "end of stream");
+    }
+
+    #[test]
+    fn rejects_garbage_lengths() {
+        let mut r = std::io::Cursor::new(vec![0xFF, 0xFF, 0xFF, 0xFF, b'J']);
+        assert!(read_frame(&mut r).is_err());
+        let mut r = std::io::Cursor::new(vec![0, 0, 0, 0]);
+        assert!(read_frame(&mut r).is_err());
+    }
+}

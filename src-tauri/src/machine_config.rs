@@ -216,3 +216,25 @@ pub fn save_tc_config(config: &TcMachineConfig) -> anyhow::Result<()> {
     std::fs::write(&path, json)?;
     Ok(())
 }
+
+fn sync_config_path() -> PathBuf {
+    config_base_dir().join("Cued").join("sync.json")
+}
+
+/// Load the Main/Backup sync settings (default: off).
+pub fn load_sync() -> crate::sync::SyncConfig {
+    std::fs::read_to_string(sync_config_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// Persist the Main/Backup sync settings.
+pub fn save_sync(config: &crate::sync::SyncConfig) -> anyhow::Result<()> {
+    let path = sync_config_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(config)?)?;
+    Ok(())
+}
