@@ -14,7 +14,7 @@
 /// Intel iGPU, 2026-08-11.
 ///
 /// Disabling DMABUF drops WebKit to its shared-memory compositing path. That is
-/// slightly slower, which costs Inkue very little — the UI deliberately avoids
+/// slightly slower, which costs Cued very little — the UI deliberately avoids
 /// continuous animation (see `PORTAGE.md`) — and "slightly slower" beats "blank"
 /// on every machine where the fast path does not work.
 ///
@@ -33,5 +33,5 @@ fn main() {
     #[cfg(target_os = "linux")]
     disable_webkit_dmabuf_unless_overridden();
 
-    inkue_lib::run();
+    cued_lib::run();
 }

@@ -1,4 +1,4 @@
-# CLAUDE.md — Inkue
+# CLAUDE.md — Cued
 
 Show control app (QLab-inspired), **cross-platform Windows / macOS / Linux**. Tauri v2 + Rust backend + React/TS frontend.
 **Read `PROGRESS.md` before any implementation work** — it is the ground truth for what is done and what is broken. `ARCHITECTURE.md` documents engine internals (output window, timer, audio pipeline); `PORTAGE.md` is the ground truth for the cross-platform architecture and its per-OS pitfalls.
@@ -12,7 +12,7 @@ Show control app (QLab-inspired), **cross-platform Windows / macOS / Linux**. Ta
 
 ## Architecture rules — DO NOT VIOLATE
 
-**Cross-platform**: Inkue runs on Windows, macOS and Linux. Every feature must compile and work on all three — design for this from the start, never bolt it on. No per-OS API without `#[cfg(target_os)]` and a working path for the other OSes. Known pitfalls (full detail in `PORTAGE.md`): touch WebView/windows only via `AppHandle::run_on_main_thread` (off-main-thread GTK calls crash on Linux); resolve config/data paths via per-OS dirs (`~/.config`, `~/Library/Application Support`, `%APPDATA%`) — never hardcode `%APPDATA%`; audio via generic `cpal` (no direct WASAPI-specific calls); no winit on macOS (its `EventLoop` needs the AppKit main run loop Tauri already owns).
+**Cross-platform**: Cued runs on Windows, macOS and Linux. Every feature must compile and work on all three — design for this from the start, never bolt it on. No per-OS API without `#[cfg(target_os)]` and a working path for the other OSes. Known pitfalls (full detail in `PORTAGE.md`): touch WebView/windows only via `AppHandle::run_on_main_thread` (off-main-thread GTK calls crash on Linux); resolve config/data paths via per-OS dirs (`~/.config`, `~/Library/Application Support`, `%APPDATA%`) — never hardcode `%APPDATA%`; audio via generic `cpal` (no direct WASAPI-specific calls); no winit on macOS (its `EventLoop` needs the AppKit main run loop Tauri already owns).
 
 **Cue extensibility**: every cue type implements `Cue` trait (`cue/traits.rs`). Adding a new cue type must **never** require touching `show/transport.rs`, `show/cue_list.rs`, or `components/CueList/`.
 
@@ -47,7 +47,7 @@ Apple's `NSKeyedArchiver`. Keep the trademark disclaimer in About.
 
 - Stop on audio cue = short fade-out (default 0.5 s). Hard Stop = immediate cut.
 - Double-Escape = Hard Stop All.
-- File paths in `.inkue` are always relative to the workspace file.
+- File paths in `.cued` are always relative to the workspace file.
 - Cue Number is a `String`, not an integer.
 - **Cue numbers are stable** (QLab-style): reordering/add/remove does NOT renumber.
   Auto-renumber is an opt-in preference (`general.auto_renumber_on_reorder`);
@@ -108,4 +108,4 @@ Apple's `NSKeyedArchiver`. Keep the trademark disclaimer in About.
 
 Run `cargo test` from `src-tauri/` (current count in `PROGRESS.md`). Must cover: CueNumber parsing, CueRegistry, AudioCue serialization roundtrip, dB↔linear, FadeSpec curves, CueList operations (incl. stable-numbering: reorder preserves numbers, explicit `renumber_all`), audio SR conversion, Stop/Fade specs, **Fade pan + fade-targeting-a-group + Stop-at-End queueing**, **Group modes (Playlist exclusivity/loop, StartRandom shuffle-bag, completion/is_complete per mode)**, **layer compositor (blend formulas as executable spec of the GLSL, layer-key ordering, opacity-anim math, LayerStyle serde + legacy-JSON compat)**, OSC types/server/dedup, DMX engine/sink/fixtures/Light Cue, **MIDI file tempo map
 + playback scheduler** (`engine/midi_file.rs` — the parser is byte-driven and the
-player sends through a `MidiSink` trait, so neither needs a MIDI port). Dev server holds `inkue.exe`/`libmpv-2.dll` — close it before `cargo test` (or validate with `CARGO_TARGET_DIR=target-check`), and **never force-kill `cargo` mid-build** (corrupts the incremental cache → `LNK anon.*.llvm.*`).
+player sends through a `MidiSink` trait, so neither needs a MIDI port). Dev server holds `cued.exe`/`libmpv-2.dll` — close it before `cargo test` (or validate with `CARGO_TARGET_DIR=target-check`), and **never force-kill `cargo` mid-build** (corrupts the incremental cache → `LNK anon.*.llvm.*`).

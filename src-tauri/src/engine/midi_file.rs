@@ -329,7 +329,7 @@ fn encode_channel_message(channel: u8, message: MidiMessage) -> (Vec<u8>, EventK
 
 /// Open a `midir` connection to the output port called `port_name`.
 fn connect(port_name: &str) -> Result<midir::MidiOutputConnection, MidiFileError> {
-    let output = midir::MidiOutput::new("Inkue-MIDI-File")
+    let output = midir::MidiOutput::new("Cued-MIDI-File")
         .map_err(|e| MidiFileError::ClientUnavailable(e.to_string()))?;
     let port = output
         .ports()
@@ -337,7 +337,7 @@ fn connect(port_name: &str) -> Result<midir::MidiOutputConnection, MidiFileError
         .find(|p| output.port_name(p).ok().as_deref() == Some(port_name))
         .ok_or_else(|| MidiFileError::PortNotFound(port_name.to_string()))?;
     output
-        .connect(&port, "inkue-midi-file")
+        .connect(&port, "cued-midi-file")
         .map_err(|_| MidiFileError::PortUnavailable(port_name.to_string()))
 }
 
@@ -429,7 +429,7 @@ impl MidiFilePlayer {
         let rate = rate.clamp(MIN_RATE, MAX_RATE);
 
         std::thread::Builder::new()
-            .name("inkue-midi-file".into())
+            .name("cued-midi-file".into())
             .spawn(move || {
                 play(sequence, connection, SystemClock, rate, played_offset, thread_control, label);
             })

@@ -1,4 +1,4 @@
-//! QLab video stages (QLab 5) and surfaces (QLab 4) → Inkue video outputs.
+//! QLab video stages (QLab 5) and surfaces (QLab 4) → Cued video outputs.
 //!
 //! A QLab video cue names where it plays:
 //!
@@ -7,7 +7,7 @@
 //! - **QLab 4** — `surfaceID` (an integer), an `F53VideoSurface` listed in
 //!   `settings.Video.surfaces`, with `defaultSurfaceID` for the rest.
 //!
-//! Inkue's equivalent is an output.  The first stage (QLab 5) or the default
+//! Cued's equivalent is an output.  The first stage (QLab 5) or the default
 //! surface (QLab 4) becomes the **main** output; every other one becomes an
 //! extra output named after it.  They are imported floating: a QLab
 //! workspace's display routing names Mac screens the importing machine does
@@ -24,9 +24,9 @@ use serde_json::{json, Value};
 /// The outputs a workspace declares, and which one each QLab key maps to.
 #[derive(Debug, Default)]
 pub struct VideoOutputs {
-    /// Inkue `video_outputs` entries (extra outputs only).
+    /// Cued `video_outputs` entries (extra outputs only).
     extras: Vec<Value>,
-    /// QLab viewport / surface key → Inkue output id (`None` = main output).
+    /// QLab viewport / surface key → Cued output id (`None` = main output).
     by_qlab_key: HashMap<String, Option<String>>,
 }
 
@@ -85,7 +85,7 @@ impl VideoOutputs {
         self.by_qlab_key.insert(key, id);
     }
 
-    /// The Inkue output a QLab cue plays on — `None` for the main output,
+    /// The Cued output a QLab cue plays on — `None` for the main output,
     /// including a cue that names a stage the workspace no longer has.
     pub fn output_of(&self, cue: &Value) -> Option<String> {
         let key = cue
@@ -120,7 +120,7 @@ pub fn surface_output_id(surface_id: i64) -> String {
     format!("00000000-0000-4000-8000-{:012x}", (surface_id as u64) & 0xFFFF_FFFF_FFFF)
 }
 
-/// Inkue refuses two outputs with the same name; QLab does not.
+/// Cued refuses two outputs with the same name; QLab does not.
 fn unique_name(name: &str, taken: &[Value]) -> String {
     let used = |candidate: &str| {
         taken.iter().any(|o| {

@@ -18,17 +18,17 @@ src-tauri/target/
 src-tauri/WixTools/
 
 # Workspace files (user data, not source)
-*.inkue
+*.cued
 *.wincue
 
 # Loose user data at repo root (Open Stage Control sessions, runtime config) —
 # personal test artifacts, never source.
 /fixtures/
-/Inkue.config
+/Cued.config
 /Wincue.config
 /Export control.json
-/inkue interface mobile.json
-/inkue-monitor.json
+/cued interface mobile.json
+/cued-monitor.json
 /wincue interface mobile.json
 /wincue-monitor.json
 

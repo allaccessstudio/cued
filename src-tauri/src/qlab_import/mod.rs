@@ -1,9 +1,9 @@
-//! Import a QLab workspace (`.qlab4` / `.qlab5`) as an Inkue workspace.
+//! Import a QLab workspace (`.qlab4` / `.qlab5`) as an Cued workspace.
 //!
 //! Reading someone else's file format to import work the **user already owns**
 //! is interoperability, not appropriation: no QLab code is involved, and the
 //! container is Apple's `NSKeyedArchiver`, not a Figure 53 format. QLab is a
-//! trademark of Figure 53, LLC; Inkue is not affiliated with or endorsed by
+//! trademark of Figure 53, LLC; Cued is not affiliated with or endorsed by
 //! them.
 //!
 //! Three layers:
@@ -11,8 +11,8 @@
 //! - [`archive`] resolves the NSKeyedArchiver object graph (the only genuinely
 //!   novel code — everything else is mapping).
 //! - [`patches`] reads the workspace's destination tables.
-//! - [`outputs`] turns QLab's video stages / surfaces into Inkue outputs.
-//! - [`cues`] maps one QLab cue to one Inkue cue.
+//! - [`outputs`] turns QLab's video stages / surfaces into Cued outputs.
+//! - [`cues`] maps one QLab cue to one Cued cue.
 //!
 //! The reference implementation is the standalone Python converter in
 //! `qlab2inkue/`, which can decode an unknown `.qlab5` offline and whose
@@ -45,8 +45,8 @@ pub struct ImportedCue {
     pub qlab_class: String,
     pub cue_number: Option<String>,
     pub cue_name: String,
-    /// Inkue cue type it became.
-    pub inkue_type: String,
+    /// Cued cue type it became.
+    pub cued_type: String,
     /// Set when the cue could not be represented faithfully.
     pub note: Option<String>,
 }
@@ -58,7 +58,7 @@ pub struct ImportReport {
     pub cue_count: usize,
     pub cue_list_count: usize,
     /// Cues the operator has to look at: Memo placeholders for types with no
-    /// Inkue counterpart, plus ones imported deliberately incomplete (a Script
+    /// Cued counterpart, plus ones imported deliberately incomplete (a Script
     /// cue arrives disarmed). Not the same as "failed" — nothing is lost.
     pub needs_attention: usize,
     pub media_found: usize,
@@ -69,8 +69,8 @@ pub struct ImportReport {
     pub cues: Vec<ImportedCue>,
 }
 
-/// QLab class → Inkue control cue type. Inkue's `resume` has no QLab
-/// counterpart, and QLab's `TargetCue` has no Inkue one.
+/// QLab class → Cued control cue type. Cued's `resume` has no QLab
+/// counterpart, and QLab's `TargetCue` has no Cued one.
 const CONTROL_CLASSES: [(&str, &str); 7] = [
     ("StartCue", "start"),
     ("PauseCue", "pause"),
@@ -81,7 +81,7 @@ const CONTROL_CLASSES: [(&str, &str); 7] = [
     ("DisarmCue", "disarm"),
 ];
 
-/// Decode `path` and build an Inkue workspace document plus a report.
+/// Decode `path` and build an Cued workspace document plus a report.
 ///
 /// Returns `(workspace_json, report)`. The JSON carries bundle-relative media
 /// paths; load it with the file's parent directory as the base.
@@ -111,7 +111,13 @@ pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
     let mut pan_starts = std::collections::HashMap::new();
     cues::collect_pan_starts(&root, &mut pan_starts);
 
-    let mut ctx = MapContext { patches: &patches, outputs: &video_outputs, pan_starts: &pan_starts };
+    let base_dir = path.parent().unwrap_or(Path::new("."));
+    let mut ctx = MapContext {
+        patches: &patches,
+        outputs: &video_outputs,
+        pan_starts: &pan_starts,
+        base_dir,
+    };
     let mut report_cues = Vec::new();
     let mut cue_lists = Vec::new();
     for list in root.get("cues").and_then(Value::as_array).unwrap_or(&Vec::new()) {
@@ -140,7 +146,6 @@ pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
         "active_cue_list_id": cue_lists[0]["id"],
     });
 
-    let base_dir = path.parent().unwrap_or(Path::new("."));
     let (media_found, media_missing) = count_media(&document, base_dir);
     let needs_attention = report_cues.iter().filter(|c| c.note.is_some()).count();
 
@@ -160,10 +165,12 @@ pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
 /// Everything the per-cue mapping needs beyond the cue itself.
 struct MapContext<'a> {
     patches: &'a Patches,
-    /// QLab stage / surface → Inkue output.
+    /// QLab stage / surface → Cued output.
     outputs: &'a VideoOutputs,
     /// Target cue id → the pan a following pan fade starts from.
     pan_starts: &'a std::collections::HashMap<String, f64>,
+    /// The folder the workspace file sits in; media resolves against it.
+    base_dir: &'a Path,
 }
 
 fn map_cue_list(list: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> Value {
@@ -173,7 +180,7 @@ fn map_cue_list(list: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue
         .map(|items| items.iter().map(|c| map_cue(c, ctx, report)).collect())
         .unwrap_or_default();
 
-    // QLab cue *carts* are a distinct kind of list and Inkue has the same
+    // QLab cue *carts* are a distinct kind of list and Cued has the same
     // concept — flattening them to sequential would change how the show runs.
     let is_cart = list.get("cart").and_then(Value::as_bool).unwrap_or(false);
     let playhead = if is_cart {
@@ -193,7 +200,7 @@ fn map_cue_list(list: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue
     })
 }
 
-/// QLab group modes → Inkue. Codes read from a decoded QLab 5 tutorial holding
+/// QLab group modes → Cued. Codes read from a decoded QLab 5 tutorial holding
 /// one group of each: 0/1/2 all mean "start first, children chain by their own
 /// continue modes"; 3 is timeline (children start together, offset by their
 /// pre-waits); 4 start-random; 6 playlist.
@@ -261,16 +268,16 @@ fn map_cue(cue: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> 
         }
         "LightCue" => {
             let command = cue.get("commandText").and_then(Value::as_str).unwrap_or("");
-            note = Some("QLab's light command language has no Inkue mapping".into());
+            note = Some("QLab's light command language has no Cued mapping".into());
             cues::unconvertible(
                 cue,
                 "QLab Light cue",
-                &format!("Light command, to rebuild as an Inkue Light Cue:\n{command}"),
+                &format!("Light command, to rebuild as an Cued Light Cue:\n{command}"),
             )
         }
         "TargetCue" => {
             let target = cue.get("targetCueNumber").and_then(Value::as_str).unwrap_or("");
-            note = Some("retargets a cue at runtime; Inkue targets are fixed".into());
+            note = Some("retargets a cue at runtime; Cued targets are fixed".into());
             cues::unconvertible(
                 cue,
                 "QLab Target cue",
@@ -281,14 +288,23 @@ fn map_cue(cue: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> 
             if let Some((_, cue_type)) = CONTROL_CLASSES.iter().find(|(c, _)| *c == other) {
                 cues::control(cue, cue_type)
             } else {
-                note = Some("no Inkue equivalent".into());
+                note = Some("no Cued equivalent".into());
                 cues::unconvertible(cue, &format!("Unconverted QLab {other}"), "")
             }
         }
     };
 
-    // Pictures keep the stage QLab gave them.
+    // Pick the first media candidate that exists on disk (bundle-relative,
+    // then an absolute path outside the bundle); keep the best guess if none.
     let mut mapped = mapped;
+    if mapped.get("file_path").is_some_and(|p| !p.is_null()) {
+        let candidates = cues::media_path_candidates(cue);
+        if let Some(found) = candidates.iter().find(|c| ctx.base_dir.join(c).exists()) {
+            mapped["file_path"] = json!(found);
+        }
+    }
+
+    // Pictures keep the stage QLab gave them.
     if matches!(mapped["cue_type"].as_str(), Some("video" | "image" | "camera" | "text")) {
         if let Some(fields) = mapped.as_object_mut() {
             fields.insert("output_id".into(), json!(ctx.outputs.output_of(cue)));
@@ -299,7 +315,7 @@ fn map_cue(cue: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> 
         qlab_class: class,
         cue_number: number,
         cue_name: name,
-        inkue_type: mapped["cue_type"].as_str().unwrap_or("?").to_string(),
+        cued_type: mapped["cue_type"].as_str().unwrap_or("?").to_string(),
         note,
     });
     mapped

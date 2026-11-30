@@ -1,4 +1,4 @@
-// Single source of truth for the media file extensions Inkue accepts.
+// Single source of truth for the media file extensions Cued accepts.
 //
 // Used both for open-dialog filters and for detecting a dropped/linked file's
 // cue type. Keep this in sync with the decoder features in

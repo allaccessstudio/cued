@@ -290,7 +290,7 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
   const smoothedVelRef = useRef(0);
 
   // ---------- New-cue drag state (toolbar buttons dragged into list) ----------
-  // Driven by a CustomEvent "inkue:cue-drag-start" dispatched by external buttons.
+  // Driven by a CustomEvent "cued:cue-drag-start" dispatched by external buttons.
   const [newCueDragType,     setNewCueDragType]     = useState<import("../../lib/types").CueType | null>(null);
   const [newCueDragInsertIdx, setNewCueDragInsertIdx] = useState<number | null>(null);
 
@@ -663,12 +663,12 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup",   onUp);
     document.addEventListener("keydown",   onKeyDown);
-    document.addEventListener("inkue:cue-drag-start", onNewCueDragStart);
+    document.addEventListener("cued:cue-drag-start", onNewCueDragStart);
     return () => {
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup",   onUp);
       document.removeEventListener("keydown",   onKeyDown);
-      document.removeEventListener("inkue:cue-drag-start", onNewCueDragStart);
+      document.removeEventListener("cued:cue-drag-start", onNewCueDragStart);
     };
   }, []);
 
@@ -1015,8 +1015,8 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
     // Read the pref fresh from the store — this runs from a document event
     // handler whose closure could otherwise hold a stale value.
     if (useWorkspaceStore.getState().generalPrefs.auto_renumber_on_reorder) return;
-    if (localStorage.getItem("inkue.renumberHintSeen")) return;
-    localStorage.setItem("inkue.renumberHintSeen", "1");
+    if (localStorage.getItem("cued.renumberHintSeen")) return;
+    localStorage.setItem("cued.renumberHintSeen", "1");
     setShowRenumberHint(true);
   };
 

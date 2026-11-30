@@ -26,10 +26,10 @@ name: Release
 #    enabled and `bundle.createUpdaterArtifacts` is on, so builds FAIL without
 #    the private key):
 #    The key pair already exists: the public key is in tauri.conf.json
-#    (plugins.updater.pubkey); the private key lives in ~/.tauri/inkue.key on
+#    (plugins.updater.pubkey); the private key lives in ~/.tauri/cued.key on
 #    the maintainer's machine (NEVER commit it).
 #    Set these repository secrets (Settings → Secrets → Actions):
-#      TAURI_SIGNING_PRIVATE_KEY          contents of ~/.tauri/inkue.key
+#      TAURI_SIGNING_PRIVATE_KEY          contents of ~/.tauri/cued.key
 #      TAURI_SIGNING_PRIVATE_KEY_PASSWORD key password (this key has none — set "")
 #    tauri-action then signs the update bundles and generates latest.json in the
 #    release automatically. The app polls
@@ -58,7 +58,7 @@ jobs:
       - name: Bundle libmpv + Homebrew deps (x86_64)
         run: |
           brew install mpv
-          INKUE_MPV_DEST="$PWD/libmpv-x86_64" bash scripts/bundle_macos_libs.sh
+          CUED_MPV_DEST="$PWD/libmpv-x86_64" bash scripts/bundle_macos_libs.sh
       - uses: actions/upload-artifact@v4
         with:
           name: libmpv-macos-x86_64
@@ -213,7 +213,7 @@ jobs:
           # comment, then restore the APPLE_* env vars here.
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Inkue ${{ github.ref_name }}
+          releaseName: Cued ${{ github.ref_name }}
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}

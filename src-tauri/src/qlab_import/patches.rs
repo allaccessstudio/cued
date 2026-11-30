@@ -1,6 +1,6 @@
 //! Workspace-level patch tables from a QLab workspace's `settings`.
 //!
-//! QLab cues reference their destinations by patch id. Inkue needs an OSC
+//! QLab cues reference their destinations by patch id. Cued needs an OSC
 //! patch object for an OSC cue, and a plain **device name** for a MIDI cue —
 //! so the tables are read once up front and consulted while cues are mapped.
 
@@ -15,12 +15,14 @@ const NIL_UUID: &str = "00000000-0000-0000-0000-000000000000";
 /// Resolved destination tables for one workspace.
 #[derive(Debug, Default)]
 pub struct Patches {
-    /// Inkue `osc_patches` entries, emitted into the workspace document.
+    /// Cued `osc_patches` entries, emitted into the workspace document.
     pub osc: Vec<Value>,
-    /// QLab `networkPatchID` → Inkue OSC patch uuid.
+    /// QLab `networkPatchID` → Cued OSC patch uuid.
     osc_by_qlab_id: HashMap<String, String>,
     /// QLab `midiPatchID` → MIDI output port name.
     midi_by_qlab_id: HashMap<String, String>,
+    /// The workspace's first MIDI patch, for cues that name none.
+    midi_first: Option<String>,
     /// QLab `cameraPatchID` → capture device name.
     camera_by_qlab_id: HashMap<String, String>,
 }
@@ -60,7 +62,7 @@ impl Patches {
             self.osc.push(json!({
                 "id": id,
                 "name": data.get("name").and_then(Value::as_str).unwrap_or("QLab Patch"),
-                // Inkue sends to "{ip}:{port}", which resolves hostnames — but
+                // Cued sends to "{ip}:{port}", which resolves hostnames — but
                 // spelling out loopback keeps a DNS lookup off the cue path.
                 "ip": if host.eq_ignore_ascii_case("localhost") { "127.0.0.1" } else { host },
                 "port": port.clamp(1, 65535),
@@ -81,6 +83,9 @@ impl Patches {
                 .or_else(|| data.get("name"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
+            if self.midi_first.is_none() && !name.is_empty() {
+                self.midi_first = Some(name.to_string());
+            }
             self.midi_by_qlab_id.insert(qlab_id.to_string(), name.to_string());
         }
     }
@@ -100,7 +105,7 @@ impl Patches {
         }
     }
 
-    /// The Inkue OSC patch id for a QLab network patch, falling back to the
+    /// The Cued OSC patch id for a QLab network patch, falling back to the
     /// only patch in the show (the common single-destination case).
     pub fn osc_patch(&self, qlab_id: Option<&str>) -> String {
         if let Some(id) = qlab_id.and_then(|id| self.osc_by_qlab_id.get(id)) {
@@ -113,8 +118,11 @@ impl Patches {
     }
 
     pub fn midi_port(&self, qlab_id: Option<&str>) -> String {
+        // Like OSC: a cue with no (or an unknown) patch id used QLab's default
+        // patch, which is the first one — not "no port at all".
         qlab_id
             .and_then(|id| self.midi_by_qlab_id.get(id))
+            .or(self.midi_first.as_ref())
             .cloned()
             .unwrap_or_default()
     }
@@ -127,7 +135,7 @@ impl Patches {
     }
 }
 
-/// QLab ids are UUIDs already; normalise the case so they match Inkue's form.
+/// QLab ids are UUIDs already; normalise the case so they match Cued's form.
 fn normalise_uuid(id: &str) -> String {
     uuid::Uuid::parse_str(id)
         .unwrap_or_else(|_| uuid::Uuid::new_v4())

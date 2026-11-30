@@ -19,15 +19,15 @@ use common::{
     full_registry, recording_context, recording_context_headless, recording_context_with,
     recording_context_with_video_audio, EngineCall,
 };
-use inkue_lib::cue::group_cue::GroupCue;
-use inkue_lib::cue::light_cue::{LightCue, ParamTarget};
-use inkue_lib::cue::osc_cue::OscCue;
-use inkue_lib::cue::osc_types::{OscArg, OscMessage};
-use inkue_lib::cue::traits::{Cue, CueFactory};
-use inkue_lib::cue::types::{CueState, CueType, GroupMode};
-use inkue_lib::cue::wait_cue::WaitCueFactory;
-use inkue_lib::engine::fixture::{builtin_fixture_types, PatchedFixture};
-use inkue_lib::engine::osc_patch::OscPatch;
+use cued_lib::cue::group_cue::GroupCue;
+use cued_lib::cue::light_cue::{LightCue, ParamTarget};
+use cued_lib::cue::osc_cue::OscCue;
+use cued_lib::cue::osc_types::{OscArg, OscMessage};
+use cued_lib::cue::traits::{Cue, CueFactory};
+use cued_lib::cue::types::{CueState, CueType, GroupMode};
+use cued_lib::cue::wait_cue::WaitCueFactory;
+use cued_lib::engine::fixture::{builtin_fixture_types, PatchedFixture};
+use cued_lib::engine::osc_patch::OscPatch;
 
 // ---------------------------------------------------------------------------
 // Group cue completion + Playlist / StartRandom fire paths
@@ -56,7 +56,7 @@ fn running_children(g: &GroupCue) -> usize {
 /// of simultaneously-running children.  Returns (completed, max_concurrent).
 fn tick_group_until_complete(
     g: &mut GroupCue,
-    ctx: &inkue_lib::cue::context::CueContext,
+    ctx: &cued_lib::cue::context::CueContext,
     timeout: Duration,
 ) -> (bool, usize) {
     let start = Instant::now();
@@ -235,6 +235,7 @@ fn osc_cue_go_sends_a_udp_datagram_to_its_patch() {
         patch_id,
         address: "/test/vol".to_string(),
         args: vec![OscArg::Float(0.5)],
+        ..Default::default()
     });
 
     cue.go(&ctx).unwrap();
@@ -260,6 +261,7 @@ fn osc_cue_go_with_unknown_patch_does_not_error() {
         patch_id: uuid::Uuid::new_v4(),
         address: "/orphan".to_string(),
         args: vec![],
+        ..Default::default()
     });
     assert!(cue.go(&ctx).is_ok(), "an unresolved OSC patch must not fail GO");
 }
@@ -428,8 +430,8 @@ fn recorded_stop_fades(log: &common::CallLog) -> Vec<u32> {
 
 #[test]
 fn audio_cue_fades_out_when_it_reaches_its_natural_end() {
-    use inkue_lib::cue::audio_cue::AudioCue;
-    use inkue_lib::cue::types::{FadeCurve, FadeSpec};
+    use cued_lib::cue::audio_cue::AudioCue;
+    use cued_lib::cue::types::{FadeCurve, FadeSpec};
 
     let (ctx, _rx, log) = recording_context();
     let mut cue = AudioCue::new();
@@ -460,7 +462,7 @@ fn audio_cue_fades_out_when_it_reaches_its_natural_end() {
 
 #[test]
 fn audio_cue_without_fade_out_still_hard_cuts_at_its_natural_end() {
-    use inkue_lib::cue::audio_cue::AudioCue;
+    use cued_lib::cue::audio_cue::AudioCue;
 
     let (ctx, _rx, log) = recording_context();
     let mut cue = AudioCue::new();
@@ -479,8 +481,8 @@ fn audio_cue_without_fade_out_still_hard_cuts_at_its_natural_end() {
 
 #[test]
 fn looping_audio_cue_never_arms_the_natural_end_fade() {
-    use inkue_lib::cue::audio_cue::AudioCue;
-    use inkue_lib::cue::types::{FadeCurve, FadeSpec};
+    use cued_lib::cue::audio_cue::AudioCue;
+    use cued_lib::cue::types::{FadeCurve, FadeSpec};
 
     let (ctx, _rx, log) = recording_context();
     let mut cue = AudioCue::new();
@@ -568,12 +570,12 @@ fn video_cue_arms_picture_and_sound_fades_from_their_own_specs() {
 }
 
 // ---------------------------------------------------------------------------
-// Fade — pan fade (QLab crosspoint fade → Inkue pan fade)
+// Fade — pan fade (QLab crosspoint fade → Cued pan fade)
 // ---------------------------------------------------------------------------
 
 #[test]
 fn fade_stop_at_end_queues_its_targets_after_completing() {
-    use inkue_lib::cue::fade_cue::FadeCue;
+    use cued_lib::cue::fade_cue::FadeCue;
     use uuid::Uuid;
 
     let (ctx, _rx, _log) = recording_context();
@@ -604,7 +606,7 @@ fn fade_stop_at_end_queues_its_targets_after_completing() {
 
 #[test]
 fn pan_only_fade_moves_voice_pan_and_leaves_gain_untouched() {
-    use inkue_lib::cue::fade_cue::FadeCue;
+    use cued_lib::cue::fade_cue::FadeCue;
     use uuid::Uuid;
 
     let (ctx, _rx, log) = recording_context();

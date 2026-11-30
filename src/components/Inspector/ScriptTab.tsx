@@ -46,7 +46,7 @@ export function ScriptTab({
           style={inputStyle}
           defaultValue={cue.working_dir ?? ""}
           key={`wd-${cue.id}`}
-          placeholder="(inherit Inkue's)"
+          placeholder="(inherit Cued's)"
           onBlur={(e) => onSave({ working_dir: e.target.value.trim() || null })}
         />
       </Field>

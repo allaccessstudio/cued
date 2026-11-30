@@ -1,4 +1,4 @@
-//! QLab cue → Inkue cue JSON.
+//! QLab cue → Cued cue JSON.
 //!
 //! A port of the reference implementation in `qlab2inkue/qlab_to_inkue.py`,
 //! which is where a new QLab property should be decoded and proven first (it
@@ -7,7 +7,7 @@
 //!
 //! Two rules the whole module follows:
 //!
-//! - **Nothing is ever dropped silently.** A cue with no Inkue counterpart
+//! - **Nothing is ever dropped silently.** A cue with no Cued counterpart
 //!   becomes a clearly-named Memo carrying whatever it can, so the operator
 //!   sees what needs rebuilding and where.
 //! - **Nothing is pretended.** A QLab Script cue holds AppleScript, which has
@@ -18,7 +18,7 @@ use serde_json::{json, Map, Value};
 
 use super::patches::Patches;
 
-/// QLab `continueMode` → Inkue.
+/// QLab `continueMode` → Cued.
 fn continue_mode(cue: &Value) -> &'static str {
     match cue.get("continueMode").and_then(Value::as_i64).unwrap_or(0) {
         1 => "auto_continue",
@@ -53,7 +53,7 @@ fn ms_or_zero(cue: &Value, key: &str) -> u64 {
     ms(cue, key).unwrap_or(0)
 }
 
-/// Reuse QLab's `uniqueID` as the Inkue cue id — it is already a UUID, which
+/// Reuse QLab's `uniqueID` as the Cued cue id — it is already a UUID, which
 /// is what makes every cue target resolve without a lookup table.
 fn cue_id(cue: &Value) -> String {
     cue.get("uniqueID")
@@ -63,7 +63,7 @@ fn cue_id(cue: &Value) -> String {
         .to_string()
 }
 
-/// `cueTargetUniqueID` as Inkue's target list.
+/// `cueTargetUniqueID` as Cued's target list.
 fn target_ids(cue: &Value) -> Vec<String> {
     match cue.get("cueTargetUniqueID").and_then(Value::as_str) {
         Some(id) if !id.is_empty() => vec![uuid::Uuid::parse_str(id)
@@ -95,7 +95,7 @@ fn common(cue: &Value, cue_type: &str) -> Map<String, Value> {
     out.insert("pre_wait_ms".into(), json!(ms_or_zero(cue, "preWait")));
     out.insert("post_wait_ms".into(), json!(ms_or_zero(cue, "postWait")));
     out.insert("continue_mode".into(), json!(continue_mode(cue)));
-    // QLab arms a cue; Inkue disables it.
+    // QLab arms a cue; Cued disables it.
     let armed = cue.get("armed").and_then(Value::as_bool).unwrap_or(true);
     out.insert("is_disabled".into(), json!(!armed));
     out
@@ -116,26 +116,75 @@ fn add_note(cue_json: &mut Map<String, Value>, extra: &str) {
 // Media paths
 // ---------------------------------------------------------------------------
 
-/// Bundle-relative media path, across QLab 4 and 5.
+/// Bundle-relative media path, across QLab 4 and 5 — the first of
+/// [`media_path_candidates`].
+pub fn media_path(cue: &Value) -> Option<String> {
+    media_path_candidates(cue).into_iter().next()
+}
+
+/// Every plausible location of a cue's media file, best first.
 ///
 /// QLab 5 wraps the target in an `F53Alias` carrying `relativePath`; QLab 4
-/// uses an `NSURL`. Either way a bundle-relative path is what we want: the
-/// caller resolves it against the workspace folder.
-pub fn media_path(cue: &Value) -> Option<String> {
-    let target = cue.get("fileTarget")?;
-    if let Some(rel) = target.get("relativePath").and_then(Value::as_str) {
-        if !rel.is_empty() {
-            return Some(rel.to_string());
+/// uses an `NSURL` (percent-encoded, relative or absolute). Media that lives
+/// *outside* the bundle — common in QLab 4 shows that were never bundled —
+/// only resolves through its absolute `lastKnownPath`, so that is kept as a
+/// candidate too. The importer picks the first one that exists on disk.
+pub fn media_path_candidates(cue: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |p: String| {
+        if !p.is_empty() && !out.contains(&p) {
+            out.push(p);
         }
+    };
+    let Some(target) = cue.get("fileTarget") else { return Vec::new() };
+    if let Some(rel) = target.get("relativePath").and_then(Value::as_str) {
+        push(rel.to_string());
     }
     if target.get("__class__").and_then(Value::as_str) == Some("NSURL") {
-        if let Some(rel) = target.get("relative").and_then(Value::as_str) {
-            return Some(rel.replace("file://", ""));
+        if let Some(url) = target.get("relative").and_then(Value::as_str) {
+            let path = percent_decode(url.strip_prefix("file://").unwrap_or(url));
+            // "file://localhost/Users/…" is a valid absolute file URL too.
+            let path = path.strip_prefix("localhost").map(str::to_string).unwrap_or(path);
+            if is_absolute(&path) {
+                push(relative_from_absolute(&path));
+                push(path);
+            } else {
+                push(path);
+            }
         }
     }
-    // Last resort: keep from the last media folder of an absolute path.
-    let last_known = target.get("lastKnownPath").and_then(Value::as_str)?;
-    Some(relative_from_absolute(last_known))
+    if let Some(last_known) = target.get("lastKnownPath").and_then(Value::as_str) {
+        push(relative_from_absolute(last_known));
+        push(last_known.to_string());
+    }
+    out
+}
+
+fn is_absolute(path: &str) -> bool {
+    path.starts_with('/')
+        || path.as_bytes().get(1) == Some(&b':') // C:\…
+}
+
+/// Decode `%XX` escapes (NSURL stores "Cue%201.aif"). Invalid escapes and
+/// non-UTF-8 results are left as they were.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            // Byte-level parse: slicing the &str here could split a UTF-8 char.
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+            if let Some(b) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
 }
 
 fn relative_from_absolute(path: &str) -> String {
@@ -173,7 +222,7 @@ fn crosspoint(matrix: &Value, row: i64, column: i64) -> Option<f64> {
     None
 }
 
-/// Master level in dB. QLab silence (0.0 linear) maps to Inkue's -60 floor; a
+/// Master level in dB. QLab silence (0.0 linear) maps to Cued's -60 floor; a
 /// missing matrix means unity. This is the level a following Fade ramps *from*,
 /// so a wrong value here silently breaks fade-ins.
 pub fn master_db(cue: &Value) -> f64 {
@@ -185,6 +234,18 @@ pub fn master_db(cue: &Value) -> f64 {
     }
 }
 
+/// The cue's own main-row output levels (row 0, columns 1 and 2) as
+/// `(pan, gain_db)`: QLab "pans" a cue by lowering one output column, and
+/// lowering both turns the whole cue down. `None` without both columns.
+fn matrix_pan_and_gain(cue: &Value) -> Option<(f64, f64)> {
+    let matrix = cue.get("levels")?;
+    let left = crosspoint(matrix, 0, 1)?;
+    let right = crosspoint(matrix, 0, 2)?;
+    let loudest = left.max(right);
+    let gain_db = if loudest <= 0.0 { -60.0 } else { (20.0 * loudest.log10()).clamp(-60.0, 0.0) };
+    Some((pan_from_lr(left, right), gain_db))
+}
+
 // ---------------------------------------------------------------------------
 // Per-type mappings
 // ---------------------------------------------------------------------------
@@ -192,9 +253,12 @@ pub fn master_db(cue: &Value) -> f64 {
 pub fn audio(cue: &Value, pan_starts: &std::collections::HashMap<String, f64>) -> Value {
     let mut out = common(cue, "audio");
     out.insert("file_path".into(), json!(media_path(cue)));
-    out.insert("volume_db".into(), json!(master_db(cue)));
+    let (matrix_pan, output_gain_db) = matrix_pan_and_gain(cue).unwrap_or((0.0, 0.0));
+    let volume = (master_db(cue) + output_gain_db).max(-60.0);
+    out.insert("volume_db".into(), json!(volume));
     // A following pan fade's start position wins over the cue's own matrix.
-    out.insert("pan".into(), json!(start_pan(cue, pan_starts)));
+    let pan = pan_starts.get(&cue_id(cue)).copied().unwrap_or(matrix_pan);
+    out.insert("pan".into(), json!(pan));
     out.insert("fade_in_ms".into(), Value::Null);
     out.insert("fade_in_curve".into(), Value::Null);
     out.insert("fade_out_ms".into(), Value::Null);
@@ -210,7 +274,10 @@ pub fn audio(cue: &Value, pan_starts: &std::collections::HashMap<String, f64>) -
 pub fn video(cue: &Value) -> Value {
     let mut out = common(cue, "video");
     out.insert("file_path".into(), json!(media_path(cue)));
-    out.insert("volume_db".into(), json!(0.0));
+    // A video's audio level lives in the same matrix as an Audio cue's; it was
+    // previously forced to unity, so a muted QLab video played at full volume.
+    let output_gain_db = matrix_pan_and_gain(cue).map(|(_, g)| g).unwrap_or(0.0);
+    out.insert("volume_db".into(), json!((master_db(cue) + output_gain_db).max(-60.0)));
     out.insert("start_time_ms".into(), json!(ms(cue, "startTime")));
     out.insert("end_time_ms".into(), json!(ms(cue, "endTime")));
     out.insert("loop_count".into(), json!(loop_count(cue)));
@@ -247,7 +314,7 @@ pub fn wait(cue: &Value) -> Value {
     Value::Object(out)
 }
 
-/// Start / Pause / Load / Reset / Goto / Arm / Disarm — one Inkue type each.
+/// Start / Pause / Load / Reset / Goto / Arm / Disarm — one Cued type each.
 pub fn control(cue: &Value, cue_type: &str) -> Value {
     let mut out = common(cue, cue_type);
     out.insert("target_cue_ids".into(), json!(target_ids(cue)));
@@ -259,7 +326,7 @@ pub fn stop(cue: &Value) -> Value {
     let mut out = common(cue, "stop");
     out.insert("target_cue_ids".into(), json!(target_ids(cue)));
     out.insert("target_cue_numbers".into(), json!(Vec::<String>::new()));
-    // QLab's Stop uses the target's own fade time; Inkue's soft stop matches.
+    // QLab's Stop uses the target's own fade time; Cued's soft stop matches.
     out.insert("hard_stop_mode".into(), json!(false));
     Value::Object(out)
 }
@@ -305,54 +372,179 @@ fn osc_arg(token: &str) -> Value {
     json!({ "type": "str", "value": token })
 }
 
+/// Split a QLab OSC string into tokens, honouring double quotes so
+/// `/say "hello world"` is one string argument, not two. The flag marks a
+/// quoted token: `"42"` stays a string rather than becoming an int.
+fn osc_tokens(raw: &str) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut was_quoted = false;
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if in_quotes => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                }
+            }
+            '"' => {
+                in_quotes = !in_quotes;
+                was_quoted = true;
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if !current.is_empty() || was_quoted {
+                    out.push((std::mem::take(&mut current), was_quoted));
+                }
+                was_quoted = false;
+            }
+            c => current.push(c),
+        }
+    }
+    if !current.is_empty() || was_quoted {
+        out.push((current, was_quoted));
+    }
+    out
+}
+
 pub fn osc(cue: &Value, patches: &Patches) -> Value {
     let mut out = common(cue, "osc");
     let raw = cue.get("oscString").and_then(Value::as_str).unwrap_or("").trim().to_string();
     let patch_id = patches.osc_patch(cue.get("networkPatchID").and_then(Value::as_str));
-    let mut parts = raw.split_whitespace();
+    let tokens = osc_tokens(&raw);
+    let mut parts = tokens.iter();
     let messages = match parts.next() {
-        Some(address) => json!([{
+        Some((address, _)) => json!([{
             "patch_id": patch_id,
             "address": address,
-            "args": parts.map(osc_arg).collect::<Vec<_>>(),
+            "args": parts
+                .map(|(t, quoted)| if *quoted { json!({ "type": "str", "value": t }) } else { osc_arg(t) })
+                .collect::<Vec<_>>(),
         }]),
         None => json!([]),
     };
+    // Not trimmed: a trailing CR/LF is often part of a device's text protocol.
+    let text = cue.get("plainTextString").and_then(Value::as_str).unwrap_or("");
+    let hex = cue.get("hexCodesString").and_then(Value::as_str).unwrap_or("").trim();
+    // A QLab Network cue sends exactly one kind of payload. With no OSC string,
+    // a plain-text or hex payload is the message — import it as a raw UDP
+    // datagram to the same patch instead of dropping it.
+    let messages = if raw.is_empty() && !text.trim().is_empty() {
+        json!([{ "patch_id": patch_id, "address": "", "args": [], "kind": "udp_text", "payload": text }])
+    } else if raw.is_empty() && !hex.is_empty() {
+        json!([{ "patch_id": patch_id, "address": "", "args": [], "kind": "udp_hex", "payload": hex }])
+    } else {
+        if !text.trim().is_empty() || !hex.is_empty() {
+            add_note(
+                &mut out,
+                &format!("[QLab also held a raw UDP payload here (text: \"{text}\", hex: \"{hex}\") \
+                          — imported the OSC message; switch the message to UDP if that was the live one]"),
+            );
+        }
+        messages
+    };
     out.insert("messages".into(), messages);
-    if cue.get("plainTextString").and_then(Value::as_str).is_some()
-        || cue.get("hexCodesString").and_then(Value::as_str).is_some()
-    {
-        add_note(
-            &mut out,
-            "[QLab sent raw UDP/hex here — Inkue's Network cue is OSC only, so \
-             that payload was not converted]",
-        );
-    }
     Value::Object(out)
 }
 
-/// QLab's voice-message index follows the MIDI status nibbles.
+/// QLab's voice-message index follows the MIDI status nibbles
+/// (0x8 note off … 0xE pitch bend).
 fn midi_message_type(status: i64) -> Option<&'static str> {
     match status {
         0 => Some("note_off"),
         1 => Some("note_on"),
+        2 => Some("key_pressure"),
         3 => Some("control_change"),
         4 => Some("program_change"),
+        5 => Some("channel_pressure"),
+        6 => Some("pitch_bend"),
         _ => None,
     }
 }
 
+/// First of several candidate keys that is present. QLab's OSC dictionary
+/// names these properties; the archive keys are tried under both spellings.
+fn first_key<'a>(cue: &'a Value, keys: &[&str]) -> Option<&'a Value> {
+    keys.iter().find_map(|k| cue.get(*k).filter(|v| !v.is_null()))
+}
+
+fn int_key(cue: &Value, keys: &[&str]) -> Option<i64> {
+    first_key(cue, keys).and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+}
+
+/// A QLab cue-number field (string or number) as MSC ASCII.
+fn str_key(cue: &Value, keys: &[&str]) -> String {
+    match first_key(cue, keys) {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Base message every MIDI message JSON carries.
+fn midi_base(port: String, kind: &str, channel: i64) -> Map<String, Value> {
+    let mut m = Map::new();
+    m.insert("port_name".into(), json!(port));
+    m.insert("message_type".into(), json!(kind));
+    m.insert("channel".into(), json!(channel.clamp(1, 16)));
+    m.insert("data1".into(), json!(0));
+    m.insert("data2".into(), json!(0));
+    m
+}
+
 pub fn midi(cue: &Value, patches: &Patches) -> Value {
     let mut out = common(cue, "midi");
+    let port = patches.midi_port(cue.get("midiPatchID").and_then(Value::as_str));
+    let channel = cue.get("channel").and_then(Value::as_i64).unwrap_or(1);
+
+    // QLab: messageType 1 = voice, 2 = MIDI Show Control, 3 = SysEx. An MSC or
+    // SysEx cue still carries a (default) voice `status`, so this must be
+    // checked first or the cue would import as a stray Note On.
+    match int_key(cue, &["messageType", "midiMessageType"]).unwrap_or(1) {
+        2 => {
+            let mut m = midi_base(port, "msc", channel);
+            m.insert("msc_device_id".into(),
+                json!(int_key(cue, &["deviceID", "mscDeviceID", "deviceId"]).unwrap_or(0).clamp(0, 127)));
+            m.insert("msc_command_format".into(),
+                json!(int_key(cue, &["commandFormat", "mscCommandFormat"]).unwrap_or(1).clamp(0, 127)));
+            let cmd_byte = int_key(cue, &["command", "mscCommand"]).unwrap_or(1);
+            let command = u8::try_from(cmd_byte).ok()
+                .and_then(crate::cue::midi_cue::MscCommand::from_byte);
+            if command.is_none() {
+                add_note(&mut out, &format!(
+                    "[QLab MSC command {cmd_byte} (e.g. TIMED_GO / standby / sequence) \
+                     has no Cued equivalent — imported as GO, check it]"));
+            }
+            m.insert("msc_command".into(),
+                json!(command.unwrap_or(crate::cue::midi_cue::MscCommand::Go)));
+            m.insert("msc_q_number".into(), json!(str_key(cue, &["qNumber", "mscQNumber"])));
+            m.insert("msc_q_list".into(), json!(str_key(cue, &["qList", "mscQList"])));
+            m.insert("msc_q_path".into(), json!(str_key(cue, &["qPath", "mscQPath"])));
+            m.insert("msc_macro".into(), json!(int_key(cue, &["macro", "mscMacro"]).unwrap_or(0).clamp(0, 127)));
+            m.insert("msc_control".into(), json!(int_key(cue, &["control", "mscControl"]).unwrap_or(0).clamp(0, 16383)));
+            m.insert("msc_value".into(), json!(int_key(cue, &["value", "mscValue"]).unwrap_or(0).clamp(0, 16383)));
+            out.insert("messages".into(), json!([Value::Object(m)]));
+            return Value::Object(out);
+        }
+        3 => {
+            let hex = str_key(cue, &["sysexMessage", "sysexString", "sysex", "rawString"]);
+            let mut m = midi_base(port, "sysex", channel);
+            if crate::cue::midi_cue::parse_sysex_hex(&hex).is_none() {
+                add_note(&mut out, "[QLab SysEx message could not be read — re-enter the hex]");
+            }
+            m.insert("sysex_hex".into(), json!(hex));
+            out.insert("messages".into(), json!([Value::Object(m)]));
+            return Value::Object(out);
+        }
+        _ => {}
+    }
+
     let status = cue.get("status").and_then(Value::as_i64).unwrap_or(-1);
     let Some(kind) = midi_message_type(status) else {
         out.insert("messages".into(), json!([]));
         add_note(
             &mut out,
-            &format!(
-                "[QLab MIDI message type {status} (MSC / SysEx / pressure / pitch bend) \
-                 has no Inkue equivalent — not converted]"
-            ),
+            &format!("[QLab MIDI message type {status} has no Cued equivalent — not converted]"),
         );
         return Value::Object(out);
     };
@@ -366,16 +558,16 @@ pub fn midi(cue: &Value, patches: &Patches) -> Value {
             }
         }
     }
-    out.insert(
-        "messages".into(),
-        json!([{
-            "port_name": patches.midi_port(cue.get("midiPatchID").and_then(Value::as_str)),
-            "message_type": kind,
-            "channel": cue.get("channel").and_then(Value::as_i64).unwrap_or(1).clamp(1, 16),
-            "data1": data1.clamp(0, 127),
-            "data2": data2.clamp(0, 127),
-        }]),
-    );
+    let mut m = midi_base(port, kind, channel);
+    m.insert("data1".into(), json!(data1.clamp(0, 127)));
+    m.insert("data2".into(), json!(data2.clamp(0, 127)));
+    if kind == "pitch_bend" {
+        // `byteCombo` is QLab's 14-bit value (0 … 16383, 8192 = centre).
+        let raw = int_key(cue, &["byteCombo"])
+            .unwrap_or((data1.clamp(0, 127)) | (data2.clamp(0, 127) << 7));
+        m.insert("bend".into(), json!((raw.clamp(0, 16383) - 8192)));
+    }
+    out.insert("messages".into(), json!([Value::Object(m)]));
     Value::Object(out)
 }
 
@@ -429,7 +621,7 @@ pub fn mic(cue: &Value) -> Value {
     out.insert("fade_out_curve".into(), Value::Null);
     add_note(
         &mut out,
-        "[Input Patch not set — QLab's audio input patch has no Inkue equivalent \
+        "[Input Patch not set — QLab's audio input patch has no Cued equivalent \
          to import; pick one in the Mic tab]",
     );
     Value::Object(out)
@@ -469,7 +661,7 @@ fn fade_target_db(cue: &Value) -> Option<f64> {
         .map(|e| linear_to_db(e.get("endValue").and_then(Value::as_f64).unwrap_or(1.0)))
 }
 
-/// Inkue pan (-1 left … +1 right) from a linear left/right output pair.
+/// Cued pan (-1 left … +1 right) from a linear left/right output pair.
 fn pan_from_lr(left: f64, right: f64) -> f64 {
     let total = left + right;
     if total <= 0.0 { 0.0 } else { ((right - left) / total).clamp(-1.0, 1.0) }
@@ -504,7 +696,7 @@ fn fade_target_pan(cue: &Value) -> Option<f64> {
 /// Starting pan of a QLab pan fade.
 ///
 /// QLab applies these at the fade's onset, which is how a cue "begins in the
-/// left speaker" even though its own matrix is centred. Inkue's fade reads the
+/// left speaker" even though its own matrix is centred. Cued's fade reads the
 /// voice's *current* pan at GO, so this is lifted onto the target cue's initial
 /// pan by [`collect_pan_starts`].
 fn fade_start_pan(cue: &Value) -> Option<f64> {
@@ -559,7 +751,7 @@ pub fn fade(cue: &Value) -> Value {
     if target_db.is_none() && target_pan.is_none() {
         add_note(
             &mut out,
-            "[QLab geometry fade — Inkue fades level, pan and visual opacity, \
+            "[QLab geometry fade — Cued fades level, pan and visual opacity, \
              so this fade's target was not converted]",
         );
     }
@@ -574,7 +766,7 @@ pub fn start_pan(cue: &Value, pan_starts: &std::collections::HashMap<String, f64
 /// `F53Timecode` counts ticks of 1/48,000,000 s of **real** time.
 const F53_TICKS_PER_SECOND: f64 = 48_000_000.0;
 
-/// `F53Timecode` → Inkue `TcPosition` JSON.
+/// `F53Timecode` → Cued `TcPosition` JSON.
 ///
 /// At "video speed" (the 1000/1001 pull-down) the timecode clock runs slower
 /// than real time, so real seconds must be divided by 1.001 to get the label:
@@ -603,7 +795,7 @@ pub fn timecode_position(tc: Option<&Value>) -> Value {
     if video_speed {
         seconds /= 1.001;
     }
-    let total_frames = (seconds * fps as f64).round() as i64;
+    let total_frames = (seconds * fps as f64).round().max(0.0) as i64;
     let rate = match (fps, video_speed, drop_frame) {
         (30, true, true) => "29.97df",
         (30, true, false) => "29.97",
@@ -611,6 +803,20 @@ pub fn timecode_position(tc: Option<&Value>) -> Value {
         (25, _, _) => "25",
         _ => "30",
     };
+    if rate == "29.97df" {
+        // A drop-frame label skips frame numbers 00/01 every minute but the
+        // tenth, so the frame count must go through the DF mapping — reading it
+        // as non-drop puts the cue ~3.6 s late per hour.
+        let pos = crate::engine::TcPosition::from_frame_number(
+            total_frames as u64,
+            crate::engine::TcRate::Fps2997Df,
+        );
+        return json!({
+            "h": pos.hours % 24, "m": pos.minutes, "s": pos.seconds, "f": pos.frames,
+            "rate": rate,
+        });
+    }
+    // Labels use the nominal integer rate (30 for 29.97 NDF).
     json!({
         "h": (total_frames / (3600 * fps)) % 24,
         "m": (total_frames / (60 * fps)) % 60,
@@ -639,7 +845,7 @@ pub fn timecode(cue: &Value, patches: &Patches) -> Value {
     Value::Object(out)
 }
 
-/// A QLab type with no Inkue counterpart, kept as an explicitly named Memo.
+/// A QLab type with no Cued counterpart, kept as an explicitly named Memo.
 pub fn unconvertible(cue: &Value, label: &str, detail: &str) -> Value {
     let text = if detail.is_empty() {
         format!("[{label}]")
@@ -714,6 +920,26 @@ mod tests {
     }
 
     #[test]
+    fn output_columns_pan_and_trim_an_audio_cue() {
+        let cue = json!({ "levels": { "entries": [
+            { "row": 0, "column": 0, "initialLevel": 1.0 },
+            { "row": 0, "column": 1, "initialLevel": 0.0 },
+            { "row": 0, "column": 2, "initialLevel": 0.5 },
+        ] } });
+        let out = audio(&cue, &Default::default());
+        assert_eq!(out["pan"], json!(1.0), "left muted = hard right");
+        let vol = out["volume_db"].as_f64().unwrap();
+        assert!((vol + 6.02).abs() < 0.01, "both outputs at most -6 dB, got {vol}");
+    }
+
+    #[test]
+    fn a_silent_video_does_not_import_at_unity() {
+        let cue = json!({ "levels": { "entries": [
+            { "row": 0, "column": 0, "initialLevel": 0.0 } ] } });
+        assert_eq!(video(&cue)["volume_db"], json!(-60.0));
+    }
+
+    #[test]
     fn a_qlab5_alias_gives_a_bundle_relative_path() {
         let cue = json!({ "fileTarget": { "relativePath": "audio/Intro.wav" } });
         assert_eq!(media_path(&cue).as_deref(), Some("audio/Intro.wav"));
@@ -723,6 +949,22 @@ mod tests {
     fn a_qlab4_nsurl_gives_a_path_too() {
         let cue = json!({ "fileTarget": { "__class__": "NSURL", "relative": "file://video/A.mov" } });
         assert_eq!(media_path(&cue).as_deref(), Some("video/A.mov"));
+    }
+
+    #[test]
+    fn a_percent_encoded_nsurl_is_decoded() {
+        let cue = json!({ "fileTarget": { "__class__": "NSURL", "relative": "audio/Cue%201%C3%A9.aif" } });
+        assert_eq!(media_path(&cue).as_deref(), Some("audio/Cue 1é.aif"));
+    }
+
+    #[test]
+    fn an_absolute_nsurl_keeps_both_the_bundle_guess_and_the_absolute_path() {
+        let cue = json!({ "fileTarget": { "__class__": "NSURL",
+            "relative": "file:///Users/me/Sounds/audio/Rain%20loop.wav" } });
+        assert_eq!(
+            media_path_candidates(&cue),
+            vec!["audio/Rain loop.wav".to_string(), "/Users/me/Sounds/audio/Rain loop.wav".to_string()]
+        );
     }
 
     #[test]
@@ -753,6 +995,25 @@ mod tests {
     }
 
     #[test]
+    fn quoted_osc_arguments_stay_whole_strings() {
+        let out = osc(&json!({ "oscString": r#"/say "hello world" "42" 7"# }), &Patches::default());
+        let args = &out["messages"][0]["args"];
+        assert_eq!(args[0], json!({ "type": "str", "value": "hello world" }));
+        assert_eq!(args[1], json!({ "type": "str", "value": "42" }));
+        assert_eq!(args[2], json!({ "type": "int", "value": 7 }));
+    }
+
+    #[test]
+    fn a_plain_text_network_cue_becomes_a_udp_message() {
+        let out = osc(&json!({ "oscString": "", "plainTextString": "PWR ON\\r" }), &Patches::default());
+        let m = &out["messages"][0];
+        assert_eq!(m["kind"], json!("udp_text"));
+        assert_eq!(m["payload"], json!("PWR ON\\r"));
+        let msg: crate::cue::osc_types::OscMessage = serde_json::from_value(m.clone()).unwrap();
+        assert_eq!(msg.to_bytes().unwrap(), b"PWR ON\r".to_vec());
+    }
+
+    #[test]
     fn an_empty_osc_string_yields_no_message() {
         let out = osc(&json!({ "oscString": "  " }), &Patches::default());
         assert_eq!(out["messages"], json!([]));
@@ -769,9 +1030,39 @@ mod tests {
 
     #[test]
     fn an_unsupported_midi_type_is_reported_not_faked() {
-        let out = midi(&json!({ "status": 6 }), &Patches::default());
+        let out = midi(&json!({ "status": 9 }), &Patches::default());
         assert_eq!(out["messages"], json!([]));
-        assert!(out["notes"].as_str().unwrap().contains("no Inkue equivalent"));
+        assert!(out["notes"].as_str().unwrap().contains("no Cued equivalent"));
+    }
+
+    #[test]
+    fn a_pitch_bend_uses_the_14_bit_combo() {
+        let out = midi(&json!({ "status": 6, "byteCombo": 16383 }), &Patches::default());
+        assert_eq!(out["messages"][0]["message_type"], json!("pitch_bend"));
+        assert_eq!(out["messages"][0]["bend"], json!(8191));
+    }
+
+    #[test]
+    fn an_msc_cue_is_not_mistaken_for_a_note_on() {
+        // QLab keeps a default voice status on MSC cues.
+        let cue = json!({ "messageType": 2, "status": 1, "deviceID": 1,
+                          "commandFormat": 16, "command": 1, "qNumber": "5", "qList": "1" });
+        let out = midi(&cue, &Patches::default());
+        let m = &out["messages"][0];
+        assert_eq!(m["message_type"], json!("msc"));
+        assert_eq!(m["msc_command"], json!("go"));
+        assert_eq!(m["msc_command_format"], json!(16));
+        assert_eq!(m["msc_q_number"], json!("5"));
+        // and it round-trips into a real Cued message
+        let msg: crate::cue::midi_cue::MidiMessage = serde_json::from_value(m.clone()).unwrap();
+        assert_eq!(msg.to_bytes()[..6], [0xF0, 0x7F, 1, 0x02, 0x10, 0x01]);
+    }
+
+    #[test]
+    fn a_sysex_cue_keeps_its_hex() {
+        let out = midi(&json!({ "messageType": 3, "sysexMessage": "F0 43 10 F7" }), &Patches::default());
+        assert_eq!(out["messages"][0]["sysex_hex"], json!("F0 43 10 F7"));
+        assert!(out["notes"].as_str().unwrap_or("").is_empty());
     }
 
     #[test]
@@ -787,6 +1078,21 @@ mod tests {
         });
         let pos = timecode_position(Some(&tc));
         assert_eq!(pos, json!({ "h": 1, "m": 0, "s": 0, "f": 0, "rate": "29.97" }));
+    }
+
+    #[test]
+    fn drop_frame_timecode_uses_the_df_label() {
+        // One real hour at 29.97 = 107_892 frames = exactly 01:00:00;00 DF.
+        let tc = json!({
+            "F53TimecodeCommonTicks": 48_000_000i64 * 3600,
+            "F53TimecodeFramerate": {
+                "F53FramerateFramesPerSecond": 30,
+                "F53FramerateDropFrame": true,
+                "F53FramerateVideoSpeed": true,
+            },
+        });
+        let pos = timecode_position(Some(&tc));
+        assert_eq!(pos, json!({ "h": 1, "m": 0, "s": 0, "f": 0, "rate": "29.97df" }));
     }
 
     #[test]

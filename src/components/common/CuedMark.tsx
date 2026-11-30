@@ -1,16 +1,16 @@
-// Inkue brand mark — a "K" whose left stem is an "i" whose tittle is a play
-// triangle. Source artwork: docs/design/inkue-logo-app-icon-1024.svg.
+// Cued brand mark — a "K" whose left stem is an "i" whose tittle is a play
+// triangle. Source artwork: docs/design/cued-logo-app-icon-1024.svg.
 // Gradient/clip IDs are made unique per instance so multiple marks can coexist.
 
 import { useId } from "react";
 
-export function InkueMark({ size = 20 }: { size?: number }) {
+export function CuedMark({ size = 20 }: { size?: number }) {
   const uid = useId();
   const bar = `${uid}-bar`;
   const tri = `${uid}-tri`;
   const clip = `${uid}-clip`;
   return (
-    <svg width={size} height={size} viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Inkue">
+    <svg width={size} height={size} viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Cued">
       <defs>
         <linearGradient id={bar} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#52D48A" />

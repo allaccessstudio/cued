@@ -2,7 +2,7 @@
 //
 // The point is not to celebrate a success — it is to tell the operator exactly
 // what needs their hands before the show can run: the cues QLab could describe
-// and Inkue cannot, and the media that did not resolve. Everything else is
+// and Cued cannot, and the media that did not resolve. Everything else is
 // summarised in one line and stays out of the way.
 
 import type { ImportReport } from "../../lib/types";

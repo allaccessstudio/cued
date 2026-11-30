@@ -1,4 +1,4 @@
-//! Inkue library root.  All modules are declared here and re-exported as needed.
+//! Cued library root.  All modules are declared here and re-exported as needed.
 
 pub mod bundled_fonts;
 pub mod commands;
@@ -54,7 +54,7 @@ use commands::{
     },
     midi_cmds::{
         clear_midi_learn, get_cue_midi_trigger, get_midi_trigger_config, learn_midi_trigger,
-        list_midi_input_ports, list_midi_output_ports, send_midi_test, set_cue_midi_trigger,
+        list_midi_input_ports, list_midi_output_ports, send_midi_test, send_midi_message_test, set_cue_midi_trigger,
         set_midi_trigger_config,
     },
     network_cmds::{get_network_config, list_network_interfaces, set_network_config},
@@ -217,7 +217,7 @@ pub fn run() {
                 let monitor_handle = app.handle().clone();
                 let dmx = Arc::clone(&dmx_engine);
                 std::thread::Builder::new()
-                    .name("inkue-dmx-monitor".to_string())
+                    .name("cued-dmx-monitor".to_string())
                     .spawn(move || {
                         use tauri::Emitter;
                         let mut last: Vec<commands::light_cmds::DmxUniverseSnapshot> = Vec::new();
@@ -261,7 +261,7 @@ pub fn run() {
             let midi_listener_for_loop = midi_listener.clone();
 
             std::thread::Builder::new()
-                .name("inkue-event-loop".to_string())
+                .name("cued-event-loop".to_string())
                 .spawn(move || {
                     crate::show::event_loop::run(
                         handle, a_engine, o_engine, d_engine, workspace, tc_event_rx,
@@ -276,7 +276,7 @@ pub fn run() {
             {
                 let ws = app.state::<AppState>().workspace.clone();
                 std::thread::Builder::new()
-                    .name("inkue-autosave".to_string())
+                    .name("cued-autosave".to_string())
                     .spawn(move || {
                         enum Action { Write(u64, String), Clear, Idle }
                         // u64::MAX forces a first evaluation; the pristine
@@ -345,7 +345,7 @@ pub fn run() {
             {
                 let handle = app.handle().clone();
                 std::thread::Builder::new()
-                    .name("inkue-log-emitter".to_string())
+                    .name("cued-log-emitter".to_string())
                     .spawn(move || {
                         use std::sync::atomic::Ordering;
                         use tauri::Emitter;
@@ -372,7 +372,7 @@ pub fn run() {
                 let handle = app.handle().clone();
                 let engine = app.state::<AppState>().audio_engine.clone();
                 std::thread::Builder::new()
-                    .name("inkue-device-watchdog".to_string())
+                    .name("cued-device-watchdog".to_string())
                     .spawn(move || {
                         use std::sync::atomic::Ordering;
                         use tauri::Emitter;
@@ -616,6 +616,7 @@ pub fn run() {
             // MIDI
             list_midi_output_ports,
             send_midi_test,
+            send_midi_message_test,
             list_midi_input_ports,
             get_midi_trigger_config,
             set_midi_trigger_config,
@@ -658,7 +659,7 @@ pub fn run() {
             remove_fixture_group,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Inkue");
+        .expect("error while running Cued");
 }
 
 /// Per-OS instruction for restoring video output, appended to the health banner.
@@ -674,6 +675,6 @@ fn install_libmpv_hint() -> &'static str {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        "reinstall Inkue to restore the bundled libmpv"
+        "reinstall Cued to restore the bundled libmpv"
     }
 }

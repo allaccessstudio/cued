@@ -2,7 +2,7 @@
 //!
 //! Output Patches live in the **workspace** (`ws.output_patches`) — the same
 //! table `CueContext::resolve_patch` reads at GO time — so edits here are
-//! persisted in the `.inkue` file and affect playback immediately.
+//! persisted in the `.cued` file and affect playback immediately.
 
 use tauri::{Emitter, Manager, State};
 use uuid::Uuid;

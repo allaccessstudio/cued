@@ -4,7 +4,7 @@ use tauri::{Emitter, State};
 use uuid::Uuid;
 
 use crate::{
-    cue::osc_types::{OscArg, OscMessage},
+    cue::osc_types::OscMessage,
     engine::osc_patch::OscPatch,
     preferences::OscReceiveConfig,
     state::AppState,
@@ -114,21 +114,9 @@ pub fn send_osc_test(
 
     let target = format!("{}:{}", patch.ip, patch.port);
 
-    let osc_args: Vec<rosc::OscType> = message.args.iter().map(|a| match a {
-        OscArg::Int(i)   => rosc::OscType::Int(*i),
-        OscArg::Float(f) => rosc::OscType::Float(*f),
-        OscArg::Str(s)   => rosc::OscType::String(s.clone()),
-        OscArg::Bool(b)  => rosc::OscType::Bool(*b),
-    }).collect();
-
-    let packet = rosc::OscPacket::Message(rosc::OscMessage {
-        addr: message.address.clone(),
-        args: osc_args,
-    });
-
-    let bytes = match rosc::encoder::encode(&packet) {
+    let bytes = match message.to_bytes() {
         Ok(b) => b,
-        Err(e) => return format!("Error: OSC encode failed — {e}"),
+        Err(e) => return format!("Error: {e}"),
     };
 
     match crate::engine::net_interface::udp_send_socket() {

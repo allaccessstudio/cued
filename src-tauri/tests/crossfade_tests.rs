@@ -15,15 +15,15 @@ use common::{
     full_registry, recording_context, recording_context_with_crossfades, CallLog, CrossfadeSim,
     EngineCall,
 };
-use inkue_lib::cue::context::CueContext;
-use inkue_lib::cue::fade_cue::FadeCue;
-use inkue_lib::cue::group_cue::GroupCue;
-use inkue_lib::cue::registry::CueRegistry;
-use inkue_lib::cue::traits::Cue;
-use inkue_lib::cue::types::{ContinueMode, CueType, GroupMode};
-use inkue_lib::show::crossfade;
-use inkue_lib::show::cue_list::CueList;
-use inkue_lib::show::transport::{GoResult, Transport};
+use cued_lib::cue::context::CueContext;
+use cued_lib::cue::fade_cue::FadeCue;
+use cued_lib::cue::group_cue::GroupCue;
+use cued_lib::cue::registry::CueRegistry;
+use cued_lib::cue::traits::Cue;
+use cued_lib::cue::types::{ContinueMode, CueType, GroupMode};
+use cued_lib::show::crossfade;
+use cued_lib::show::cue_list::CueList;
+use cued_lib::show::transport::{GoResult, Transport};
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------

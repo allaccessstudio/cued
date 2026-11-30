@@ -1,3 +1,6 @@
+> **Cued note:** this file is the upstream Inkue development log, kept as history.
+> Cued-specific changes are listed in `CHANGES-CUED.md`.
+
 # Inkue — Project state as of 2026-10-28
 
 ## Current version: 1.4.1 — native PipeWire audio on Linux, mono m4a speed fix, macOS local-network/camera/mic permissions, data-loss and race fixes (1.4.0: multiple video outputs + exact crossfades, multi-cue editing from the right-click menu, scrubbing from the Active panel; 1.3.5: Linux AppImage `.DirIcon` fix)

@@ -1,7 +1,7 @@
-//! Shared helpers for Inkue integration tests.
+//! Shared helpers for Cued integration tests.
 //!
 //! This module is dev-only test infrastructure. It touches no production code
-//! and pulls in no dependency beyond what `inkue_lib` already links.
+//! and pulls in no dependency beyond what `cued_lib` already links.
 //!
 //! Provided helpers:
 //! - dependency-free WAV fixture generation (PCM16 + IEEE float32),
@@ -25,14 +25,14 @@ use ringbuf::traits::Split;
 use ringbuf::HeapRb;
 use uuid::Uuid;
 
-use inkue_lib::cue::context::{CueContext, CueEvent};
-use inkue_lib::cue::registry::CueRegistry;
-use inkue_lib::cue::types::CueType;
-use inkue_lib::engine::dmx_engine::ChannelWidth;
-use inkue_lib::engine::engine_traits::{AudioEngineApi, DmxEngineApi, OutputEngineApi};
-use inkue_lib::engine::output_engine::{ContentRequest, CrossfadePhase, CrossfadeRequest};
-use inkue_lib::engine::ring_command::{FadeCurve, VoiceId};
-use inkue_lib::engine::voice::Voice;
+use cued_lib::cue::context::{CueContext, CueEvent};
+use cued_lib::cue::registry::CueRegistry;
+use cued_lib::cue::types::CueType;
+use cued_lib::engine::dmx_engine::ChannelWidth;
+use cued_lib::engine::engine_traits::{AudioEngineApi, DmxEngineApi, OutputEngineApi};
+use cued_lib::engine::output_engine::{ContentRequest, CrossfadePhase, CrossfadeRequest};
+use cued_lib::engine::ring_command::{FadeCurve, VoiceId};
+use cued_lib::engine::voice::Voice;
 
 // ---------------------------------------------------------------------------
 // Temp directories
@@ -48,7 +48,7 @@ pub fn temp_dir(tag: &str) -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("inkue_test_{tag}_{nanos}_{n}"));
+    let dir = std::env::temp_dir().join(format!("cued_test_{tag}_{nanos}_{n}"));
     fs::create_dir_all(&dir).expect("create temp dir");
     dir
 }
@@ -164,21 +164,21 @@ pub fn write_wav_float32(path: &Path, samples: &[f32], channels: u16, sample_rat
 /// path. Kept in sync manually; the registry-contract test asserts all 15
 /// types are present so drift is caught.
 pub fn full_registry() -> CueRegistry {
-    use inkue_lib::cue::audio_cue::AudioCueFactory;
-    use inkue_lib::cue::devamp_cue::DevampCueFactory;
-    use inkue_lib::cue::fade_cue::FadeCueFactory;
-    use inkue_lib::cue::group_cue::GroupCueFactory;
-    use inkue_lib::cue::image_cue::ImageCueFactory;
-    use inkue_lib::cue::light_cue::LightCueFactory;
-    use inkue_lib::cue::memo_cue::MemoCueFactory;
-    use inkue_lib::cue::mic_cue::MicCueFactory;
-    use inkue_lib::cue::midi_cue::MidiCueFactory;
-    use inkue_lib::cue::osc_cue::OscCueFactory;
-    use inkue_lib::cue::stop_cue::StopCueFactory;
-    use inkue_lib::cue::text_cue::TextCueFactory;
-    use inkue_lib::cue::timecode_cue::TimecodeCueFactory;
-    use inkue_lib::cue::video_cue::VideoCueFactory;
-    use inkue_lib::cue::wait_cue::WaitCueFactory;
+    use cued_lib::cue::audio_cue::AudioCueFactory;
+    use cued_lib::cue::devamp_cue::DevampCueFactory;
+    use cued_lib::cue::fade_cue::FadeCueFactory;
+    use cued_lib::cue::group_cue::GroupCueFactory;
+    use cued_lib::cue::image_cue::ImageCueFactory;
+    use cued_lib::cue::light_cue::LightCueFactory;
+    use cued_lib::cue::memo_cue::MemoCueFactory;
+    use cued_lib::cue::mic_cue::MicCueFactory;
+    use cued_lib::cue::midi_cue::MidiCueFactory;
+    use cued_lib::cue::osc_cue::OscCueFactory;
+    use cued_lib::cue::stop_cue::StopCueFactory;
+    use cued_lib::cue::text_cue::TextCueFactory;
+    use cued_lib::cue::timecode_cue::TimecodeCueFactory;
+    use cued_lib::cue::video_cue::VideoCueFactory;
+    use cued_lib::cue::wait_cue::WaitCueFactory;
 
     let mut r = CueRegistry::new();
     r.register(CueType::Audio, Box::new(AudioCueFactory));
@@ -196,13 +196,13 @@ pub fn full_registry() -> CueRegistry {
     r.register(CueType::Timecode, Box::new(TimecodeCueFactory));
     r.register(CueType::Text, Box::new(TextCueFactory));
     r.register(CueType::Wait, Box::new(WaitCueFactory));
-    r.register(CueType::Camera, Box::new(inkue_lib::cue::camera_cue::CameraCueFactory));
-    r.register(CueType::Script, Box::new(inkue_lib::cue::script_cue::ScriptCueFactory));
-    r.register(CueType::MidiFile, Box::new(inkue_lib::cue::midi_file_cue::MidiFileCueFactory));
-    for action in inkue_lib::cue::control_cue::ALL_CONTROL_ACTIONS {
+    r.register(CueType::Camera, Box::new(cued_lib::cue::camera_cue::CameraCueFactory));
+    r.register(CueType::Script, Box::new(cued_lib::cue::script_cue::ScriptCueFactory));
+    r.register(CueType::MidiFile, Box::new(cued_lib::cue::midi_file_cue::MidiFileCueFactory));
+    for action in cued_lib::cue::control_cue::ALL_CONTROL_ACTIONS {
         r.register(
             action.cue_type(),
-            Box::new(inkue_lib::cue::control_cue::ControlCueFactory(action)),
+            Box::new(cued_lib::cue::control_cue::ControlCueFactory(action)),
         );
     }
     r
@@ -352,7 +352,7 @@ impl AudioEngineApi for RecAudio {
     fn set_voice_level_matrix(
         &self,
         _v: VoiceId,
-        matrix: Option<&inkue_lib::engine::voice::LevelMatrix>,
+        matrix: Option<&cued_lib::engine::voice::LevelMatrix>,
     ) -> Result<()> {
         record(&self.0, EngineCall::AudioSetLevelMatrix { present: matrix.is_some() });
         Ok(())
@@ -431,7 +431,7 @@ impl OutputEngineApi for RecOutput {
             preload: req.preload,
         });
         if self.headless {
-            anyhow::bail!("{}", inkue_lib::engine::output_engine::NO_VIDEO_OUTPUT);
+            anyhow::bail!("{}", cued_lib::engine::output_engine::NO_VIDEO_OUTPUT);
         }
         Ok(Uuid::new_v4())
     }
@@ -506,9 +506,9 @@ impl DmxEngineApi for RecDmx {
 /// `fixtures` / `osc_patches` / `input_patches` are injected so cues that
 /// resolve workspace tables (Light, OSC, Mic) can be exercised.
 pub fn recording_context_with(
-    osc_patches: Vec<inkue_lib::engine::osc_patch::OscPatch>,
-    fixtures: Vec<inkue_lib::engine::fixture::PatchedFixture>,
-    input_patches: Vec<inkue_lib::engine::audio_input::InputPatch>,
+    osc_patches: Vec<cued_lib::engine::osc_patch::OscPatch>,
+    fixtures: Vec<cued_lib::engine::fixture::PatchedFixture>,
+    input_patches: Vec<cued_lib::engine::audio_input::InputPatch>,
 ) -> (CueContext, Receiver<CueEvent>, CallLog) {
     let (ctx, rx, log, _) = build_recording_context(osc_patches, fixtures, input_patches, None, false, false);
     (ctx, rx, log)
@@ -540,9 +540,9 @@ pub fn recording_context_headless() -> (CueContext, Receiver<CueEvent>, CallLog)
 }
 
 fn build_recording_context(
-    osc_patches: Vec<inkue_lib::engine::osc_patch::OscPatch>,
-    fixtures: Vec<inkue_lib::engine::fixture::PatchedFixture>,
-    input_patches: Vec<inkue_lib::engine::audio_input::InputPatch>,
+    osc_patches: Vec<cued_lib::engine::osc_patch::OscPatch>,
+    fixtures: Vec<cued_lib::engine::fixture::PatchedFixture>,
+    input_patches: Vec<cued_lib::engine::audio_input::InputPatch>,
     video_audio: Option<VoiceId>,
     headless: bool,
     picture_waits: bool,

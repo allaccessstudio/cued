@@ -22,7 +22,7 @@ use serde_json::{json, Map, Value};
 /// The graph is cyclic by nature (a cue points at its parent, which lists the
 /// cue), and the memo below breaks true cycles — this is the second belt, for
 /// the pathologically deep container nesting some workspaces produce.
-const MAX_DEPTH: usize = 48;
+const MAX_DEPTH: usize = 256;
 
 /// Resolve a whole NSKeyedArchiver plist into a JSON tree.
 pub fn resolve(bytes: &[u8]) -> Result<Value> {
@@ -34,7 +34,7 @@ pub fn resolve(bytes: &[u8]) -> Result<Value> {
         .and_then(|v| v.as_array())
         .ok_or_else(|| anyhow!("no $objects array — not an NSKeyedArchiver plist"))?;
 
-    let mut resolver = Resolver { objects, memo: HashMap::new() };
+    let mut resolver = Resolver { objects, memo: HashMap::new(), truncations: 0 };
     // Index 1 is the archive root: index 0 is always the "$null" placeholder.
     Ok(resolver.value(&Plist::Uid(Uid::new(1)), 0))
 }
@@ -45,11 +45,17 @@ struct Resolver<'a> {
     /// resolved maps to `Null` until it completes, so a back-reference
     /// terminates instead of recursing forever.
     memo: HashMap<u64, Value>,
+    /// How many branches were cut at [`MAX_DEPTH`]. A result built while this
+    /// grew is incomplete and must not be memoised — otherwise a cue first met
+    /// deep in the graph would be cached half-empty and every later reference
+    /// (e.g. from its own cue list) would lose its children.
+    truncations: usize,
 }
 
 impl Resolver<'_> {
     fn value(&mut self, plist: &Plist, depth: usize) -> Value {
         if depth > MAX_DEPTH {
+            self.truncations += 1;
             return Value::Null;
         }
         match plist {
@@ -83,9 +89,16 @@ impl Resolver<'_> {
         };
         // Placeholder first: anything that points back here while we resolve
         // gets Null rather than recursing.
+        // Placeholder: a back-reference met while resolving this object (a
+        // true cycle) reads as null instead of recursing forever.
         self.memo.insert(index, Value::Null);
+        let before = self.truncations;
         let resolved = self.value(&entry, depth);
-        self.memo.insert(index, resolved.clone());
+        if self.truncations == before {
+            self.memo.insert(index, resolved.clone());
+        } else {
+            self.memo.remove(&index);
+        }
         resolved
     }
 

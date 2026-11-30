@@ -1,13 +1,13 @@
-//! Which cpal host a stream opens on, and how Inkue's stored device ids map
+//! Which cpal host a stream opens on, and how Cued's stored device ids map
 //! onto that host's devices.
 //!
 //! Windows and macOS always use cpal's default host (WASAPI / CoreAudio; ASIO
 //! is picked separately by the audio engine).  Linux prefers cpal's **native
 //! PipeWire host** whenever a PipeWire daemon answers, and falls back to ALSA
 //! otherwise (no daemon, the native host failed to start, or
-//! `INKUE_AUDIO_HOST=alsa`).
+//! `CUED_AUDIO_HOST=alsa`).
 //!
-//! Inkue device ids are host-independent so saved Output Patches, Input
+//! Cued device ids are host-independent so saved Output Patches, Input
 //! Patches and machine config survive a host change:
 //!
 //! | Stored id            | PipeWire host            | ALSA host           |
@@ -26,9 +26,9 @@ use cpal::traits::{DeviceTrait, HostTrait};
 
 /// Environment variable that forces the Linux host: `alsa` skips the native
 /// PipeWire host (escape hatch if a PipeWire setup misbehaves).
-pub const HOST_ENV: &str = "INKUE_AUDIO_HOST";
+pub const HOST_ENV: &str = "CUED_AUDIO_HOST";
 
-/// Prefix of Inkue's synthetic device id for a PipeWire node.
+/// Prefix of Cued's synthetic device id for a PipeWire node.
 pub const PW_PREFIX: &str = "pw:";
 
 /// The cpal host family a stream opens on.
@@ -85,7 +85,7 @@ pub fn pipewire_lib_supported(version: &str) -> bool {
     }
 }
 
-/// Map a stored Inkue device id onto `active` (the host the process would
+/// Map a stored Cued device id onto `active` (the host the process would
 /// open on): the host to open it on, and which of that host's devices.
 ///
 /// Only the PipeWire host can hand an id over to another host — a raw ALSA
@@ -144,13 +144,13 @@ pub fn pipewire_output_present(id: &str) -> Option<bool> {
 }
 
 /// cpal 0.18's synthetic PipeWire devices that follow the session default
-/// (`src/host/pipewire/device.rs`): they map to Inkue's `default` id.
+/// (`src/host/pipewire/device.rs`): they map to Cued's `default` id.
 const PW_DEFAULT_NODES: [&str; 3] = ["output_default", "input_default", "sink_default"];
 
-/// The id Inkue stores for a device whose cpal `DeviceId::id()` is `cpal_id`
+/// The id Cued stores for a device whose cpal `DeviceId::id()` is `cpal_id`
 /// on host `kind` — the inverse of [`route`].
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn inkue_device_id(kind: HostKind, cpal_id: &str) -> String {
+pub fn cued_device_id(kind: HostKind, cpal_id: &str) -> String {
     match kind {
         HostKind::PipeWire if PW_DEFAULT_NODES.contains(&cpal_id) => "default".to_string(),
         HostKind::PipeWire => format!("{PW_PREFIX}{cpal_id}"),
@@ -158,9 +158,9 @@ pub fn inkue_device_id(kind: HostKind, cpal_id: &str) -> String {
     }
 }
 
-/// `true` when a PipeWire host device belongs in an Inkue device list of one
+/// `true` when a PipeWire host device belongs in an Cued device list of one
 /// direction: a real node, or the synthetic default of that direction (it
-/// becomes Inkue's `default` entry) — never another application's stream.
+/// becomes Cued's `default` entry) — never another application's stream.
 ///
 /// cpal reports sinks (and duplex nodes) as `Duplex` and application
 /// playback streams as `Output`, so outputs keep `Duplex` only; inputs drop
@@ -270,7 +270,7 @@ mod linux {
     }
 
     /// Version of the libpipewire actually loaded — it can be older than
-    /// the headers Inkue was built against.
+    /// the headers Cued was built against.
     fn library_version() -> Option<String> {
         // SAFETY: returns a pointer to a static NUL-terminated string (or
         // NULL); it needs no `pw_init` and touches no shared state.
@@ -286,9 +286,9 @@ mod linux {
     //
     // pipewire-rs (feature `v0_3_50`, enabled through cpal) calls
     // `pw_stream_get_time_n`, which libpipewire only has since 0.3.50.  The
-    // binary is linked with BIND_NOW, so importing it would stop Inkue from
+    // binary is linked with BIND_NOW, so importing it would stop Cued from
     // *starting* on Ubuntu 22.04 / Mint 21 (libpipewire 0.3.48) — even with
-    // PipeWire never used.  Inkue therefore defines the symbol itself (the
+    // PipeWire never used.  Cued therefore defines the symbol itself (the
     // executable's definition satisfies pipewire-sys's reference at link
     // time) and forwards to libpipewire's own, looked up once with
     // `dlsym(RTLD_NEXT)` before any PipeWire stream exists.  Older libraries
@@ -481,7 +481,7 @@ mod tests {
     fn stored_ids_round_trip_through_the_pipewire_host() {
         // Saved patches hold `pw:<node.name>` — the id cpal's native host must give back.
         let node = "alsa_output.pci-0000_00_1f.3.analog-stereo";
-        let stored = inkue_device_id(HostKind::PipeWire, node);
+        let stored = cued_device_id(HostKind::PipeWire, node);
         assert_eq!(stored, format!("pw:{node}"));
         assert_eq!(route(Some(&stored), HostKind::PipeWire), (HostKind::PipeWire, DeviceTarget::Id(node)));
     }
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn pipewire_synthetic_defaults_store_as_default() {
         for node in PW_DEFAULT_NODES {
-            let stored = inkue_device_id(HostKind::PipeWire, node);
+            let stored = cued_device_id(HostKind::PipeWire, node);
             assert_eq!(stored, "default");
             assert_eq!(route(Some(&stored), HostKind::PipeWire), (HostKind::PipeWire, DeviceTarget::Default));
         }
@@ -497,8 +497,8 @@ mod tests {
 
     #[test]
     fn alsa_and_system_ids_store_verbatim() {
-        assert_eq!(inkue_device_id(HostKind::Alsa, "hw:CARD=PCH,DEV=0"), "hw:CARD=PCH,DEV=0");
-        assert_eq!(inkue_device_id(HostKind::System, "{0.0.0.00000000}"), "{0.0.0.00000000}");
+        assert_eq!(cued_device_id(HostKind::Alsa, "hw:CARD=PCH,DEV=0"), "hw:CARD=PCH,DEV=0");
+        assert_eq!(cued_device_id(HostKind::System, "{0.0.0.00000000}"), "{0.0.0.00000000}");
     }
 
     #[test]
@@ -512,7 +512,7 @@ mod tests {
         assert!(!lists_pipewire_device("alsa_input.x", Input, false));
         // Another application's playback stream is not an output target.
         assert!(!lists_pipewire_device("Firefox", Output, false));
-        // One synthetic default per direction stands for Inkue's `default`.
+        // One synthetic default per direction stands for Cued's `default`.
         assert!(lists_pipewire_device("output_default", Output, false));
         assert!(!lists_pipewire_device("output_default", Output, true));
         assert!(lists_pipewire_device("input_default", Input, true));

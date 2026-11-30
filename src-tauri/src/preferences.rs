@@ -1,4 +1,4 @@
-//! Application-wide preferences, persisted inside the `.inkue` file under
+//! Application-wide preferences, persisted inside the `.cued` file under
 //! the `"preferences"` key.
 //!
 //! Each top-level category (audio, general, network, display) is its own
@@ -30,7 +30,7 @@ pub enum AudioBackend {
 }
 
 impl AudioBackend {
-    /// Whether this backend can exist on the OS Inkue is running on.
+    /// Whether this backend can exist on the OS Cued is running on.
     ///
     /// Driver *presence* is deliberately not considered: ASIO stays selectable
     /// on a Windows build with the feature compiled in even when no driver is
@@ -77,9 +77,9 @@ impl AudioBackend {
 
 /// Hardware-specific audio settings — device, backend, buffer size.
 ///
-/// Stored in `%APPDATA%\Inkue\audio.json`, **not** in the workspace file,
+/// Stored in `%APPDATA%\Cued\audio.json`, **not** in the workspace file,
 /// because they describe the physical machine rather than the show.
-/// Moving a `.inkue` file to another machine keeps its show defaults intact
+/// Moving a `.cued` file to another machine keeps its show defaults intact
 /// while this config adapts to the local hardware.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MachineAudioConfig {
@@ -135,7 +135,7 @@ impl Default for MachineAudioConfig {
 
 /// Show-specific audio defaults — stored in the workspace file.
 ///
-/// These travel with the `.inkue` file because they describe the show's
+/// These travel with the `.cued` file because they describe the show's
 /// intent (how loud new cues are, what fade curve to use) rather than the
 /// hardware it runs on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -238,7 +238,7 @@ impl Default for GeneralPreferences {
 }
 
 /// OSC receive server configuration — stored machine-level in
-/// `%APPDATA%\Inkue\osc.json`, not in the workspace file.
+/// `%APPDATA%\Cued\osc.json`, not in the workspace file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OscReceiveConfig {
     /// When `false` the server is not started (or is stopped if already running).
@@ -251,7 +251,7 @@ pub struct OscReceiveConfig {
     #[serde(default)]
     pub allowed_ips: Vec<String>,
 
-    /// When `true`, Inkue broadcasts the running cue's name and number to
+    /// When `true`, Cued broadcasts the running cue's name and number to
     /// `feedback_host:feedback_port` whenever the active cue changes.
     #[serde(default)]
     pub feedback_enabled: bool,
@@ -262,7 +262,7 @@ pub struct OscReceiveConfig {
     #[serde(default = "OscReceiveConfig::default_feedback_port")]
     pub feedback_port: u16,
     /// Send rate (Hz) for the per-slot media progress messages
-    /// (`/inkue/cue/{i}/progress|elapsed|remaining|duration`).
+    /// (`/cued/cue/{i}/progress|elapsed|remaining|duration`).
     /// `0` disables progress feedback (cue number/name still sent on change).
     #[serde(default = "OscReceiveConfig::default_feedback_progress_hz")]
     pub feedback_progress_hz: u8,

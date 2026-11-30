@@ -67,7 +67,7 @@ pub fn save_workspace(path: String, state: State<'_, AppState>) -> Result<(), St
         let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
         ws.save(Some(PathBuf::from(path))).map_err(|e| e.to_string())?;
     }
-    // Work is now persisted to the real `.inkue` file — drop the crash-recovery
+    // Work is now persisted to the real `.cued` file — drop the crash-recovery
     // snapshot so a crash right after saving does not prompt a redundant restore.
     crate::recovery::delete();
     Ok(())
@@ -196,7 +196,7 @@ pub(crate) fn install_workspace(
             let dirty = Arc::clone(&dirty);
             let remaining = Arc::clone(&remaining);
             std::thread::Builder::new()
-                .name("inkue-preload".into())
+                .name("cued-preload".into())
                 .spawn(move || {
                     while let Ok((file_path, cues)) = rx.recv() {
                         match crate::cue::media_decode::decode_audio_track(&file_path) {
@@ -261,7 +261,7 @@ pub(crate) fn install_workspace(
         // per-cue emit storm that re-rendered the whole cue list dozens of times.
         let app_handle2 = app_handle.clone();
         std::thread::Builder::new()
-            .name("inkue-preload-coord".into())
+            .name("cued-preload-coord".into())
             .spawn(move || loop {
                 std::thread::sleep(Duration::from_millis(250));
                 let done = remaining.load(Ordering::Relaxed) == 0;
@@ -279,7 +279,7 @@ pub(crate) fn install_workspace(
 }
 
 /// Copy all media files into a self-contained project folder and write a
-/// new `.inkue` file there with updated relative paths.
+/// new `.cued` file there with updated relative paths.
 ///
 /// `target_dir` is the parent directory chosen by the user; the command
 /// creates `{target_dir}/{workspace_name}/` automatically.

@@ -7,7 +7,7 @@
 # 1.x headers, but the Linux release runner is Ubuntu 22.04 (glibc baseline of
 # the AppImage/.deb), whose libpipewire-0.3-dev is 0.3.48.  Taking only the
 # *headers* from a newer release while linking 22.04's own 0.3.48 library
-# makes the link fail if Inkue imports a symbol the oldest libpipewire it can
+# makes the link fail if Cued imports a symbol the oldest libpipewire it can
 # meet lacks, so the binary keeps loading there (it is BIND_NOW).  The native
 # host itself is gated at runtime to libpipewire >= 0.3.53, and the one newer
 # symbol pipewire-rs calls is shimmed (engine/audio_host.rs).  See PORTAGE.md.

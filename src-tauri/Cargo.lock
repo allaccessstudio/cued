@@ -1001,6 +1001,50 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "52560adf09603e58c9a7ee1fe1dcb95a16927b17c127f0ac02d6e768a0e25bc1"
 
 [[package]]
+name = "cued"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "base64 0.22.1",
+ "block2 0.5.1",
+ "chrono",
+ "cpal",
+ "crossbeam-channel",
+ "glow",
+ "glutin",
+ "iana-time-zone",
+ "if-addrs",
+ "libc",
+ "libloading 0.8.9",
+ "log",
+ "midir",
+ "midly",
+ "objc2 0.5.2",
+ "objc2-foundation 0.2.2",
+ "plist",
+ "raw-window-handle",
+ "ringbuf",
+ "rosc",
+ "serde",
+ "serde_json",
+ "socket2",
+ "symphonia",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-fs",
+ "tauri-plugin-opener",
+ "tauri-plugin-process",
+ "tauri-plugin-updater",
+ "thiserror 2.0.18",
+ "uuid",
+ "windows-sys 0.52.0",
+ "winit",
+ "winreg 0.52.0",
+]
+
+[[package]]
 name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2344,50 +2388,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a588916bfdfd92e71cacef98a63d9b1f0d74d6599980d11894290e7ddefffcf7"
 dependencies = [
  "cfb",
-]
-
-[[package]]
-name = "inkue"
-version = "1.4.1"
-dependencies = [
- "anyhow",
- "arc-swap",
- "base64 0.22.1",
- "block2 0.5.1",
- "chrono",
- "cpal",
- "crossbeam-channel",
- "glow",
- "glutin",
- "iana-time-zone",
- "if-addrs",
- "libc",
- "libloading 0.8.9",
- "log",
- "midir",
- "midly",
- "objc2 0.5.2",
- "objc2-foundation 0.2.2",
- "plist",
- "raw-window-handle",
- "ringbuf",
- "rosc",
- "serde",
- "serde_json",
- "socket2",
- "symphonia",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-fs",
- "tauri-plugin-opener",
- "tauri-plugin-process",
- "tauri-plugin-updater",
- "thiserror 2.0.18",
- "uuid",
- "windows-sys 0.52.0",
- "winit",
- "winreg 0.52.0",
 ]
 
 [[package]]

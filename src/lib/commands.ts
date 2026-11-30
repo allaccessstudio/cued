@@ -31,6 +31,7 @@ import type {
   LogLine,
   MidiTrigger,
   MidiTriggerConfig,
+  MidiMessage,
   OscPatch,
   TcMachineConfig,
   TcPosition,
@@ -440,6 +441,10 @@ export const sendMidiTest = (
   data1: number,
   data2: number,
 ) => invoke<void>("send_midi_test", { portName, messageType, channel, data1, data2 });
+
+/** Send any MIDI message (incl. MSC / SysEx) — Inspector "Test" button. */
+export const sendMidiMessageTest = (message: MidiMessage) =>
+  invoke<void>("send_midi_message_test", { message });
 
 // Per-cue MIDI triggers
 export const listMidiInputPorts = () => invoke<string[]>("list_midi_input_ports");

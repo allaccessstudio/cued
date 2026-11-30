@@ -1,7 +1,7 @@
 //! In-app logging backend.
 //!
 //! Fans the single `log` global out to three sinks: stderr (dev convenience), a
-//! size-rotated file in the per-user config dir (`%APPDATA%/Inkue/logs/`), and
+//! size-rotated file in the per-user config dir (`%APPDATA%/Cued/logs/`), and
 //! an in-memory ring buffer the UI reads via [`recent`].  The buffer + file mean
 //! an operator can see "what went wrong" without a terminal — logs for the user.
 
@@ -40,26 +40,26 @@ pub static SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Directory holding the log files.
 pub fn logs_dir() -> PathBuf {
-    config_base_dir().join("Inkue").join("logs")
+    config_base_dir().join("Cued").join("logs")
 }
 
 fn log_path() -> PathBuf {
-    logs_dir().join("inkue.log")
+    logs_dir().join("cued.log")
 }
 
-struct InkueLogger {
+struct CuedLogger {
     level: LevelFilter,
 }
 
 /// Whether a record from `target` at `level` should be kept, given the app's
-/// configured `own_level` for Inkue's own logs.
+/// configured `own_level` for Cued's own logs.
 ///
 /// Audio demuxers/decoders (`symphonia`) log per-frame/byte and can emit
 /// *millions* of `WARN` lines on an unexpected or malformed stream (e.g. an AIFF
 /// probed by the MP3 demuxer). That flood stalls the app — file writes, the UI
 /// log-tail event, the ring buffer — so those are capped at `Error`.
 fn record_allowed(target: &str, level: Level, own_level: LevelFilter) -> bool {
-    if target.starts_with("inkue") {
+    if target.starts_with("cued") {
         return level <= own_level;
     }
     if target.starts_with("symphonia") {
@@ -69,7 +69,7 @@ fn record_allowed(target: &str, level: Level, own_level: LevelFilter) -> bool {
     level <= Level::Warn
 }
 
-impl Log for InkueLogger {
+impl Log for CuedLogger {
     fn enabled(&self, metadata: &Metadata) -> bool {
         record_allowed(metadata.target(), metadata.level(), self.level)
     }
@@ -120,7 +120,7 @@ impl Log for InkueLogger {
     }
 }
 
-/// Install the Inkue logger as the global `log` backend.  Call once at startup.
+/// Install the Cued logger as the global `log` backend.  Call once at startup.
 pub fn init() {
     let level = match std::env::var("RUST_LOG").ok().as_deref() {
         Some(s) if s.contains("trace") => LevelFilter::Trace,
@@ -131,7 +131,7 @@ pub fn init() {
     RING.get_or_init(|| Mutex::new(VecDeque::with_capacity(RING_CAPACITY)));
     FILE.get_or_init(|| Mutex::new(open_log_file()));
 
-    if log::set_boxed_logger(Box::new(InkueLogger { level })).is_ok() {
+    if log::set_boxed_logger(Box::new(CuedLogger { level })).is_ok() {
         log::set_max_level(level);
     }
 }
@@ -144,7 +144,7 @@ fn open_log_file() -> Option<File> {
     let path = log_path();
     if let Ok(meta) = std::fs::metadata(&path) {
         if meta.len() > ROTATE_BYTES {
-            let _ = std::fs::rename(&path, dir.join("inkue.log.1"));
+            let _ = std::fs::rename(&path, dir.join("cued.log.1"));
         }
     }
     OpenOptions::new().create(true).append(true).open(&path).ok()
@@ -205,9 +205,9 @@ mod tests {
     }
 
     #[test]
-    fn inkue_records_follow_configured_level() {
-        assert!(record_allowed("inkue_lib::cue", Level::Info, LevelFilter::Info));
-        assert!(!record_allowed("inkue_lib::cue", Level::Debug, LevelFilter::Info));
+    fn cued_records_follow_configured_level() {
+        assert!(record_allowed("cued_lib::cue", Level::Info, LevelFilter::Info));
+        assert!(!record_allowed("cued_lib::cue", Level::Debug, LevelFilter::Info));
     }
 
     #[test]

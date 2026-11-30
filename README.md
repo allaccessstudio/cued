@@ -1,6 +1,6 @@
 <div align="center">
 
-# Inkue
+# Cued
 
 **A professional, cross-platform show-control application.**
 
@@ -11,26 +11,29 @@ Runs on **Windows, macOS and Linux**.
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#download)
 [![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri%20v2-24C8DB.svg)](https://tauri.app/)
-[![CI](https://github.com/FonograF/Inkue/actions/workflows/ci.yml/badge.svg)](https://github.com/FonograF/Inkue/actions/workflows/ci.yml)
-[![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/3NVGVKfJ7U)
-[![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/FonograF)
 
 <br>
 
-<img src="docs/screenshot.png" alt="Inkue running a theatre cue list — cue list with color-coded cue types, inspector panel and GO / STOP / PAUSE transport" width="900" />
+<img src="docs/screenshot.png" alt="Cued running a theatre cue list — cue list with color-coded cue types, inspector panel and GO / STOP / PAUSE transport" width="900" />
 
 </div>
+
+> **Cued is a fork of [Inkue](https://github.com/FonograF/Inkue)** by the Inkue
+> contributors, distributed under the same GNU GPL v3. See
+> [CHANGES-CUED.md](CHANGES-CUED.md) for what Cued changes and adds. Workspaces
+> saved by Inkue (`.inkue`) open directly, and OSC controllers that send
+> `/inkue/...` keep working alongside the new `/cued/...` addresses.
 
 ---
 
 ## Download
 
-Grab the latest installer for your platform from the **[Releases page](https://github.com/FonograF/Inkue/releases/latest)**:
+Installers are built by the release workflow and published on this repository's **Releases** page:
 
 | Platform | File | Notes |
 |---|---|---|
-| **Windows 10 / 11** | `Inkue_x.y.z_x64-setup.exe` or `.msi` | libmpv is bundled — nothing else to install |
-| **macOS** (Apple Silicon + Intel) | `Inkue_x.y.z_universal.dmg` | self-contained — libmpv bundled |
+| **Windows 10 / 11** | `Cued_x.y.z_x64-setup.exe` or `.msi` | libmpv is bundled — nothing else to install |
+| **macOS** (Apple Silicon + Intel) | `Cued_x.y.z_universal.dmg` | self-contained — libmpv bundled |
 | **Linux** (x86-64) | `.deb` / `.AppImage` | `.deb` pulls in `libmpv` automatically; **the AppImage does not** — see below |
 
 ### Linux: libmpv is a system dependency
@@ -50,9 +53,9 @@ PipeWire client library `libpipewire-0.3.so.0` — present on any desktop that
 runs PipeWire, and declared by the `.deb`. On an AppImage system without it:
 `sudo apt install libpipewire-0.3-0t64` (Ubuntu 22.04 / Debian 12:
 `libpipewire-0.3-0`), `sudo pacman -S libpipewire`, `sudo dnf install pipewire-libs`.
-Set `INKUE_AUDIO_HOST=alsa` to force the ALSA path.
+Set `CUED_AUDIO_HOST=alsa` to force the ALSA path.
 
-Inkue still starts without libmpv — audio, MIDI, OSC, timecode and lighting all work
+Cued still starts without libmpv — audio, MIDI, OSC, timecode and lighting all work
 — and shows a banner explaining that video output is unavailable. Everything
 else (a missing display server, no audio device) degrades the same way rather
 than preventing the app from opening.
@@ -65,32 +68,31 @@ WebKitGTK's accelerated rendering fails when the WebKitGTK bundled in the
 AppImage does not match the host's graphics stack. Run it with:
 
 ```
-WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Inkue_x.y.z_amd64.AppImage
+WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Cued_x.y.z_amd64.AppImage
 ```
 
 Later versions set this themselves; pass `WEBKIT_DISABLE_DMABUF_RENDERER=0` if
 you want the fast path back.
 
-> Inkue is young software. If something breaks during a show-critical moment,
-> please [open an issue](https://github.com/FonograF/Inkue/issues) with the log
+> Cued is young software. If something breaks during a show-critical moment,
+> please open an issue on this repository with the log
 > (File → Logs… → Open folder).
 
 ---
 
 ## Community
 
-Questions, help, showcases and release announcements live on Discord:
-
-**[👉 Join the Inkue Discord](https://discord.gg/3NVGVKfJ7U)**
-
-For confirmed bugs and feature requests, use the [issue tracker](https://github.com/FonograF/Inkue/issues).
+Use this repository's issue tracker for bugs and feature requests. The upstream
+Inkue project has its own [Discord](https://discord.gg/3NVGVKfJ7U) and
+[issue tracker](https://github.com/FonograF/Inkue/issues) — please don't send
+Cued-specific reports there.
 
 ---
 
-## What is Inkue?
+## What is Cued?
 
-Inkue drives the playback side of a live show from a single ordered **cue list**.
-The operator presses **GO**; Inkue fires the cue at the **playhead** — play a
+Cued drives the playback side of a live show from a single ordered **cue list**.
+The operator presses **GO**; Cued fires the cue at the **playhead** — play a
 sound, roll a video, fade a light, send an OSC/MIDI message — and advances.
 Its vocabulary, keyboard flow and behaviour follow established show-control
 conventions, so experienced operators feel at home immediately.
@@ -145,14 +147,14 @@ columns · color tags · consistent dark theme on all three OSes.
 
 ### OSC remote control
 
-Inkue listens on UDP **53001** (configurable). Examples:
+Cued listens on UDP **53001** (configurable). Examples:
 
 | Address | Action |
 |---|---|
-| `/inkue/go` | Advance playhead and fire GO |
-| `/inkue/stop` · `/inkue/hardstop` | Stop all (soft fade) / hard stop all |
-| `/inkue/pause` · `/inkue/resume` · `/inkue/pause_toggle` | Pause / resume control |
-| `/inkue/cue/{number}/go` · `/inkue/cue/{number}/select` | Jump to / select a specific cue |
+| `/cued/go` | Advance playhead and fire GO |
+| `/cued/stop` · `/cued/hardstop` | Stop all (soft fade) / hard stop all |
+| `/cued/pause` · `/cued/resume` · `/cued/pause_toggle` | Pause / resume control |
+| `/cued/cue/{number}/go` · `/cued/cue/{number}/select` | Jump to / select a specific cue |
 
 A built-in **OSC Monitor** shows incoming packets in real time, and a 50 ms dedup
 cache eliminates duplicate UDP packets from controllers and Windows loopback.
@@ -198,7 +200,7 @@ cargo clippy                   # zero warnings expected
 ASIO is **optional** and Windows-only, enabled by the `asio-support` Cargo feature
 (`pnpm tauri:dev` / `pnpm tauri:build`). The Steinberg ASIO SDK is bundled in
 `vendor/asiosdk/` under its **GPLv3 dual-license option**, which is compatible with
-Inkue's own GPLv3 license, so no separate download or agreement is required to build
+Cued's own GPLv3 license, so no separate download or agreement is required to build
 the open-source version. `CPAL_ASIO_DIR` is preconfigured in `src-tauri/.cargo/config.toml`.
 
 > *ASIO is a trademark and software of Steinberg Media Technologies GmbH.*
@@ -230,13 +232,13 @@ src/
 - Every cue type implements the `Cue` trait; adding a new type never touches `transport.rs`, `cue_list.rs` or the CueList UI.
 - Three layers never mix: `engine/` (no cue knowledge) → `cue/` → `show/`.
 - Every feature compiles and works on Windows, macOS **and** Linux.
-- Machine-specific settings live in the per-OS config dir; show-specific settings travel in the `.inkue` file.
+- Machine-specific settings live in the per-OS config dir; show-specific settings travel in the `.cued` file.
 
 ---
 
 ## Terminology
 
-Inkue uses standard show-control vocabulary: **Workspace** (the `.inkue` file) ·
+Cued uses standard show-control vocabulary: **Workspace** (the `.cued` file) ·
 **Cue List** · **Playhead** (next GO target) · **GO** · **Pre-Wait / Post-Wait** ·
 **Auto-Continue / Auto-Follow** · **Cue Number** (a string —
 `"1"`, `"1.5"`, `"Intro"` are all valid).
@@ -254,15 +256,14 @@ above are strict on purpose.
 
 ## Support
 
-Inkue is free and developed in the open. If it is useful to you, you can support
-its development through **[GitHub Sponsors](https://github.com/sponsors/FonograF)**.
-Thank you 💚
+Cued builds on the work of the Inkue project. If Cued is useful to you, consider
+supporting the upstream author through **[GitHub Sponsors](https://github.com/sponsors/FonograF)**.
 
 ---
 
 ## License
 
-Inkue is **free software**, licensed under the
+Cued is **free software**, licensed under the
 **[GNU General Public License v3.0 or later](LICENSE)**.
 
 Third-party components:
@@ -272,4 +273,4 @@ Third-party components:
 - **DSEG** 7-segment font — SIL Open Font License 1.1.
 - Rust crates: cpal, symphonia, winit, glutin, glow, rosc, midir and others under their respective MIT/Apache-2.0/MPL-2.0 licenses.
 
-Inkue is an independent project and is **not affiliated with or endorsed by** Steinberg.
+Cued is an independent project and is **not affiliated with or endorsed by** Steinberg.

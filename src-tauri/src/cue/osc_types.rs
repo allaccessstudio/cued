@@ -13,8 +13,23 @@ pub enum OscArg {
     Bool(bool),
 }
 
-/// One OSC message to send on GO — targets a named patch with an address and args.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// What a Network-cue message puts on the wire (QLab: OSC / UDP / hex).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NetMessageKind {
+    /// An OSC message built from `address` + `args`.
+    #[default]
+    Osc,
+    /// Raw UDP text from `payload`, with `\n` `\r` `\t` `\\` `\xHH` escapes
+    /// (projectors, media servers and consoles with text protocols).
+    UdpText,
+    /// Raw UDP bytes from `payload` written as hex ("0D 0A", "0x7F,…").
+    UdpHex,
+}
+
+/// One message to send on GO — targets a named patch. An OSC message by
+/// default; `kind` turns it into a raw UDP datagram.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct OscMessage {
     /// ID of the [`crate::engine::osc_patch::OscPatch`] to send to.
     pub patch_id: Uuid,
@@ -22,6 +37,113 @@ pub struct OscMessage {
     pub address: String,
     /// Arguments to include in the message.
     pub args: Vec<OscArg>,
+    /// OSC (default) or raw UDP text / hex.
+    #[serde(default)]
+    pub kind: NetMessageKind,
+    /// Raw UDP payload (text or hex, per `kind`); unused for OSC.
+    #[serde(default)]
+    pub payload: String,
+}
+
+/// Errors building a message's datagram.
+#[derive(Debug, thiserror::Error)]
+pub enum NetMessageError {
+    #[error("OSC encode failed: {0}")]
+    Osc(String),
+    #[error("invalid hex payload")]
+    Hex,
+    #[error("empty payload")]
+    Empty,
+}
+
+impl OscMessage {
+    /// The datagram this message sends.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, NetMessageError> {
+        match self.kind {
+            NetMessageKind::Osc => {
+                let packet = rosc::OscPacket::Message(rosc::OscMessage {
+                    addr: self.address.clone(),
+                    args: self.args.iter().map(OscArg::to_rosc).collect(),
+                });
+                rosc::encoder::encode(&packet).map_err(|e| NetMessageError::Osc(e.to_string()))
+            }
+            NetMessageKind::UdpText => {
+                let bytes = unescape_text(&self.payload);
+                if bytes.is_empty() { Err(NetMessageError::Empty) } else { Ok(bytes) }
+            }
+            NetMessageKind::UdpHex => parse_hex(&self.payload),
+        }
+    }
+}
+
+impl OscArg {
+    /// The `rosc` value for this argument.
+    pub fn to_rosc(&self) -> rosc::OscType {
+        match self {
+            OscArg::Int(i) => rosc::OscType::Int(*i),
+            OscArg::Float(f) => rosc::OscType::Float(*f),
+            OscArg::Str(s) => rosc::OscType::String(s.clone()),
+            OscArg::Bool(b) => rosc::OscType::Bool(*b),
+        }
+    }
+}
+
+/// `\n` `\r` `\t` `\0` `\\` and `\xHH` → bytes; anything else is literal UTF-8.
+pub fn unescape_text(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            let mut buf = [0u8; 4];
+            out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push(b'\n'),
+            Some('r') => out.push(b'\r'),
+            Some('t') => out.push(b'\t'),
+            Some('0') => out.push(0),
+            Some('\\') => out.push(b'\\'),
+            Some('x') => {
+                let hex: String = chars.clone().take(2).collect();
+                match u8::from_str_radix(&hex, 16) {
+                    Ok(b) if hex.len() == 2 => {
+                        out.push(b);
+                        chars.next();
+                        chars.next();
+                    }
+                    _ => out.extend_from_slice(b"\\x"),
+                }
+            }
+            Some(other) => {
+                out.push(b'\\');
+                let mut buf = [0u8; 4];
+                out.extend_from_slice(other.encode_utf8(&mut buf).as_bytes());
+            }
+            None => out.push(b'\\'),
+        }
+    }
+    out
+}
+
+/// "0D 0A", "0x0d,0x0a", "0d0a" → bytes.
+pub fn parse_hex(text: &str) -> Result<Vec<u8>, NetMessageError> {
+    let digits: String = text
+        .replace("0x", "")
+        .replace("0X", "")
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != ',' && *c != ':')
+        .collect();
+    if digits.is_empty() {
+        return Err(NetMessageError::Empty);
+    }
+    if !digits.len().is_multiple_of(2) || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(NetMessageError::Hex);
+    }
+    (0..digits.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).map_err(|_| NetMessageError::Hex))
+        .collect()
 }
 
 #[cfg(test)]
@@ -66,10 +188,36 @@ mod tests {
             patch_id: Uuid::nil(),
             address: "/test/addr".to_string(),
             args: vec![OscArg::Int(1), OscArg::Float(2.0), OscArg::Str("x".into()), OscArg::Bool(false)],
+            ..Default::default()
         };
         let json = serde_json::to_string(&msg).unwrap();
         let back: OscMessage = serde_json::from_str(&json).unwrap();
         assert_eq!(back.address, "/test/addr");
         assert_eq!(back.args.len(), 4);
+    }
+
+    #[test]
+    fn old_messages_default_to_osc() {
+        let back: OscMessage = serde_json::from_str(
+            r#"{"patch_id":"00000000-0000-0000-0000-000000000000","address":"/a","args":[]}"#,
+        ).unwrap();
+        assert_eq!(back.kind, NetMessageKind::Osc);
+        assert!(back.to_bytes().unwrap().starts_with(b"/a"));
+    }
+
+    #[test]
+    fn udp_text_unescapes() {
+        let msg = OscMessage { kind: NetMessageKind::UdpText, payload: r"PWR ON\r\x41\q".into(), ..Default::default() };
+        assert_eq!(msg.to_bytes().unwrap(), b"PWR ON\rA\\q".to_vec());
+        let empty = OscMessage { kind: NetMessageKind::UdpText, ..Default::default() };
+        assert!(empty.to_bytes().is_err());
+    }
+
+    #[test]
+    fn udp_hex_parses() {
+        let msg = OscMessage { kind: NetMessageKind::UdpHex, payload: "0x0D, 0A ff".into(), ..Default::default() };
+        assert_eq!(msg.to_bytes().unwrap(), vec![0x0D, 0x0A, 0xFF]);
+        let bad = OscMessage { kind: NetMessageKind::UdpHex, payload: "0D 0".into(), ..Default::default() };
+        assert!(bad.to_bytes().is_err());
     }
 }

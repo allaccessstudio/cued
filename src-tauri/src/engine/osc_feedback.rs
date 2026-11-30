@@ -52,12 +52,12 @@ const MAX_RUNNING: usize = 8;
 ///
 /// `cues` is ordered (first = topmost running cue in the list).
 /// Addresses sent:
-///   `/inkue/cue/count          <int>`       — number of running cues
-///   `/inkue/cue/number         <string>`    — first cue number (compat)
-///   `/inkue/cue/name           <string>`    — first cue name   (compat)
-///   `/inkue/cue/active         <1 | 0>`     — 1 if any running
-///   `/inkue/cue/N/number       <string>`    — Nth cue number (N = 0..MAX)
-///   `/inkue/cue/N/name         <string>`    — Nth cue name
+///   `/cued/cue/count          <int>`       — number of running cues
+///   `/cued/cue/number         <string>`    — first cue number (compat)
+///   `/cued/cue/name           <string>`    — first cue name   (compat)
+///   `/cued/cue/active         <1 | 0>`     — 1 if any running
+///   `/cued/cue/N/number       <string>`    — Nth cue number (N = 0..MAX)
+///   `/cued/cue/N/name         <string>`    — Nth cue name
 pub fn send_running(cues: &[(String, String)]) {
     let count = cues.len().min(MAX_RUNNING);
     let first_num  = cues.first().map(|(n, _)| n.as_str()).unwrap_or("");
@@ -75,19 +75,19 @@ pub fn send_running(cues: &[(String, String)]) {
         .collect::<Vec<_>>()
         .join("\n");
 
-    msgs.push(("/inkue/cue/count".into(),  rosc::OscType::Int(count as i32)));
-    msgs.push(("/inkue/cue/list".into(),   rosc::OscType::String(list)));
-    msgs.push(("/inkue/cue/number".into(), rosc::OscType::String(first_num.to_owned())));
-    msgs.push(("/inkue/cue/name".into(),   rosc::OscType::String(first_name.to_owned())));
-    msgs.push(("/inkue/cue/active".into(), rosc::OscType::Int(if count > 0 { 1 } else { 0 })));
+    msgs.push(("/cued/cue/count".into(),  rosc::OscType::Int(count as i32)));
+    msgs.push(("/cued/cue/list".into(),   rosc::OscType::String(list)));
+    msgs.push(("/cued/cue/number".into(), rosc::OscType::String(first_num.to_owned())));
+    msgs.push(("/cued/cue/name".into(),   rosc::OscType::String(first_name.to_owned())));
+    msgs.push(("/cued/cue/active".into(), rosc::OscType::Int(if count > 0 { 1 } else { 0 })));
 
     // Indexed slots — fill active, clear unused.
     for i in 0..MAX_RUNNING {
         let (num, name) = cues.get(i)
             .map(|(n, m)| (n.as_str(), m.as_str()))
             .unwrap_or(("", ""));
-        msgs.push((format!("/inkue/cue/{i}/number"), rosc::OscType::String(num.to_owned())));
-        msgs.push((format!("/inkue/cue/{i}/name"),   rosc::OscType::String(name.to_owned())));
+        msgs.push((format!("/cued/cue/{i}/number"), rosc::OscType::String(num.to_owned())));
+        msgs.push((format!("/cued/cue/{i}/name"),   rosc::OscType::String(name.to_owned())));
     }
 
     let refs: Vec<(&str, rosc::OscType)> = msgs.iter()
@@ -138,27 +138,27 @@ pub fn progress_due() -> bool {
 /// [`send_running`]: slot 0 = topmost running cue).
 ///
 /// Addresses per slot `i` (0..[`MAX_RUNNING`]):
-///   `/inkue/cue/{i}/progress   <float 0..1>`
-///   `/inkue/cue/{i}/elapsed    <float seconds>`
-///   `/inkue/cue/{i}/remaining  <float seconds, -1 = unknown>`
-///   `/inkue/cue/{i}/duration   <float seconds, -1 = unknown>`
+///   `/cued/cue/{i}/progress   <float 0..1>`
+///   `/cued/cue/{i}/elapsed    <float seconds>`
+///   `/cued/cue/{i}/remaining  <float seconds, -1 = unknown>`
+///   `/cued/cue/{i}/duration   <float seconds, -1 = unknown>`
 pub fn send_progress(slots: &[ProgressSlot]) {
     let count = slots.len().min(MAX_RUNNING);
     let prev = PREV_PROGRESS_COUNT.swap(count, Ordering::Relaxed);
 
     let mut msgs: Vec<(String, rosc::OscType)> = Vec::with_capacity((count.max(prev)) * 4);
     for (i, &(progress, elapsed, remaining, duration)) in slots.iter().take(MAX_RUNNING).enumerate() {
-        msgs.push((format!("/inkue/cue/{i}/progress"),  rosc::OscType::Float(progress)));
-        msgs.push((format!("/inkue/cue/{i}/elapsed"),   rosc::OscType::Float(elapsed)));
-        msgs.push((format!("/inkue/cue/{i}/remaining"), rosc::OscType::Float(remaining)));
-        msgs.push((format!("/inkue/cue/{i}/duration"),  rosc::OscType::Float(duration)));
+        msgs.push((format!("/cued/cue/{i}/progress"),  rosc::OscType::Float(progress)));
+        msgs.push((format!("/cued/cue/{i}/elapsed"),   rosc::OscType::Float(elapsed)));
+        msgs.push((format!("/cued/cue/{i}/remaining"), rosc::OscType::Float(remaining)));
+        msgs.push((format!("/cued/cue/{i}/duration"),  rosc::OscType::Float(duration)));
     }
     // One zeroing pulse for slots freed since the last send.
     for i in count..prev.min(MAX_RUNNING) {
-        msgs.push((format!("/inkue/cue/{i}/progress"),  rosc::OscType::Float(0.0)));
-        msgs.push((format!("/inkue/cue/{i}/elapsed"),   rosc::OscType::Float(0.0)));
-        msgs.push((format!("/inkue/cue/{i}/remaining"), rosc::OscType::Float(-1.0)));
-        msgs.push((format!("/inkue/cue/{i}/duration"),  rosc::OscType::Float(-1.0)));
+        msgs.push((format!("/cued/cue/{i}/progress"),  rosc::OscType::Float(0.0)));
+        msgs.push((format!("/cued/cue/{i}/elapsed"),   rosc::OscType::Float(0.0)));
+        msgs.push((format!("/cued/cue/{i}/remaining"), rosc::OscType::Float(-1.0)));
+        msgs.push((format!("/cued/cue/{i}/duration"),  rosc::OscType::Float(-1.0)));
     }
     if msgs.is_empty() {
         return;
@@ -178,7 +178,7 @@ static PENDING_LIST_REQUEST: AtomicBool = AtomicBool::new(false);
 static PENDING_PLAYHEAD_REQUEST: AtomicBool = AtomicBool::new(false);
 
 /// Request an immediate send of the full cue list on the next event-loop tick.
-/// Called by the OSC server when `/inkue/cues/request` is received.
+/// Called by the OSC server when `/cued/cues/request` is received.
 pub fn request_cue_list() {
     PENDING_LIST_REQUEST.store(true, Ordering::Relaxed);
 }
@@ -189,7 +189,7 @@ pub fn is_cue_list_requested() -> bool {
 }
 
 /// Request an immediate send of the current playhead state on the next event-loop tick.
-/// Called by the OSC server when `/inkue/playhead/request` is received.
+/// Called by the OSC server when `/cued/playhead/request` is received.
 pub fn request_playhead() {
     PENDING_PLAYHEAD_REQUEST.store(true, Ordering::Relaxed);
 }
@@ -211,8 +211,8 @@ pub fn any_request_pending() -> bool {
 ///
 /// `cues` is the complete flat list `(number, name)` in display order.
 /// Addresses sent:
-///   `/inkue/cues/count    <int>`    — total number of cues
-///   `/inkue/cues/options  <string>` — JSON `[["num","num — name"],...]`
+///   `/cued/cues/count    <int>`    — total number of cues
+///   `/cued/cues/options  <string>` — JSON `[["num","num — name"],...]`
 ///                                      ready for use as a `dropdown` values
 ///                                      property in Open Stage Control.
 pub fn send_cue_list(cues: &[(String, String)]) {
@@ -234,20 +234,20 @@ pub fn send_cue_list(cues: &[(String, String)]) {
     let json = format!("[{}]", entries.join(","));
 
     send_messages(&[
-        ("/inkue/cues/count",   rosc::OscType::Int(cues.len() as i32)),
-        ("/inkue/cues/options", rosc::OscType::String(json)),
+        ("/cued/cues/count",   rosc::OscType::Int(cues.len() as i32)),
+        ("/cued/cues/options", rosc::OscType::String(json)),
     ]);
 }
 
 /// Send the playhead (next cue to GO) info to the configured destination.
 ///
 /// Addresses:
-///   `/inkue/playhead/number  <string>`
-///   `/inkue/playhead/name    <string>`
+///   `/cued/playhead/number  <string>`
+///   `/cued/playhead/name    <string>`
 pub fn send_playhead(number: &str, name: &str) {
     send_messages(&[
-        ("/inkue/playhead/number", rosc::OscType::String(number.to_owned())),
-        ("/inkue/playhead/name",   rosc::OscType::String(name.to_owned())),
+        ("/cued/playhead/number", rosc::OscType::String(number.to_owned())),
+        ("/cued/playhead/name",   rosc::OscType::String(name.to_owned())),
     ]);
 }
 

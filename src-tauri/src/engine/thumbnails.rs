@@ -25,7 +25,7 @@ const RAW_FALLBACK_MAX_BYTES: u64 = 10 * 1024 * 1024;
 
 fn cache_dir() -> PathBuf {
     crate::machine_config::config_base_dir()
-        .join("Inkue")
+        .join("Cued")
         .join("thumbnails")
 }
 
@@ -136,7 +136,7 @@ pub fn video_filmstrip(
     // `frames=tiles` the strip covers ~the whole file.
     let step_secs = (duration.as_secs_f64() / tiles as f64).max(0.1);
 
-    let out_dir = std::env::temp_dir().join(format!("inkue-strip-{}", uuid::Uuid::new_v4()));
+    let out_dir = std::env::temp_dir().join(format!("cued-strip-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&out_dir)?;
     let result = render_frames_into(lib, path, &out_dir, &[
         ("frames", &tiles.to_string()),
@@ -197,7 +197,7 @@ pub fn video_filmstrip_range(
     }
 
     let step_secs = ((end_s - start_s) / tiles as f64).max(0.033);
-    let out_dir = std::env::temp_dir().join(format!("inkue-strip-{}", uuid::Uuid::new_v4()));
+    let out_dir = std::env::temp_dir().join(format!("cued-strip-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&out_dir)?;
     let result = render_frames_into(lib, path, &out_dir, &[
         ("frames", &tiles.to_string()),
@@ -227,7 +227,7 @@ pub fn video_filmstrip_range(
 fn render_one_frame(lib: &MpvLib, path: &Path, seek_into: bool) -> Result<Vec<u8>> {
     // Unique temp dir per request: vo=image names files 00000001.jpg, so
     // concurrent generations must not share an outdir.
-    let out_dir = std::env::temp_dir().join(format!("inkue-thumb-{}", uuid::Uuid::new_v4()));
+    let out_dir = std::env::temp_dir().join(format!("cued-thumb-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&out_dir)?;
     let result = render_one_frame_into(lib, path, seek_into, &out_dir);
     let _ = std::fs::remove_dir_all(&out_dir);
@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn cache_key_is_stable_for_unchanged_file() {
-        let dir = std::env::temp_dir().join("inkue-thumb-test-stable");
+        let dir = std::env::temp_dir().join("cued-thumb-test-stable");
         let _ = std::fs::create_dir_all(&dir);
         let f = dir.join("a.bin");
         std::fs::write(&f, b"hello").unwrap();
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn cache_key_changes_when_size_changes() {
-        let dir = std::env::temp_dir().join("inkue-thumb-test-size");
+        let dir = std::env::temp_dir().join("cued-thumb-test-size");
         let _ = std::fs::create_dir_all(&dir);
         let f = dir.join("a.bin");
         std::fs::write(&f, b"hello").unwrap();
@@ -372,7 +372,7 @@ mod tests {
 
     #[test]
     fn cache_key_differs_per_path() {
-        let dir = std::env::temp_dir().join("inkue-thumb-test-path");
+        let dir = std::env::temp_dir().join("cued-thumb-test-path");
         let _ = std::fs::create_dir_all(&dir);
         let (fa, fb) = (dir.join("a.bin"), dir.join("b.bin"));
         std::fs::write(&fa, b"same").unwrap();

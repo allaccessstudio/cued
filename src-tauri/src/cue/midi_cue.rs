@@ -2,7 +2,8 @@
 //!
 //! All messages are dispatched synchronously at GO.  The cue completes
 //! instantly.  Supported message types: Note On, Note Off, Control Change,
-//! Program Change.
+//! Program Change, Key (poly) Pressure, Channel Pressure, Pitch Bend,
+//! MIDI Show Control (MSC) and raw System Exclusive.
 
 use std::time::{Duration, Instant};
 
@@ -29,7 +30,72 @@ pub enum MidiMessageType {
     NoteOff,
     ControlChange,
     ProgramChange,
+    /// Polyphonic key pressure (aftertouch): note + pressure.
+    KeyPressure,
+    /// Channel pressure (aftertouch): one pressure value.
+    ChannelPressure,
+    /// Pitch bend, 14-bit, carried in [`MidiMessage::bend`].
+    PitchBend,
+    /// MIDI Show Control (a Universal Real-Time SysEx), see the `msc_*` fields.
+    Msc,
+    /// Raw System Exclusive, carried as hex in [`MidiMessage::sysex_hex`].
+    Sysex,
 }
+
+/// MIDI Show Control command bytes (MSC 1.0, §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MscCommand {
+    #[default]
+    Go,
+    Stop,
+    Resume,
+    Load,
+    Set,
+    Fire,
+    AllOff,
+    Restore,
+    Reset,
+    GoOff,
+}
+
+impl MscCommand {
+    /// The command byte on the wire.
+    pub fn byte(self) -> u8 {
+        match self {
+            MscCommand::Go => 0x01,
+            MscCommand::Stop => 0x02,
+            MscCommand::Resume => 0x03,
+            MscCommand::Load => 0x05,
+            MscCommand::Set => 0x06,
+            MscCommand::Fire => 0x07,
+            MscCommand::AllOff => 0x08,
+            MscCommand::Restore => 0x09,
+            MscCommand::Reset => 0x0A,
+            MscCommand::GoOff => 0x0B,
+        }
+    }
+
+    /// Command from its wire byte (as QLab stores it).
+    pub fn from_byte(byte: u8) -> Option<Self> {
+        Some(match byte {
+            0x01 => MscCommand::Go,
+            0x02 => MscCommand::Stop,
+            0x03 => MscCommand::Resume,
+            0x05 => MscCommand::Load,
+            0x06 => MscCommand::Set,
+            0x07 => MscCommand::Fire,
+            0x08 => MscCommand::AllOff,
+            0x09 => MscCommand::Restore,
+            0x0A => MscCommand::Reset,
+            0x0B => MscCommand::GoOff,
+            _ => return None,
+        })
+    }
+}
+
+fn default_msc_device() -> u8 { 0x7F }
+fn default_msc_format() -> u8 { 0x01 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MidiMessage {
@@ -42,20 +108,145 @@ pub struct MidiMessage {
     pub data1: u8,
     /// Velocity / CC value (0–127).  Unused for Program Change.
     pub data2: u8,
+    /// Pitch bend, −8192 … +8191 (0 = centre).
+    #[serde(default)]
+    pub bend: i16,
+    /// MSC device ID, 0–127 (127 = all-call).
+    #[serde(default = "default_msc_device")]
+    pub msc_device_id: u8,
+    /// MSC command format (0x01 lighting, 0x10 sound, 0x7F all types, …).
+    #[serde(default = "default_msc_format")]
+    pub msc_command_format: u8,
+    /// MSC command.
+    #[serde(default)]
+    pub msc_command: MscCommand,
+    /// MSC Q number, Q list and Q path (digits and '.'; empty = omitted).
+    #[serde(default)]
+    pub msc_q_number: String,
+    #[serde(default)]
+    pub msc_q_list: String,
+    #[serde(default)]
+    pub msc_q_path: String,
+    /// MSC FIRE macro number (0–127).
+    #[serde(default)]
+    pub msc_macro: u8,
+    /// MSC SET control number (0–16383) and value (0–16383).
+    #[serde(default)]
+    pub msc_control: u16,
+    #[serde(default)]
+    pub msc_value: u16,
+    /// Raw SysEx bytes as hex (`F0 … F7`; the framing bytes are added if absent).
+    #[serde(default)]
+    pub sysex_hex: String,
 }
 
 impl MidiMessage {
+    /// A plain voice message (no MSC / SysEx payload).
+    pub fn voice(port_name: String, message_type: MidiMessageType, channel: u8, data1: u8, data2: u8) -> Self {
+        Self {
+            port_name,
+            message_type,
+            channel,
+            data1,
+            data2,
+            bend: 0,
+            msc_device_id: default_msc_device(),
+            msc_command_format: default_msc_format(),
+            msc_command: MscCommand::Go,
+            msc_q_number: String::new(),
+            msc_q_list: String::new(),
+            msc_q_path: String::new(),
+            msc_macro: 0,
+            msc_control: 0,
+            msc_value: 0,
+            sysex_hex: String::new(),
+        }
+    }
+
+    /// The bytes on the wire.  An unparsable SysEx yields an empty vector
+    /// (nothing is sent) — see [`parse_sysex_hex`].
     pub fn to_bytes(&self) -> Vec<u8> {
         let ch = self.channel.saturating_sub(1) & 0x0F;
         let d1 = self.data1 & 0x7F;
         let d2 = self.data2 & 0x7F;
         match self.message_type {
-            MidiMessageType::NoteOff       => vec![0x80 | ch, d1, d2],
-            MidiMessageType::NoteOn        => vec![0x90 | ch, d1, d2],
-            MidiMessageType::ControlChange => vec![0xB0 | ch, d1, d2],
-            MidiMessageType::ProgramChange => vec![0xC0 | ch, d1],
+            MidiMessageType::NoteOff         => vec![0x80 | ch, d1, d2],
+            MidiMessageType::NoteOn          => vec![0x90 | ch, d1, d2],
+            MidiMessageType::KeyPressure     => vec![0xA0 | ch, d1, d2],
+            MidiMessageType::ControlChange   => vec![0xB0 | ch, d1, d2],
+            MidiMessageType::ProgramChange   => vec![0xC0 | ch, d1],
+            MidiMessageType::ChannelPressure => vec![0xD0 | ch, d1],
+            MidiMessageType::PitchBend => {
+                let raw = (i32::from(self.bend).clamp(-8192, 8191) + 8192) as u16;
+                vec![0xE0 | ch, (raw & 0x7F) as u8, ((raw >> 7) & 0x7F) as u8]
+            }
+            MidiMessageType::Msc => self.msc_bytes(),
+            MidiMessageType::Sysex => parse_sysex_hex(&self.sysex_hex).unwrap_or_default(),
         }
     }
+
+    /// `F0 7F <dev> 02 <fmt> <cmd> <data> F7` (MSC 1.0).
+    fn msc_bytes(&self) -> Vec<u8> {
+        let mut out = vec![0xF0, 0x7F, self.msc_device_id & 0x7F, 0x02,
+                           self.msc_command_format & 0x7F, self.msc_command.byte()];
+        match self.msc_command {
+            MscCommand::Go | MscCommand::Stop | MscCommand::Resume
+            | MscCommand::Load | MscCommand::GoOff => {
+                // Q number, then Q list, then Q path, each 00-delimited; a
+                // later field needs every earlier one present.
+                let fields = [&self.msc_q_number, &self.msc_q_list, &self.msc_q_path];
+                let last = fields.iter().rposition(|f| !msc_ascii(f).is_empty());
+                if let Some(last) = last {
+                    for (i, field) in fields.iter().enumerate().take(last + 1) {
+                        if i > 0 {
+                            out.push(0x00);
+                        }
+                        out.extend(msc_ascii(field));
+                    }
+                }
+            }
+            MscCommand::Set => {
+                let c = self.msc_control.min(0x3FFF);
+                let v = self.msc_value.min(0x3FFF);
+                out.extend([(c & 0x7F) as u8, (c >> 7) as u8, (v & 0x7F) as u8, (v >> 7) as u8]);
+            }
+            MscCommand::Fire => out.push(self.msc_macro & 0x7F),
+            MscCommand::AllOff | MscCommand::Restore | MscCommand::Reset => {}
+        }
+        out.push(0xF7);
+        out
+    }
+}
+
+/// MSC cue fields carry ASCII digits and '.' only.
+fn msc_ascii(field: &str) -> Vec<u8> {
+    field.trim().bytes().filter(|b| b.is_ascii_digit() || *b == b'.').collect()
+}
+
+/// Parse a hex SysEx string ("F0 41 10 … F7", separators optional).
+///
+/// Adds the `F0`/`F7` framing when missing.  Returns `None` when the text is
+/// not hex, or a data byte has its top bit set (that would corrupt the stream).
+pub fn parse_sysex_hex(text: &str) -> Option<Vec<u8>> {
+    let digits: String = text.chars().filter(|c| !c.is_whitespace() && *c != ',' && *c != ':').collect();
+    let digits = digits.replace("0x", "").replace("0X", "");
+    if digits.is_empty() || !digits.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(digits.len() / 2 + 2);
+    for i in (0..digits.len()).step_by(2) {
+        bytes.push(u8::from_str_radix(digits.get(i..i + 2)?, 16).ok()?);
+    }
+    if bytes.first() != Some(&0xF0) {
+        bytes.insert(0, 0xF0);
+    }
+    if bytes.last() != Some(&0xF7) {
+        bytes.push(0xF7);
+    }
+    if bytes[1..bytes.len() - 1].iter().any(|b| *b > 0x7F) {
+        return None;
+    }
+    Some(bytes)
 }
 
 // ---------------------------------------------------------------------------
@@ -68,7 +259,7 @@ pub fn send_midi_messages(messages: &[MidiMessage]) {
     if messages.is_empty() {
         return;
     }
-    let mut midi_out = match midir::MidiOutput::new("Inkue") {
+    let mut midi_out = match midir::MidiOutput::new("Cued") {
         Ok(m) => m,
         Err(e) => {
             log::warn!("MIDI: failed to create output: {e}");
@@ -93,9 +284,15 @@ pub fn send_midi_messages(messages: &[MidiMessage]) {
             continue;
         };
 
-        match midi_out.connect(&port, "inkue") {
+        let bytes = msg.to_bytes();
+        if bytes.is_empty() {
+            log::warn!("MIDI: message on '{}' has no valid bytes (bad SysEx hex?) — not sent", msg.port_name);
+            continue;
+        }
+
+        match midi_out.connect(&port, "cued") {
             Ok(mut conn) => {
-                if let Err(e) = conn.send(&msg.to_bytes()) {
+                if let Err(e) = conn.send(&bytes) {
                     log::warn!("MIDI send failed on '{}': {e}", msg.port_name);
                     crate::health::set(crate::health::HealthAlert::new(
                         &alert_key,
@@ -241,6 +438,9 @@ impl Cue for MidiCue {
             issues.push(CueIssue::warning("No MIDI messages"));
         }
         for msg in &self.messages {
+            if msg.message_type == MidiMessageType::Sysex && parse_sysex_hex(&msg.sysex_hex).is_none() {
+                issues.push(CueIssue::error("SysEx message is not valid hex (7-bit data bytes)"));
+            }
             if msg.port_name.is_empty() {
                 issues.push(CueIssue::warning("MIDI port not configured"));
             } else if !ctx.midi_ports.iter().any(|p| p == &msg.port_name) {
@@ -339,49 +539,25 @@ mod tests {
 
     #[test]
     fn note_on_bytes() {
-        let msg = MidiMessage {
-            port_name: String::new(),
-            message_type: MidiMessageType::NoteOn,
-            channel: 1,
-            data1: 60,
-            data2: 127,
-        };
+        let msg = MidiMessage::voice(String::new(), MidiMessageType::NoteOn, 1, 60, 127);
         assert_eq!(msg.to_bytes(), vec![0x90, 60, 127]);
     }
 
     #[test]
     fn note_on_channel_16() {
-        let msg = MidiMessage {
-            port_name: String::new(),
-            message_type: MidiMessageType::NoteOn,
-            channel: 16,
-            data1: 60,
-            data2: 64,
-        };
+        let msg = MidiMessage::voice(String::new(), MidiMessageType::NoteOn, 16, 60, 64);
         assert_eq!(msg.to_bytes(), vec![0x9F, 60, 64]);
     }
 
     #[test]
     fn program_change_two_bytes() {
-        let msg = MidiMessage {
-            port_name: String::new(),
-            message_type: MidiMessageType::ProgramChange,
-            channel: 1,
-            data1: 5,
-            data2: 0,
-        };
+        let msg = MidiMessage::voice(String::new(), MidiMessageType::ProgramChange, 1, 5, 0);
         assert_eq!(msg.to_bytes(), vec![0xC0, 5]);
     }
 
     #[test]
     fn control_change_bytes() {
-        let msg = MidiMessage {
-            port_name: String::new(),
-            message_type: MidiMessageType::ControlChange,
-            channel: 3,
-            data1: 7,
-            data2: 100,
-        };
+        let msg = MidiMessage::voice(String::new(), MidiMessageType::ControlChange, 3, 7, 100);
         assert_eq!(msg.to_bytes(), vec![0xB2, 7, 100]);
     }
 
@@ -402,20 +578,12 @@ mod tests {
 
         let mut cue = MidiCue::new();
         // A port that is not present on this machine → an error.
-        cue.messages.push(MidiMessage {
-            port_name: "Ghost Port".to_string(),
-            message_type: MidiMessageType::NoteOn,
-            channel: 1, data1: 60, data2: 100,
-        });
+        cue.messages.push(MidiMessage::voice("Ghost Port".to_string(), MidiMessageType::NoteOn, 1, 60, 100));
         let issues = cue.validate(&ctx);
         assert!(issues.iter().any(|i| i.severity == Severity::Error));
 
         // A present port → no issue.
-        cue.messages = vec![MidiMessage {
-            port_name: "Real Port".to_string(),
-            message_type: MidiMessageType::NoteOn,
-            channel: 1, data1: 60, data2: 100,
-        }];
+        cue.messages = vec![MidiMessage::voice("Real Port".to_string(), MidiMessageType::NoteOn, 1, 60, 100)];
         assert!(cue.validate(&ctx).is_empty());
     }
 
@@ -424,13 +592,7 @@ mod tests {
         let factory = MidiCueFactory;
         let mut cue = MidiCue::new();
         cue.set_name("My MIDI".to_string());
-        cue.messages.push(MidiMessage {
-            port_name: "Test Port".to_string(),
-            message_type: MidiMessageType::NoteOn,
-            channel: 1,
-            data1: 60,
-            data2: 100,
-        });
+        cue.messages.push(MidiMessage::voice("Test Port".to_string(), MidiMessageType::NoteOn, 1, 60, 100));
 
         let json = cue.serialize();
         assert_eq!(json["name"], "My MIDI");
@@ -439,6 +601,78 @@ mod tests {
         let rebuilt = factory.from_json(json).unwrap();
         assert_eq!(rebuilt.name(), "My MIDI");
         assert_eq!(rebuilt.cue_type(), CueType::Midi);
+    }
+
+    #[test]
+    fn pitch_bend_is_14_bit_lsb_first() {
+        let mut msg = MidiMessage::voice(String::new(), MidiMessageType::PitchBend, 1, 0, 0);
+        assert_eq!(msg.to_bytes(), vec![0xE0, 0x00, 0x40], "centre");
+        msg.bend = 8191;
+        assert_eq!(msg.to_bytes(), vec![0xE0, 0x7F, 0x7F]);
+        msg.bend = -8192;
+        assert_eq!(msg.to_bytes(), vec![0xE0, 0x00, 0x00]);
+    }
+
+    #[test]
+    fn pressure_messages() {
+        let msg = MidiMessage::voice(String::new(), MidiMessageType::KeyPressure, 2, 60, 90);
+        assert_eq!(msg.to_bytes(), vec![0xA1, 60, 90]);
+        let msg = MidiMessage::voice(String::new(), MidiMessageType::ChannelPressure, 2, 90, 0);
+        assert_eq!(msg.to_bytes(), vec![0xD1, 90]);
+    }
+
+    #[test]
+    fn msc_go_with_q_number_and_list() {
+        let mut msg = MidiMessage::voice(String::new(), MidiMessageType::Msc, 1, 0, 0);
+        msg.msc_device_id = 1;
+        msg.msc_command_format = 0x01;
+        msg.msc_q_number = "12.5".into();
+        msg.msc_q_list = "2".into();
+        assert_eq!(
+            msg.to_bytes(),
+            vec![0xF0, 0x7F, 0x01, 0x02, 0x01, 0x01, b'1', b'2', b'.', b'5', 0x00, b'2', 0xF7]
+        );
+    }
+
+    #[test]
+    fn msc_go_without_cue_and_all_off() {
+        let mut msg = MidiMessage::voice(String::new(), MidiMessageType::Msc, 1, 0, 0);
+        assert_eq!(msg.to_bytes(), vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x01, 0xF7]);
+        msg.msc_command = MscCommand::AllOff;
+        assert_eq!(msg.to_bytes(), vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x08, 0xF7]);
+    }
+
+    #[test]
+    fn msc_set_and_fire() {
+        let mut msg = MidiMessage::voice(String::new(), MidiMessageType::Msc, 1, 0, 0);
+        msg.msc_command = MscCommand::Set;
+        msg.msc_control = 200;
+        msg.msc_value = 1000;
+        assert_eq!(msg.to_bytes(), vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x06, 72, 1, 104, 7, 0xF7]);
+        msg.msc_command = MscCommand::Fire;
+        msg.msc_macro = 9;
+        assert_eq!(msg.to_bytes(), vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x07, 9, 0xF7]);
+    }
+
+    #[test]
+    fn sysex_hex_parsing() {
+        assert_eq!(parse_sysex_hex("F0 41 10 F7"), Some(vec![0xF0, 0x41, 0x10, 0xF7]));
+        assert_eq!(parse_sysex_hex("41,10"), Some(vec![0xF0, 0x41, 0x10, 0xF7]), "framing added");
+        assert_eq!(parse_sysex_hex("F0 41 9"), None, "odd digit count");
+        assert_eq!(parse_sysex_hex("F0 80 F7"), None, "8-bit data byte");
+        assert_eq!(parse_sysex_hex("zz"), None);
+        let mut msg = MidiMessage::voice(String::new(), MidiMessageType::Sysex, 1, 0, 0);
+        msg.sysex_hex = "nonsense".into();
+        assert!(msg.to_bytes().is_empty(), "bad hex sends nothing");
+    }
+
+    #[test]
+    fn old_messages_without_new_fields_still_load() {
+        let msg: MidiMessage = serde_json::from_value(json!({
+            "port_name": "P", "message_type": "note_on", "channel": 1, "data1": 60, "data2": 1
+        })).unwrap();
+        assert_eq!(msg.msc_device_id, 0x7F);
+        assert_eq!(msg.to_bytes(), vec![0x90, 60, 1]);
     }
 
     #[test]

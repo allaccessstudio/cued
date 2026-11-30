@@ -2,7 +2,7 @@
 //!
 //! - **Windows / Linux** — one `winit 0.30` event loop for the whole process
 //!   serves every output window.  winit allows a single `EventLoop` per
-//!   process, so it runs on a dedicated thread (`inkue-output-window`) and
+//!   process, so it runs on a dedicated thread (`cued-output-window`) and
 //!   windows are created on request through an [`EventLoopProxy`].
 //! - **macOS** — winit cannot be used (its `EventLoop` needs the AppKit main
 //!   thread that Tauri's `NSApplication` already owns); see `macos_window.rs`,
@@ -33,7 +33,7 @@ pub(super) use winit_backend::{create_window, NativeWindow};
 
 /// The title of an output's window (taskbar, Alt-Tab, Mission Control).
 pub(super) fn window_title(output_name: &str) -> String {
-    format!("Inkue Output — {output_name}")
+    format!("Cued Output — {output_name}")
 }
 
 /// Whether a new output window can be built from the calling thread without
@@ -460,15 +460,15 @@ mod winit_backend {
         // With a *native Wayland* EGL surface, Mesa's `eglSwapBuffers` blocks on
         // the compositor's frame callback regardless of the swap interval, which
         // serialises this output window's render-thread GL with WebKitGTK's UI
-        // compositing on the same iGPU — the Inkue UI then crawls for the entire
+        // compositing on the same iGPU — the Cued UI then crawls for the entire
         // duration of video playback (the failure the operator reported).
         // XWayland's X11/DRI EGL path honours `SwapInterval::DontWait` and keeps
         // the two GL clients decoupled, so the UI stays fluid while a video plays.
         //
         // X11 is selected only when `libxkbcommon-x11` is present (winit panics
         // otherwise); otherwise we fall back to native Wayland so the app still
-        // runs.  Override with `INKUE_OUTPUT_BACKEND=wayland` for A/B testing.
-        let force_wayland = std::env::var("INKUE_OUTPUT_BACKEND").as_deref() == Ok("wayland");
+        // runs.  Override with `CUED_OUTPUT_BACKEND=wayland` for A/B testing.
+        let force_wayland = std::env::var("CUED_OUTPUT_BACKEND").as_deref() == Ok("wayland");
         let use_x11 = !force_wayland && x11_xkb_available();
 
         let mut b = EventLoop::<UserEvent>::with_user_event();
@@ -482,7 +482,7 @@ mod winit_backend {
             EventLoopBuilderExtWayland::with_any_thread(&mut b, true);
             if force_wayland {
                 log::info!(
-                    "[render] output window backend: native Wayland (forced via INKUE_OUTPUT_BACKEND)"
+                    "[render] output window backend: native Wayland (forced via CUED_OUTPUT_BACKEND)"
                 );
             } else {
                 log::warn!(
@@ -508,7 +508,7 @@ mod winit_backend {
         let (ready_tx, ready_rx) = channel::<Result<EventLoopProxy<UserEvent>>>();
         let app_handle = app_handle.clone();
         std::thread::Builder::new()
-            .name("inkue-output-window".into())
+            .name("cued-output-window".into())
             .spawn(move || {
                 let event_loop = match build_event_loop() {
                     Ok(el) => el,

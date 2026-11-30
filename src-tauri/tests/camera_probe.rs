@@ -1,4 +1,4 @@
-//! Manual probe: prints the capture devices Inkue's own enumeration sees.
+//! Manual probe: prints the capture devices Cued's own enumeration sees.
 //!
 //! `#[ignore]` — needs real hardware (or a virtual camera like OBS's) and is
 //! meant for interactive verification, not CI:
@@ -10,7 +10,7 @@
 #[test]
 #[ignore = "manual probe — requires a physical or virtual camera"]
 fn print_camera_devices() {
-    let devices = inkue_lib::engine::camera_enum::list_camera_devices();
+    let devices = cued_lib::engine::camera_enum::list_camera_devices();
     println!("--- {} capture device(s) found ---", devices.len());
     for d in &devices {
         println!("id: {:?}  name: {:?}", d.id, d.name);

@@ -10,9 +10,9 @@
 //!
 //! | Thread                    | Role |
 //! |---------------------------|------|
-//! | `inkue-output-window`    | (Windows/Linux only, **one for all outputs**) winit EventLoop + window events |
-//! | `inkue-output-render`    | glutin context + `mpv_render_context` + render loop of one output |
-//! | `inkue-output-mpv-events`| overlay context log / diagnostics |
+//! | `cued-output-window`    | (Windows/Linux only, **one for all outputs**) winit EventLoop + window events |
+//! | `cued-output-render`    | glutin context + `mpv_render_context` + render loop of one output |
+//! | `cued-output-mpv-events`| overlay context log / diagnostics |
 
 use std::ffi::{CStr, CString, c_void};
 use std::num::NonZeroU32;
@@ -88,7 +88,7 @@ pub(super) fn init(
     // watch for errors on a background watcher thread.
     #[cfg(target_os = "macos")]
     std::thread::Builder::new()
-        .name("inkue-render-watcher".into())
+        .name("cued-render-watcher".into())
         .spawn(move || match ready_rx.recv() {
             Ok(Ok(())) => log::info!("[render] macOS GL context ready"),
             Ok(Err(e)) => log::error!("[render] macOS GL init failed: {e}"),
@@ -116,7 +116,7 @@ fn spawn_render_thread(
     ready_tx: std::sync::mpsc::Sender<Result<()>>,
 ) -> Result<std::thread::JoinHandle<()>> {
     std::thread::Builder::new()
-        .name("inkue-output-render".into())
+        .name("cued-output-render".into())
         .spawn(move || {
             let label = output.name();
             if let Err(e) = render_thread_main(output, handles, lib, mpv_ctx, ready_tx) {
@@ -219,7 +219,7 @@ fn render_thread_main(
     // Do NOT switch Linux to SwapInterval::Wait(1): on Mesa/Wayland with a weak
     // shared-memory iGPU, blocking inside eglSwapBuffers holds a driver lock for the
     // whole vblank wait, serialising this render thread's GL with WebKitGTK's
-    // compositing on the main thread — which starved the Inkue UI to ~1 fps for the
+    // compositing on the main thread — which starved the Cued UI to ~1 fps for the
     // entire duration of video playback (regression seen 2026-06; reverted). Under a
     // VM with an emulated vblank the same block can stall the whole desktop.
     if let Err(e) = surface.set_swap_interval(&ctx, SwapInterval::DontWait) {
@@ -285,13 +285,13 @@ fn render_thread_main(
     let mut pingpong: [Option<WarpTarget>; 2] = [None, None];
     let mut mix_targets: [Option<WarpTarget>; 2] = [None, None];
 
-    // Opt-in output frame-rate cap (Linux).  `INKUE_OUTPUT_FPS=30` makes the render
+    // Opt-in output frame-rate cap (Linux).  `CUED_OUTPUT_FPS=30` makes the render
     // loop present at most ~30 fps, halving the output window's GPU compositing load so
     // a weak shared-memory iGPU keeps headroom for the WebKitGTK UI during playback.
     // Off by default (0/unset = uncapped) — it trades some video smoothness, so it is a
     // knob the operator turns on only if the UI still lags after hwdec/XWayland.
     #[cfg(target_os = "linux")]
-    let min_present_interval: Option<Duration> = std::env::var("INKUE_OUTPUT_FPS").ok()
+    let min_present_interval: Option<Duration> = std::env::var("CUED_OUTPUT_FPS").ok()
         .and_then(|s| s.trim().parse::<u32>().ok())
         .filter(|&fps| fps > 0)
         .map(|fps| Duration::from_micros(1_000_000 / fps as u64));

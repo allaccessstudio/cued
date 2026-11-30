@@ -1,5 +1,5 @@
 //! Selected network interface — one machine-level choice applied to every
-//! UDP socket Inkue opens (OSC receive/send, OSC feedback, sACN/Art-Net DMX).
+//! UDP socket Cued opens (OSC receive/send, OSC feedback, sACN/Art-Net DMX).
 //!
 //! `None` (Automatic) preserves the historical behaviour: bind to all
 //! interfaces (`0.0.0.0`) and let the OS routing table pick the egress path.

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Inkue",
+  "productName": "Cued",
   "version": "1.4.1",
-  "identifier": "com.inkue.app",
+  "identifier": "com.cued.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -15,8 +15,8 @@
     "windows": [
       {
         "label": "main",
-        "zoomHotkeysEnabled": true,
-        "title": "Inkue",
+        "zoomHotkeysEnabled": false,
+        "title": "Cued",
         "width": 1280,
         "height": 800,
         "minWidth": 900,
@@ -28,7 +28,7 @@
       },
       {
         "label": "preferences",
-        "zoomHotkeysEnabled": true,
+        "zoomHotkeysEnabled": false,
         "title": "Preferences",
         "width": 740,
         "height": 520,
@@ -40,8 +40,8 @@
       },
       {
         "label": "mixer",
-        "zoomHotkeysEnabled": true,
-        "title": "Inkue Mixer",
+        "zoomHotkeysEnabled": false,
+        "title": "Cued Mixer",
         "width": 480,
         "height": 460,
         "minWidth": 240,
@@ -54,7 +54,7 @@
       },
       {
         "label": "float-timer",
-        "title": "Inkue Timer",
+        "title": "Cued Timer",
         "width": 420,
         "height": 110,
         "decorations": false,
@@ -73,7 +73,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU5MEI3MkI2RTFEMTdCNApSV1MwRngxdUs3ZVFCUVJLMDVVOTZROG42Q3JTdysrNWlZWUl5Tnk1ZG9qU3F5Y2FQQVZTTXJkKwo=",
       "endpoints": [
-        "https://github.com/FonograF/Inkue/releases/latest/download/latest.json"
+        "https://github.com/allaccessstudio/cued/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"
@@ -83,7 +83,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "license": "GPL-3.0-or-later",
     "licenseFile": "../LICENSE",
     "icon": [

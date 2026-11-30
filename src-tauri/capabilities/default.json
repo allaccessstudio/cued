@@ -1,8 +1,10 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/schema/capability.json",
   "identifier": "default",
-  "description": "Default capability for Inkue main window",
-  "windows": ["main"],
+  "description": "Default capability for Cued main window",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "opener:default",
@@ -31,6 +33,7 @@
     "fs:scope-document-recursive",
     "fs:scope-desktop-recursive",
     "fs:scope-download-recursive",
-    "fs:scope-audio-recursive"
+    "fs:scope-audio-recursive",
+    "core:webview:allow-set-webview-zoom"
   ]
 }

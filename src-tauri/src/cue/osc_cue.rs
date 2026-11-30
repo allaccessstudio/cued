@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{
     context::{CueContext, CueEvent},
-    osc_types::{OscArg, OscMessage},
+    osc_types::OscMessage,
     traits::{Cue, CueFactory},
     types::{ContinueMode, CueColor, CueId, CueState, CueType},
 };
@@ -85,7 +85,7 @@ impl Cue for OscCue {
         for msg in &self.messages {
             if let Some(patch) = context.resolve_osc_patch(msg.patch_id) {
                 let target = format!("{}:{}", patch.ip, patch.port);
-                if let Err(e) = send_osc(&target, &msg.address, &msg.args) {
+                if let Err(e) = send_message(&target, msg) {
                     log::warn!("OSC send failed to {target}: {e}");
                 }
             } else {
@@ -147,6 +147,9 @@ impl Cue for OscCue {
             if !ctx.osc_patch_ids.contains(&msg.patch_id) {
                 issues.push(CueIssue::warning("OSC patch not found"));
             }
+            if let Err(e) = msg.to_bytes() {
+                issues.push(CueIssue::error(format!("Network message cannot be sent: {e}")));
+            }
         }
         issues
     }
@@ -173,25 +176,11 @@ impl Cue for OscCue {
 // UDP send helper
 // ---------------------------------------------------------------------------
 
-fn send_osc(target: &str, address: &str, args: &[OscArg]) -> Result<()> {
-    let osc_args: Vec<rosc::OscType> = args.iter().map(arg_to_rosc).collect();
-    let packet = rosc::OscPacket::Message(rosc::OscMessage {
-        addr: address.to_string(),
-        args: osc_args,
-    });
-    let bytes = rosc::encoder::encode(&packet)?;
+fn send_message(target: &str, msg: &OscMessage) -> Result<()> {
+    let bytes = msg.to_bytes()?;
     let socket = crate::engine::net_interface::udp_send_socket()?;
     socket.send_to(&bytes, target)?;
     Ok(())
-}
-
-fn arg_to_rosc(arg: &OscArg) -> rosc::OscType {
-    match arg {
-        OscArg::Int(i)   => rosc::OscType::Int(*i),
-        OscArg::Float(f) => rosc::OscType::Float(*f),
-        OscArg::Str(s)   => rosc::OscType::String(s.clone()),
-        OscArg::Bool(b)  => rosc::OscType::Bool(*b),
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -260,6 +249,7 @@ impl CueFactory for OscCueFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cue::osc_types::OscArg;
 
     #[test]
     fn osc_cue_serialize_roundtrip() {
@@ -270,6 +260,7 @@ mod tests {
             patch_id: Uuid::nil(),
             address: "/test/go".to_string(),
             args: vec![OscArg::Int(1)],
+            ..Default::default()
         });
 
         let json = cue.serialize();

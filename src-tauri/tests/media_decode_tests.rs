@@ -11,8 +11,8 @@ mod common;
 use std::io::Write;
 
 use common::*;
-use inkue_lib::cue::audio_cue::AudioCue;
-use inkue_lib::cue::media_decode::decode_audio_track;
+use cued_lib::cue::audio_cue::AudioCue;
+use cued_lib::cue::media_decode::decode_audio_track;
 
 fn is_non_silent(samples: &[f32]) -> bool {
     samples.iter().any(|s| s.abs() > 0.01)

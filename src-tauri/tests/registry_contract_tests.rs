@@ -10,8 +10,8 @@
 mod common;
 
 use common::*;
-use inkue_lib::cue::registry::CueRegistry;
-use inkue_lib::cue::types::CueType;
+use cued_lib::cue::registry::CueRegistry;
+use cued_lib::cue::types::CueType;
 
 #[test]
 fn registry_has_every_builtin_type() {

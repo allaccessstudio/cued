@@ -2,7 +2,7 @@
 //!
 //! **MTC** sends a continuous stream of MIDI quarter-frame messages (one per
 //! output-frame quarter, i.e., 4 × fps messages/s) to a MIDI output port.
-//! A dedicated `inkue-tc-gen` thread owns the MIDI connection and times
+//! A dedicated `cued-tc-gen` thread owns the MIDI connection and times
 //! quarter-frame messages using `std::thread::sleep`.
 //!
 //! **LTC** fills a `Vec<f32>` ring via [`super::ltc::LtcEncoder`] and feeds
@@ -85,7 +85,7 @@ impl MtcGenerator {
         let stop2 = Arc::clone(&stop);
 
         std::thread::Builder::new()
-            .name("inkue-tc-gen".into())
+            .name("cued-tc-gen".into())
             .spawn(move || mtc_gen_thread(start_pos, port_name, stop2))
             .ok()?;
 
@@ -105,7 +105,7 @@ fn mtc_gen_thread(
     stop: Arc<AtomicBool>,
 ) {
     // Open the MIDI output connection.
-    let midi_out = match midir::MidiOutput::new("Inkue-TC-Gen") {
+    let midi_out = match midir::MidiOutput::new("Cued-TC-Gen") {
         Ok(m) => m,
         Err(e) => { log::error!("TC gen: failed to create MIDI output: {e}"); return; }
     };
@@ -126,7 +126,7 @@ fn mtc_gen_thread(
     };
 
     let port_name_display = midi_out.port_name(&port).unwrap_or_default();
-    let mut conn = match midi_out.connect(&port, "inkue-tc") {
+    let mut conn = match midi_out.connect(&port, "cued-tc") {
         Ok(c) => c,
         Err(e) => { log::error!("TC gen: failed to connect to '{port_name_display}': {:?}", e.kind()); return; }
     };
@@ -192,7 +192,7 @@ impl LtcGenerator {
         let stop = Arc::new(AtomicBool::new(false));
         let stop2 = Arc::clone(&stop);
         let _ = std::thread::Builder::new()
-            .name("inkue-tc-ltc-gen".into())
+            .name("cued-tc-ltc-gen".into())
             .spawn(move || ltc_gen_thread(start_pos, sample_rate, prod, stop2));
         Self { stop }
     }

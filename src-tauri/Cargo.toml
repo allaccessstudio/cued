@@ -1,20 +1,20 @@
 [package]
-name = "inkue"
+name = "cued"
 version = "1.4.1"
 edition = "2021"
 description = "Professional, cross-platform show-control application for live events"
-authors = ["Inkue contributors"]
+authors = ["Cued contributors", "Inkue contributors (upstream)"]
 license = "GPL-3.0-or-later"
-repository = "https://github.com/FonograF/Inkue"
-homepage = "https://github.com/FonograF/Inkue"
+repository = "https://github.com/allaccessstudio/cued"
+homepage = "https://github.com/allaccessstudio/cued"
 readme = "../README.md"
 
 [lib]
-name = "inkue_lib"
+name = "cued_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
-name = "inkue"
+name = "cued"
 path = "src/main.rs"
 
 [build-dependencies]
@@ -111,7 +111,7 @@ objc2-foundation = { version = "0.2", features = ["NSGeometry"] }
 block2 = "0.5"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# `wayland` is compiled in only so the `INKUE_OUTPUT_BACKEND=wayland` escape hatch
+# `wayland` is compiled in only so the `CUED_OUTPUT_BACKEND=wayland` escape hatch
 # (render.rs) can link; the default output backend is X11/XWayland (see build_event_loop).
 glutin = { version = "0.32", features = ["egl", "glx", "x11", "wayland"] }
 # Native PipeWire host (engine/audio_host.rs), preferred over ALSA through the

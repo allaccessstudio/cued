@@ -4,12 +4,19 @@ import App from "./App";
 import { PreferencesStandalone } from "./components/Preferences/PreferencesStandalone";
 import { FloatTimerWindow } from "./windows/FloatTimer";
 import { MixerWindow } from "./windows/MixerWindow";
+import { installUiZoom } from "./lib/uiZoom";
 
 // Synchronously read window label from Tauri internals — no function call,
 // no async, no crash if the object isn't present (e.g. pure browser dev).
 const tauriLabel: string | undefined =
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (window as any).__TAURI_INTERNALS__?.metadata?.currentWindow?.label;
+
+// UI zoom (Ctrl/Cmd + wheel, Ctrl/Cmd + +/-/0) for the windows that hold an
+// interface. The float timer scales with its own window size instead.
+if (tauriLabel && tauriLabel !== "float-timer") {
+  installUiZoom(tauriLabel);
+}
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 root.render(

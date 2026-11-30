@@ -60,7 +60,7 @@ pub(super) fn destroy(output: Arc<Output>) {
 /// Run [`destroy`] on a thread of its own.
 pub(super) fn destroy_in_background(output: Arc<Output>) {
     let spawned = std::thread::Builder::new()
-        .name("inkue-output-teardown".into())
+        .name("cued-output-teardown".into())
         .spawn(move || destroy(output));
     if let Err(e) = spawned {
         log::error!("[output] could not start the teardown thread: {e}");

@@ -97,7 +97,7 @@ mod cache {
         store(enumerate(app_handle));
         let app = app_handle.clone();
         let spawned = std::thread::Builder::new()
-            .name("inkue-screen-watch".into())
+            .name("cued-screen-watch".into())
             .spawn(move || loop {
                 std::thread::sleep(REFRESH);
                 store(enumerate(&app));

@@ -4,7 +4,7 @@
 //! this repository.  Run it with
 //!
 //! ```text
-//! INKUE_QLAB_FIXTURE="C:/qlab2inkue/samples/All Cue Types.qlab5" \
+//! CUED_QLAB_FIXTURE="C:/qlab2inkue/samples/All Cue Types.qlab5" \
 //!     cargo test --test qlab_import_fixture -- --ignored
 //! ```
 
@@ -12,17 +12,17 @@ mod common;
 
 use std::path::Path;
 
-use inkue_lib::show::Workspace;
+use cued_lib::show::Workspace;
 
 fn fixture() -> Option<std::path::PathBuf> {
-    std::env::var_os("INKUE_QLAB_FIXTURE").map(Into::into)
+    std::env::var_os("CUED_QLAB_FIXTURE").map(Into::into)
 }
 
 #[test]
-#[ignore = "needs INKUE_QLAB_FIXTURE pointing at a .qlab4 / .qlab5 file"]
+#[ignore = "needs CUED_QLAB_FIXTURE pointing at a .qlab4 / .qlab5 file"]
 fn a_real_workspace_imports_and_loads_every_cue() {
-    let path = fixture().expect("set INKUE_QLAB_FIXTURE");
-    let (json, report) = inkue_lib::qlab_import::import_workspace(&path).expect("import");
+    let path = fixture().expect("set CUED_QLAB_FIXTURE");
+    let (json, report) = cued_lib::qlab_import::import_workspace(&path).expect("import");
     assert!(report.cue_count > 0, "the fixture holds cues");
 
     let registry = common::full_registry();
@@ -32,10 +32,10 @@ fn a_real_workspace_imports_and_loads_every_cue() {
 }
 
 #[test]
-#[ignore = "needs INKUE_QLAB_FIXTURE pointing at a .qlab4 / .qlab5 file"]
+#[ignore = "needs CUED_QLAB_FIXTURE pointing at a .qlab4 / .qlab5 file"]
 fn every_picture_plays_on_a_declared_output() {
-    let path = fixture().expect("set INKUE_QLAB_FIXTURE");
-    let (json, report) = inkue_lib::qlab_import::import_workspace(Path::new(&path)).expect("import");
+    let path = fixture().expect("set CUED_QLAB_FIXTURE");
+    let (json, report) = cued_lib::qlab_import::import_workspace(Path::new(&path)).expect("import");
     let document: serde_json::Value = serde_json::from_str(&json).unwrap();
     let declared: Vec<String> = document["video_outputs"]
         .as_array()
@@ -58,7 +58,7 @@ fn every_picture_plays_on_a_declared_output() {
     assert!(pictures > 0, "the fixture holds visual cues");
 }
 
-fn count(cues: &[Box<dyn inkue_lib::cue::traits::Cue>]) -> usize {
+fn count(cues: &[Box<dyn cued_lib::cue::traits::Cue>]) -> usize {
     cues.iter().map(|c| 1 + c.child_cues().map(count).unwrap_or(0)).sum()
 }
 

@@ -90,10 +90,10 @@ export function UpdateDialog() {
         }}
       >
         <div style={{ fontSize: 16, fontWeight: 700, color: "var(--wc-text-bright)", marginBottom: 4 }}>
-          Update available — Inkue v{version}
+          Update available — Cued v{version}
         </div>
         <div style={{ fontSize: 12, color: "var(--wc-text-muted)", marginBottom: 16 }}>
-          The update is downloaded and installed in place; Inkue restarts when it is done.
+          The update is downloaded and installed in place; Cued restarts when it is done.
         </div>
 
         {notes && (
@@ -128,7 +128,7 @@ export function UpdateDialog() {
             </div>
             <div style={{ fontSize: 11, color: "var(--wc-text-muted)", marginTop: 6 }}>
               {status === "installing"
-                ? "Installing… Inkue will restart."
+                ? "Installing… Cued will restart."
                 : progress === null
                   ? "Downloading…"
                   : `Downloading… ${Math.round(progress * 100)}%`}

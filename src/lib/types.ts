@@ -110,7 +110,7 @@ export interface ImportedCue {
   qlab_class: string;
   cue_number: string | null;
   cue_name: string;
-  inkue_type: string;
+  cued_type: string;
   /** Set when the cue could not be represented faithfully. */
   note: string | null;
 }
@@ -451,17 +451,39 @@ export interface CameraCueData extends CueSummary {
 // MIDI types
 // ---------------------------------------------------------------------------
 
-export type MidiMessageType = "note_on" | "note_off" | "control_change" | "program_change";
+export type MidiMessageType =
+  | "note_on" | "note_off" | "control_change" | "program_change"
+  | "key_pressure" | "channel_pressure" | "pitch_bend" | "msc" | "sysex";
+
+/** MIDI Show Control command (MSC 1.0). */
+export type MscCommand =
+  | "go" | "stop" | "resume" | "load" | "set" | "fire"
+  | "all_off" | "restore" | "reset" | "go_off";
 
 export interface MidiMessage {
   port_name: string;
   message_type: MidiMessageType;
   /** MIDI channel 1–16 */
   channel: number;
-  /** Note / CC number / program (0–127) */
+  /** Note / CC number / program / pressure (0–127) */
   data1: number;
-  /** Velocity / CC value (0–127); unused for program_change */
+  /** Velocity / CC value / key pressure (0–127) */
   data2: number;
+  /** Pitch bend −8192 … 8191 (pitch_bend only) */
+  bend?: number;
+  /** MSC device ID 0–127 (127 = all-call) */
+  msc_device_id?: number;
+  /** MSC command format (1 lighting, 16 sound, 127 all, …) */
+  msc_command_format?: number;
+  msc_command?: MscCommand;
+  msc_q_number?: string;
+  msc_q_list?: string;
+  msc_q_path?: string;
+  msc_macro?: number;
+  msc_control?: number;
+  msc_value?: number;
+  /** Raw SysEx as hex (sysex only) */
+  sysex_hex?: string;
 }
 
 /** Full cue data returned by get_cue for a MIDI Cue. */
@@ -670,10 +692,17 @@ export type OscArg =
   | { type: "str";   value: string }
   | { type: "bool";  value: boolean };
 
+/** What a Network-cue message sends: OSC, or a raw UDP datagram. */
+export type NetMessageKind = "osc" | "udp_text" | "udp_hex";
+
 export interface OscMessage {
   patch_id: string;
   address: string;
   args: OscArg[];
+  /** Defaults to "osc" when absent (older workspaces). */
+  kind?: NetMessageKind;
+  /** Raw UDP payload — text (with \r \n \xHH escapes) or hex, per `kind`. */
+  payload?: string;
 }
 
 export interface OscPatch {
@@ -696,7 +725,7 @@ export interface OscReceiveConfig {
   feedback_enabled: boolean;
   feedback_host: string;
   feedback_port: number;
-  /** Send rate (Hz) for /inkue/cue/{i}/progress|elapsed|remaining|duration.
+  /** Send rate (Hz) for /cued/cue/{i}/progress|elapsed|remaining|duration.
    *  0 disables progress feedback. */
   feedback_progress_hz: number;
 }
@@ -862,7 +891,7 @@ export interface TcMachineConfig {
 
 export type AudioBackend = "wasapi_shared" | "wasapi_exclusive" | "asio";
 
-/** Hardware-specific settings — stored in %APPDATA%\Inkue\audio.json, not in the workspace. */
+/** Hardware-specific settings — stored in %APPDATA%\Cued\audio.json, not in the workspace. */
 export interface MachineAudioConfig {
   backend: AudioBackend;
   device_id: string | null;
@@ -885,7 +914,7 @@ export const DEFAULT_MACHINE_AUDIO_CONFIG: MachineAudioConfig = {
   asio_out_pair: 0,
 };
 
-/** Show-specific audio defaults — travel with the .inkue workspace file. */
+/** Show-specific audio defaults — travel with the .cued workspace file. */
 export interface AudioPreferences {
   default_volume_db: number;
   default_fade_out_ms: number;

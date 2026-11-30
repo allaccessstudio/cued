@@ -3,7 +3,7 @@
 //! A fade needs **two** shapes, not one: an envelope that sounds natural going
 //! up is not the one that sounds natural coming down. QLab stores an `upShape`
 //! and a `downShape` with a lock that mirrors them; [`FadeShapes`] is the same
-//! idea. Inkue previously derived the falling curve by inverting the rising
+//! idea. Cued previously derived the falling curve by inverting the rising
 //! one, which is exactly the locked case.
 //!
 //! Everything here is normalised **progress**: `sample(t)` answers "how far
@@ -50,7 +50,7 @@ pub enum CurveKind {
     /// Ease-in, ease-out. The default, and what most fades should use.
     #[default]
     SCurve,
-    /// Inkue's original exponential shape, kept so existing shows load
+    /// Cued's original exponential shape, kept so existing shows load
     /// unchanged.
     Exponential,
     /// Mathematically shaped by [`CurveShape::intensity`]: 0 is linear,

@@ -862,10 +862,10 @@ function OscContent({
         </Row>
         <Row label="Address reference">
           <div style={{ flex: 1, fontSize: 11, color: "var(--wc-text-muted)", lineHeight: 1.6 }}>
-            <code style={{ fontFamily: "monospace" }}>/inkue/go</code> · <code>/inkue/stop</code> · <code>/inkue/hardstop</code><br />
-            <code>/inkue/pause</code> · <code>/inkue/resume</code><br />
-            <code>/inkue/cue/&#123;n&#125;/go</code> · <code>/inkue/cue/&#123;n&#125;/select</code> · <code>/inkue/cue/&#123;n&#125;/stop</code><br />
-            <code>/inkue/cue/&#123;n&#125;/seek &lt;s&gt;</code> · <code>…/seek/relative &lt;±s&gt;</code> · <code>…/seek/percent &lt;0..1&gt;</code>
+            <code style={{ fontFamily: "monospace" }}>/cued/go</code> · <code>/cued/stop</code> · <code>/cued/hardstop</code><br />
+            <code>/cued/pause</code> · <code>/cued/resume</code><br />
+            <code>/cued/cue/&#123;n&#125;/go</code> · <code>/cued/cue/&#123;n&#125;/select</code> · <code>/cued/cue/&#123;n&#125;/stop</code><br />
+            <code>/cued/cue/&#123;n&#125;/seek &lt;s&gt;</code> · <code>…/seek/relative &lt;±s&gt;</code> · <code>…/seek/percent &lt;0..1&gt;</code>
           </div>
         </Row>
       </Section>
@@ -919,13 +919,13 @@ function OscContent({
             </Row>
             <Row label="Messages sent">
               <div style={{ flex: 1, fontSize: 11, color: "var(--wc-text-muted)", lineHeight: 1.7 }}>
-                <code style={{ fontFamily: "monospace" }}>/inkue/cue/number</code> — cue number (string)<br />
-                <code style={{ fontFamily: "monospace" }}>/inkue/cue/name</code> &nbsp;&nbsp;&nbsp;— cue name (string)<br />
-                <code style={{ fontFamily: "monospace" }}>/inkue/cue/active</code> &nbsp;— 1 running / 0 stopped (int)<br />
-                <code style={{ fontFamily: "monospace" }}>{"/inkue/cue/{i}/progress"}</code> — 0..1 (float, slot i = 0..7)<br />
-                <code style={{ fontFamily: "monospace" }}>{"/inkue/cue/{i}/elapsed"}</code> &nbsp;— seconds (float)<br />
-                <code style={{ fontFamily: "monospace" }}>{"/inkue/cue/{i}/remaining"}</code> — seconds (float, −1 = unknown)<br />
-                <code style={{ fontFamily: "monospace" }}>{"/inkue/cue/{i}/duration"}</code> &nbsp;— seconds (float, −1 = unknown)<br />
+                <code style={{ fontFamily: "monospace" }}>/cued/cue/number</code> — cue number (string)<br />
+                <code style={{ fontFamily: "monospace" }}>/cued/cue/name</code> &nbsp;&nbsp;&nbsp;— cue name (string)<br />
+                <code style={{ fontFamily: "monospace" }}>/cued/cue/active</code> &nbsp;— 1 running / 0 stopped (int)<br />
+                <code style={{ fontFamily: "monospace" }}>{"/cued/cue/{i}/progress"}</code> — 0..1 (float, slot i = 0..7)<br />
+                <code style={{ fontFamily: "monospace" }}>{"/cued/cue/{i}/elapsed"}</code> &nbsp;— seconds (float)<br />
+                <code style={{ fontFamily: "monospace" }}>{"/cued/cue/{i}/remaining"}</code> — seconds (float, −1 = unknown)<br />
+                <code style={{ fontFamily: "monospace" }}>{"/cued/cue/{i}/duration"}</code> &nbsp;— seconds (float, −1 = unknown)<br />
                 <span style={{ color: "var(--wc-text-faint)" }}>
                   Number/name sent on change (GO, stop, auto-follow); progress streamed at the rate above.
                   Slot 0 = topmost running cue.

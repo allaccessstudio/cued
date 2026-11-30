@@ -18,15 +18,15 @@ use std::time::Duration;
 use crossbeam_channel::Receiver;
 
 use common::{recording_context, full_registry, CallLog, EngineCall};
-use inkue_lib::cue::context::{CueContext, CueEvent};
-use inkue_lib::cue::devamp_cue::DevampCue;
-use inkue_lib::cue::fade_cue::FadeCue;
-use inkue_lib::cue::group_cue::GroupCue;
-use inkue_lib::cue::registry::CueRegistry;
-use inkue_lib::cue::traits::Cue;
-use inkue_lib::cue::types::{ContinueMode, CueType, GroupMode};
-use inkue_lib::show::cue_list::CueList;
-use inkue_lib::show::transport::Transport;
+use cued_lib::cue::context::{CueContext, CueEvent};
+use cued_lib::cue::devamp_cue::DevampCue;
+use cued_lib::cue::fade_cue::FadeCue;
+use cued_lib::cue::group_cue::GroupCue;
+use cued_lib::cue::registry::CueRegistry;
+use cued_lib::cue::traits::Cue;
+use cued_lib::cue::types::{ContinueMode, CueType, GroupMode};
+use cued_lib::show::cue_list::CueList;
+use cued_lib::show::transport::Transport;
 
 fn test_context() -> (CueContext, Receiver<CueEvent>) {
     let (ctx, rx, _log) = recording_context();
@@ -157,7 +157,7 @@ fn reset_command_returns_a_running_target_to_standby() {
 
     assert_eq!(
         list.get(&target_id).unwrap().state(),
-        inkue_lib::cue::types::CueState::Standby,
+        cued_lib::cue::types::CueState::Standby,
         "Reset must stop the target and return it to Standby",
     );
 }

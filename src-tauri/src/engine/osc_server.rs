@@ -70,7 +70,7 @@ impl OscServer {
         let (tx, rx) = crossbeam_channel::bounded::<Option<OscReceiveConfig>>(4);
 
         std::thread::Builder::new()
-            .name("inkue-osc-server".to_string())
+            .name("cued-osc-server".to_string())
             .spawn(move || server_loop(config, rx, app_handle))
             .expect("Failed to spawn OSC server thread");
 
@@ -191,23 +191,33 @@ enum OscAction {
     CueListRequest,
     /// Trigger a playhead feedback dump.
     PlayheadRequest,
-    /// Address (or its arguments) does not map to any Inkue command.
+    /// Address (or its arguments) does not map to any Cued command.
     Unmatched,
 }
 
 fn resolve_action(addr: &str, args: &[rosc::OscType]) -> OscAction {
+    // Controllers built for Inkue (the project Cued is forked from) keep
+    // working: `/inkue/...` is accepted as an alias of `/cued/...`.
+    let aliased;
+    let addr = match addr.strip_prefix("/inkue/") {
+        Some(rest) => {
+            aliased = format!("/cued/{rest}");
+            aliased.as_str()
+        }
+        None => addr,
+    };
     let payload = match addr {
-        "/inkue/go"              => serde_json::json!({ "command": "go" }),
-        "/inkue/stop"            => serde_json::json!({ "command": "stop_all" }),
-        "/inkue/hardstop"        => serde_json::json!({ "command": "hard_stop_all" }),
-        "/inkue/pause"           => serde_json::json!({ "command": "pause_all" }),
-        "/inkue/resume"          => serde_json::json!({ "command": "resume_all" }),
-        "/inkue/select/next"     => serde_json::json!({ "command": "select_next" }),
-        "/inkue/select/previous" => serde_json::json!({ "command": "select_previous" }),
-        "/inkue/pause_toggle"    => serde_json::json!({ "command": "pause_toggle" }),
-        "/inkue/cues/request"     => return OscAction::CueListRequest,
-        "/inkue/playhead/request" => return OscAction::PlayheadRequest,
-        addr if addr.starts_with("/inkue/cue/") => parse_cue_address(addr, args),
+        "/cued/go"              => serde_json::json!({ "command": "go" }),
+        "/cued/stop"            => serde_json::json!({ "command": "stop_all" }),
+        "/cued/hardstop"        => serde_json::json!({ "command": "hard_stop_all" }),
+        "/cued/pause"           => serde_json::json!({ "command": "pause_all" }),
+        "/cued/resume"          => serde_json::json!({ "command": "resume_all" }),
+        "/cued/select/next"     => serde_json::json!({ "command": "select_next" }),
+        "/cued/select/previous" => serde_json::json!({ "command": "select_previous" }),
+        "/cued/pause_toggle"    => serde_json::json!({ "command": "pause_toggle" }),
+        "/cued/cues/request"     => return OscAction::CueListRequest,
+        "/cued/playhead/request" => return OscAction::PlayheadRequest,
+        addr if addr.starts_with("/cued/cue/") => parse_cue_address(addr, args),
         _ => return OscAction::Unmatched,
     };
     if payload.get("command").is_some() {
@@ -221,7 +231,7 @@ fn handle_message(msg: &rosc::OscMessage, app_handle: &tauri::AppHandle) {
     let action = resolve_action(&msg.addr, &msg.args);
 
     // Always emit a debug event regardless of whether the address matches
-    // Inkue; `matched` feeds the OSC monitor so it never re-derives the
+    // Cued; `matched` feeds the OSC monitor so it never re-derives the
     // address list on its own.
     let args_display: Vec<String> = msg.args.iter().map(format_osc_arg).collect();
     let matched = !matches!(action, OscAction::Unmatched);
@@ -272,7 +282,7 @@ fn numeric_arg(args: &[rosc::OscType]) -> Option<f64> {
     })
 }
 
-/// Parse `/inkue/cue/{number}/<action>` and build the command payload.
+/// Parse `/cued/cue/{number}/<action>` and build the command payload.
 ///
 /// Actions:
 /// - `go` / `select` / `stop` — no argument.
@@ -281,7 +291,7 @@ fn numeric_arg(args: &[rosc::OscType]) -> Option<f64> {
 /// - `seek/percent <0..1>` — fraction of the clip (fader-friendly).
 fn parse_cue_address(addr: &str, args: &[rosc::OscType]) -> serde_json::Value {
     let parts: Vec<&str> = addr.splitn(7, '/').collect();
-    // parts: ["", "inkue", "cue", "{number}", "action", ("seek mode")]
+    // parts: ["", "cued", "cue", "{number}", "action", ("seek mode")]
     if parts.len() < 5 {
         return serde_json::json!({});
     }
@@ -327,6 +337,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_inkue_addresses_still_resolve() {
+        assert!(matches!(resolve_action("/cued/go", &[]), OscAction::Command(_)));
+        assert!(matches!(resolve_action("/inkue/go", &[]), OscAction::Command(_)));
+        assert!(matches!(resolve_action("/nope/go", &[]), OscAction::Unmatched));
+    }
+
+    #[test]
     fn ip_allowlist_empty_accepts_all() {
         assert!(is_allowed(&[], "192.168.1.1"));
         assert!(is_allowed(&[], "10.0.0.1"));
@@ -342,28 +359,28 @@ mod tests {
 
     #[test]
     fn parse_cue_go_address() {
-        let payload = parse_cue_address("/inkue/cue/1.5/go", &[]);
+        let payload = parse_cue_address("/cued/cue/1.5/go", &[]);
         assert_eq!(payload["command"], "cue_go");
         assert_eq!(payload["cue_number"], "1.5");
     }
 
     #[test]
     fn parse_cue_select_address() {
-        let payload = parse_cue_address("/inkue/cue/Intro/select", &[]);
+        let payload = parse_cue_address("/cued/cue/Intro/select", &[]);
         assert_eq!(payload["command"], "cue_select");
         assert_eq!(payload["cue_number"], "Intro");
     }
 
     #[test]
     fn parse_cue_stop_address() {
-        let payload = parse_cue_address("/inkue/cue/3/stop", &[]);
+        let payload = parse_cue_address("/cued/cue/3/stop", &[]);
         assert_eq!(payload["command"], "cue_stop");
         assert_eq!(payload["cue_number"], "3");
     }
 
     #[test]
     fn parse_cue_seek_absolute() {
-        let payload = parse_cue_address("/inkue/cue/3/seek", &[rosc::OscType::Float(12.5)]);
+        let payload = parse_cue_address("/cued/cue/3/seek", &[rosc::OscType::Float(12.5)]);
         assert_eq!(payload["command"], "cue_seek");
         assert_eq!(payload["cue_number"], "3");
         assert_eq!(payload["seek_mode"], "absolute");
@@ -372,21 +389,21 @@ mod tests {
 
     #[test]
     fn parse_cue_seek_relative_and_percent() {
-        let rel = parse_cue_address("/inkue/cue/1.5/seek/relative", &[rosc::OscType::Int(-10)]);
+        let rel = parse_cue_address("/cued/cue/1.5/seek/relative", &[rosc::OscType::Int(-10)]);
         assert_eq!(rel["seek_mode"], "relative");
         assert_eq!(rel["value"], -10.0);
         assert_eq!(rel["cue_number"], "1.5");
 
-        let pct = parse_cue_address("/inkue/cue/Intro/seek/percent", &[rosc::OscType::Double(0.5)]);
+        let pct = parse_cue_address("/cued/cue/Intro/seek/percent", &[rosc::OscType::Double(0.5)]);
         assert_eq!(pct["seek_mode"], "percent");
         assert_eq!(pct["value"], 0.5);
     }
 
     #[test]
     fn parse_cue_seek_without_value_is_ignored() {
-        let payload = parse_cue_address("/inkue/cue/3/seek", &[rosc::OscType::String("x".into())]);
+        let payload = parse_cue_address("/cued/cue/3/seek", &[rosc::OscType::String("x".into())]);
         assert!(payload.get("command").is_none());
-        let bad_mode = parse_cue_address("/inkue/cue/3/seek/backwards", &[rosc::OscType::Float(1.0)]);
+        let bad_mode = parse_cue_address("/cued/cue/3/seek/backwards", &[rosc::OscType::Float(1.0)]);
         assert!(bad_mode.get("command").is_none());
     }
 
@@ -397,18 +414,18 @@ mod tests {
     #[test]
     fn resolve_action_matches_all_command_addresses() {
         for addr in [
-            "/inkue/go", "/inkue/stop", "/inkue/hardstop",
-            "/inkue/pause", "/inkue/resume", "/inkue/pause_toggle",
-            "/inkue/select/next", "/inkue/select/previous",
-            "/inkue/cues/request", "/inkue/playhead/request",
-            "/inkue/cue/11/go", "/inkue/cue/11/select", "/inkue/cue/11/stop",
+            "/cued/go", "/cued/stop", "/cued/hardstop",
+            "/cued/pause", "/cued/resume", "/cued/pause_toggle",
+            "/cued/select/next", "/cued/select/previous",
+            "/cued/cues/request", "/cued/playhead/request",
+            "/cued/cue/11/go", "/cued/cue/11/select", "/cued/cue/11/stop",
         ] {
             assert!(is_matched(addr, &[]), "{addr} should match");
         }
         for addr in [
-            "/inkue/cue/11/seek",
-            "/inkue/cue/11/seek/relative",
-            "/inkue/cue/11/seek/percent",
+            "/cued/cue/11/seek",
+            "/cued/cue/11/seek/relative",
+            "/cued/cue/11/seek/percent",
         ] {
             assert!(is_matched(addr, &[rosc::OscType::Float(1.0)]), "{addr} should match");
         }
@@ -417,8 +434,8 @@ mod tests {
     #[test]
     fn resolve_action_flags_unknown_addresses() {
         assert!(!is_matched("/jog_wheel", &[rosc::OscType::Float(1.0)]));
-        assert!(!is_matched("/inkue/cue/11/teleport", &[]));
-        assert!(!is_matched("/inkue/cue/11/seek", &[])); // seek without a value
-        assert!(!is_matched("/inkue/nope", &[]));
+        assert!(!is_matched("/cued/cue/11/teleport", &[]));
+        assert!(!is_matched("/cued/cue/11/seek", &[])); // seek without a value
+        assert!(!is_matched("/cued/nope", &[]));
     }
 }

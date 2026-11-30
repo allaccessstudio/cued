@@ -1,8 +1,10 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/schema/capability.json",
   "identifier": "preferences",
-  "description": "Capability for Inkue preferences window",
-  "windows": ["preferences"],
+  "description": "Capability for Cued preferences window",
+  "windows": [
+    "preferences"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-close",
@@ -11,6 +13,7 @@
     "core:window:allow-hide",
     "core:window:allow-show",
     "dialog:allow-open",
-    "dialog:allow-message"
+    "dialog:allow-message",
+    "core:webview:allow-set-webview-zoom"
   ]
 }

@@ -180,7 +180,7 @@ impl MidiTrigger {
 
 /// Names of the MIDI **input** ports on this machine.
 pub fn list_midi_input_ports() -> Vec<String> {
-    match midir::MidiInput::new("Inkue-trigger-list") {
+    match midir::MidiInput::new("Cued-trigger-list") {
         Ok(input) => input
             .ports()
             .iter()
@@ -212,7 +212,7 @@ impl MidiTriggerListener {
         let thread_last = Arc::clone(&last_message);
         let thread_shutdown = Arc::clone(&shutdown);
         let _ = std::thread::Builder::new()
-            .name("inkue-midi-trigger".into())
+            .name("cued-midi-trigger".into())
             .spawn(move || listen(port_name, sender, thread_last, thread_shutdown));
 
         Self { receiver, last_message, shutdown }
@@ -248,7 +248,7 @@ fn listen(
     last_message: Arc<Mutex<Option<Vec<u8>>>>,
     shutdown: Arc<AtomicBool>,
 ) {
-    let Ok(mut midi_in) = midir::MidiInput::new("Inkue-trigger") else {
+    let Ok(mut midi_in) = midir::MidiInput::new("Cued-trigger") else {
         log::error!("[midi-trigger] failed to create MIDI input");
         return;
     };
@@ -271,7 +271,7 @@ fn listen(
     let callback_shutdown = Arc::clone(&shutdown);
     let conn = midi_in.connect(
         port,
-        "inkue-trigger",
+        "cued-trigger",
         move |_stamp, message, _| {
             if callback_shutdown.load(Ordering::Relaxed) {
                 return;

@@ -1,7 +1,7 @@
 //! [`ControlCue`] — the family of cues whose action is performed **on other
 //! cues**: Start, Pause, Resume, Load, Reset, Goto, Arm and Disarm.
 //!
-//! QLab exposes each of these as its own cue type, and so does Inkue — they
+//! QLab exposes each of these as its own cue type, and so does Cued — they
 //! keep their own colour, their own row label and a 1:1 mapping when importing
 //! a QLab workspace. What they do *not* need is eight near-identical files:
 //! they differ only by the action they carry, so one struct implements all of

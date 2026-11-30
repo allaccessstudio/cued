@@ -1,6 +1,6 @@
 //! [`ScriptCue`] — runs an external command or script when triggered.
 //!
-//! QLab's Script Cue runs AppleScript; Inkue is cross-platform, so it runs a
+//! QLab's Script Cue runs AppleScript; Cued is cross-platform, so it runs a
 //! plain executable with arguments instead — the portable equivalent, and the
 //! one that reaches `ffmpeg`, `curl`, a Python script or a `.bat` alike.
 //!
@@ -90,7 +90,7 @@ impl Default for ScriptCue {
 fn run_detached(label: String, command: String, args: Vec<String>, dir: Option<PathBuf>, timeout_ms: u64) {
     let spawn_label = label.clone();
     std::thread::Builder::new()
-        .name("inkue-script-cue".into())
+        .name("cued-script-cue".into())
         .spawn(move || {
             let mut cmd = Command::new(&command);
             cmd.args(&args);

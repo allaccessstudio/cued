@@ -1,6 +1,6 @@
-//! Persistence for machine-level configs in `%APPDATA%\Inkue\`.
+//! Persistence for machine-level configs in `%APPDATA%\Cued\`.
 //!
-//! These files are intentionally separate from the workspace (`.inkue`)
+//! These files are intentionally separate from the workspace (`.cued`)
 //! because hardware settings are machine-specific — the workspace travels
 //! with the show while these stay on the machine.
 
@@ -41,7 +41,7 @@ pub(crate) fn config_base_dir() -> PathBuf {
 
 /// Absolute path to the machine audio config file.
 fn config_path() -> PathBuf {
-    config_base_dir().join("Inkue").join("audio.json")
+    config_base_dir().join("Cued").join("audio.json")
 }
 
 /// Load the machine audio config from disk.  Returns [`MachineAudioConfig::default`]
@@ -59,7 +59,7 @@ pub fn load() -> MachineAudioConfig {
     config
 }
 
-/// Persist the machine audio config to disk, creating `%APPDATA%\Inkue\` if needed.
+/// Persist the machine audio config to disk, creating `%APPDATA%\Cued\` if needed.
 pub fn save(config: &MachineAudioConfig) -> anyhow::Result<()> {
     let path = config_path();
     if let Some(dir) = path.parent() {
@@ -75,7 +75,7 @@ pub fn save(config: &MachineAudioConfig) -> anyhow::Result<()> {
 // ---------------------------------------------------------------------------
 
 fn osc_config_path() -> PathBuf {
-    config_base_dir().join("Inkue").join("osc.json")
+    config_base_dir().join("Cued").join("osc.json")
 }
 
 /// Load the OSC receive config from disk.  Returns the default config on first
@@ -88,7 +88,7 @@ pub fn load_osc() -> OscReceiveConfig {
         .unwrap_or_default()
 }
 
-/// Persist the OSC receive config to disk, creating `%APPDATA%\Inkue\` if needed.
+/// Persist the OSC receive config to disk, creating `%APPDATA%\Cued\` if needed.
 pub fn save_osc(config: &OscReceiveConfig) -> anyhow::Result<()> {
     let path = osc_config_path();
     if let Some(dir) = path.parent() {
@@ -104,7 +104,7 @@ pub fn save_osc(config: &OscReceiveConfig) -> anyhow::Result<()> {
 // ---------------------------------------------------------------------------
 
 fn network_config_path() -> PathBuf {
-    config_base_dir().join("Inkue").join("network.json")
+    config_base_dir().join("Cued").join("network.json")
 }
 
 /// Load the network interface config from disk.  Returns the default
@@ -163,7 +163,7 @@ pub struct MidiTriggerMachineConfig {
 }
 
 fn midi_trigger_config_path() -> std::path::PathBuf {
-    config_base_dir().join("Inkue").join("midi_triggers.json")
+    config_base_dir().join("Cued").join("midi_triggers.json")
 }
 
 pub fn load_midi_trigger_config() -> MidiTriggerMachineConfig {
@@ -183,7 +183,7 @@ pub fn save_midi_trigger_config(config: &MidiTriggerMachineConfig) -> anyhow::Re
 }
 
 fn tc_config_path() -> std::path::PathBuf {
-    config_base_dir().join("Inkue").join("timecode.json")
+    config_base_dir().join("Cued").join("timecode.json")
 }
 
 pub fn load_tc_config() -> TcMachineConfig {

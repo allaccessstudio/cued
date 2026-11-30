@@ -46,7 +46,7 @@ pub struct RelinkResult {
 
 /// Names of MIDI output ports currently available on this machine.
 fn available_midi_ports() -> Vec<String> {
-    match midir::MidiOutput::new("Inkue-preflight") {
+    match midir::MidiOutput::new("Cued-preflight") {
         Ok(out) => out.ports().iter().filter_map(|p| out.port_name(p).ok()).collect(),
         Err(e) => {
             log::warn!("[preflight] MIDI port enumeration failed: {e}");
@@ -259,7 +259,7 @@ pub(crate) fn spawn_media_preload(
     let is_video = matches!(cue_type, CueType::Video);
 
     std::thread::Builder::new()
-        .name("inkue-relink-preload".into())
+        .name("cued-relink-preload".into())
         .spawn(move || {
             let duration = if is_video {
                 output_engine

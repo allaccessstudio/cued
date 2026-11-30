@@ -15,7 +15,7 @@ use crate::{
 /// Return the names of all available MIDI output ports.
 #[tauri::command]
 pub fn list_midi_output_ports(_state: State<'_, AppState>) -> Vec<String> {
-    match midir::MidiOutput::new("Inkue-list") {
+    match midir::MidiOutput::new("Cued-list") {
         Ok(out) => out
             .ports()
             .iter()
@@ -43,9 +43,21 @@ pub fn send_midi_test(
         "note_off"        => MidiMessageType::NoteOff,
         "control_change"  => MidiMessageType::ControlChange,
         "program_change"  => MidiMessageType::ProgramChange,
+        "key_pressure"    => MidiMessageType::KeyPressure,
+        "channel_pressure" => MidiMessageType::ChannelPressure,
         other => return Err(format!("Unknown MIDI message type: {other}")),
     };
-    send_midi_messages(&[MidiMessage { port_name, message_type: msg_type, channel, data1, data2 }]);
+    send_midi_messages(&[MidiMessage::voice(port_name, msg_type, channel, data1, data2)]);
+    Ok(())
+}
+
+/// Send one complete MIDI message (any type, incl. MSC / SysEx) — Inspector "Test".
+#[tauri::command]
+pub fn send_midi_message_test(message: MidiMessage) -> Result<(), String> {
+    if message.to_bytes().is_empty() {
+        return Err("message has no valid bytes (check the SysEx hex)".into());
+    }
+    send_midi_messages(&[message]);
     Ok(())
 }
 

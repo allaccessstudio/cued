@@ -12,8 +12,8 @@
 mod common;
 
 use common::*;
-use inkue_lib::cue::types::CueType;
-use inkue_lib::show::workspace::Workspace;
+use cued_lib::cue::types::CueType;
+use cued_lib::show::workspace::Workspace;
 
 // ---------------------------------------------------------------------------
 // Happy-path round-trip through the real on-disk save/load path
@@ -23,7 +23,7 @@ use inkue_lib::show::workspace::Workspace;
 fn save_load_roundtrip_preserves_cues() {
     let registry = full_registry();
     let dir = temp_dir("ws_roundtrip");
-    let path = dir.join("show.inkue");
+    let path = dir.join("show.cued");
 
     let mut ws = Workspace::new("My Show");
     {
@@ -39,7 +39,7 @@ fn save_load_roundtrip_preserves_cues() {
         }
     }
     ws.save(Some(path.clone())).expect("save should succeed");
-    assert!(path.exists(), ".inkue file must be written");
+    assert!(path.exists(), ".cued file must be written");
 
     let loaded = Workspace::load(path, &registry).expect("load should succeed");
     let list = loaded.active_cue_list().expect("active cue list after load");
@@ -204,7 +204,7 @@ fn load_tolerates_wrong_field_types_via_defaults() {
 
 #[test]
 fn relative_media_paths_are_absolutised_on_load() {
-    // The .inkue stores paths relative to the workspace dir; load must resolve
+    // The .cued stores paths relative to the workspace dir; load must resolve
     // them against `base_dir` so a broken/relative path never reaches playback.
     let registry = full_registry();
     let base = temp_dir("ws_paths");
@@ -267,11 +267,11 @@ fn load_gives_fresh_ids_to_cues_that_share_an_id() {
 
 #[test]
 fn extra_video_outputs_survive_save_and_load() {
-    use inkue_lib::engine::output_engine::OutputConfig;
+    use cued_lib::engine::output_engine::OutputConfig;
 
     let registry = full_registry();
     let dir = temp_dir("ws_outputs");
-    let path = dir.join("show.inkue");
+    let path = dir.join("show.cued");
 
     let mut ws = Workspace::new("Two projectors");
     let mut facade = OutputConfig::new("Façade");

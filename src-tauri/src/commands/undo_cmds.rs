@@ -207,7 +207,7 @@ pub fn redo(
 
 /// Copy a cue into the in-app clipboard by serialising it to JSON.
 ///
-/// The clipboard is internal to Inkue — it does not interact with the OS
+/// The clipboard is internal to Cued — it does not interact with the OS
 /// clipboard.  Only one cue is stored at a time; copying a new one replaces
 /// the previous entry.  The cue's decoded audio (and its children's, for a
 /// Group) travels with it, so pasting into another cue list stays playable.

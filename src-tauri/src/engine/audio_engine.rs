@@ -360,7 +360,7 @@ impl EngineCore {
         {
             let engine_bg = Arc::clone(&engine);
             let _ = std::thread::Builder::new()
-                .name("inkue-device-warmup".to_string())
+                .name("cued-device-warmup".to_string())
                 .spawn(move || {
                     let devices = crate::engine::device_manager::run_bounded(
                         crate::engine::device_manager::ENUM_TIMEOUT,

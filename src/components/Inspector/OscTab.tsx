@@ -1,7 +1,7 @@
 // Inspector tab for OSC cues — manages the list of messages to send on GO.
 
 import { useEffect, useState } from "react";
-import type { OscArg, OscCueData, OscMessage, OscPatch } from "../../lib/types";
+import type { NetMessageKind, OscArg, OscCueData, OscMessage, OscPatch } from "../../lib/types";
 import { listOscPatches, sendOscTest } from "../../lib/commands";
 import { Select } from "../common/Select";
 
@@ -99,6 +99,7 @@ function MessageRow({
   onRemove: () => void;
 }) {
   const [testResult, setTestResult] = useState<string | null>(null);
+  const kind: NetMessageKind = msg.kind ?? "osc";
 
   const handleTest = async () => {
     setTestResult("Sending…");
@@ -132,12 +133,33 @@ function MessageRow({
             <option key={p.id} value={p.id}>{p.name}</option>
           ))}
         </Select>
-        <input
-          style={{ ...inputStyle, flex: 1, minWidth: 0 }}
-          placeholder="/address"
-          value={msg.address}
-          onChange={(e) => onChange({ ...msg, address: e.target.value })}
-        />
+        <Select
+          style={{ ...selectStyle, flex: "0 0 84px" }}
+          value={kind}
+          onChange={(e) => onChange({ ...msg, kind: e.target.value as NetMessageKind })}
+        >
+          <option value="osc">OSC</option>
+          <option value="udp_text">UDP text</option>
+          <option value="udp_hex">UDP hex</option>
+        </Select>
+        {kind === "osc" ? (
+          <input
+            style={{ ...inputStyle, flex: 1, minWidth: 0 }}
+            placeholder="/address"
+            value={msg.address}
+            onChange={(e) => onChange({ ...msg, address: e.target.value })}
+          />
+        ) : (
+          <input
+            style={{ ...inputStyle, flex: 1, minWidth: 0, fontFamily: "monospace" }}
+            placeholder={kind === "udp_text" ? "PWR ON\\r" : "0D 0A"}
+            title={kind === "udp_text"
+              ? "Sent as UTF-8. Escapes: \\r \\n \\t \\0 \\\\ \\xHH"
+              : "Hex bytes, e.g. 0D 0A or 0x0d,0x0a"}
+            value={msg.payload ?? ""}
+            onChange={(e) => onChange({ ...msg, payload: e.target.value })}
+          />
+        )}
       </div>
 
       {/* Row 2: actions + test result */}
@@ -167,7 +189,7 @@ function MessageRow({
         </div>
       )}
 
-      {msg.args.map((arg, i) => (
+      {kind === "osc" && msg.args.map((arg, i) => (
         <ArgRow
           key={i}
           arg={arg}
@@ -183,12 +205,14 @@ function MessageRow({
         />
       ))}
 
-      <button
-        style={{ ...btnStyle, marginTop: 2 }}
-        onClick={() => onChange({ ...msg, args: [...msg.args, { type: "int", value: 0 }] })}
-      >
-        + Arg
-      </button>
+      {kind === "osc" && (
+        <button
+          style={{ ...btnStyle, marginTop: 2 }}
+          onClick={() => onChange({ ...msg, args: [...msg.args, { type: "int", value: 0 }] })}
+        >
+          + Arg
+        </button>
+      )}
     </div>
   );
 }

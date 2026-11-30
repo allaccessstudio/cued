@@ -195,7 +195,7 @@ impl TcFlywheel {
 
 /// Enumerate available MIDI input port names (for UI dropdowns).
 pub fn list_midi_input_ports() -> Vec<String> {
-    match midir::MidiInput::new("Inkue-tc-list") {
+    match midir::MidiInput::new("Cued-tc-list") {
         Ok(inp) => inp
             .ports()
             .iter()
@@ -283,13 +283,13 @@ impl TimecodeReceiver {
         match config.source {
             TcSource::Mtc => {
                 std::thread::Builder::new()
-                    .name("inkue-tc-mtc".into())
+                    .name("cued-tc-mtc".into())
                     .spawn(move || mtc_thread(config.midi_port, tx, shutdown, flywheel))
                     .expect("failed to spawn MTC receiver thread");
             }
             TcSource::Ltc => {
                 std::thread::Builder::new()
-                    .name("inkue-tc-ltc".into())
+                    .name("cued-tc-ltc".into())
                     .spawn(move || ltc_thread(config.ltc_device_id, tx, shutdown, flywheel))
                     .expect("failed to spawn LTC receiver thread");
             }
@@ -315,7 +315,7 @@ fn mtc_thread(
 ) {
     let assembler = MtcAssembler::default();
 
-    let Ok(midi_in) = midir::MidiInput::new("Inkue-tc") else {
+    let Ok(midi_in) = midir::MidiInput::new("Cued-tc") else {
         log::error!("TC: failed to create MIDI input");
         return;
     };
@@ -350,7 +350,7 @@ fn mtc_thread(
 
     let _conn = midi_in.connect(
         port,
-        "inkue-tc",
+        "cued-tc",
         move |_stamp, message, _| {
             if shutdown2.load(Ordering::Relaxed) { return; }
             let Some(pos) = decode_mtc_message(message, &asm2) else { return };

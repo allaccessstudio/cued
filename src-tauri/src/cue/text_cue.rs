@@ -416,7 +416,7 @@ impl CueFactory for TextCueFactory {
                 cue.position = p;
             }
         }
-        // A Text Cue written by an older Inkue carried a monitor index
+        // A Text Cue written by an older Cued carried a monitor index
         // (`screen_index`).  Outputs replaced it, and a bare monitor number
         // names no output, so such a cue shows on the main output.
         cue.output_id = value
