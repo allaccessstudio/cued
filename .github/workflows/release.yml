@@ -61,7 +61,7 @@ jobs:
   libmpv-macos-x86_64:
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Bundle libmpv + Homebrew deps (x86_64)
         run: |
           brew install mpv
@@ -112,7 +112,7 @@ jobs:
       HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # ── Node + pnpm ──────────────────────────────────────────────────────────
       - uses: pnpm/action-setup@v3
@@ -302,7 +302,7 @@ jobs:
     if: vars.MSIX_IDENTITY_NAME != ''
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v3
         with:
           version: 10
