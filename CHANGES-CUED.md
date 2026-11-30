@@ -121,11 +121,20 @@ are tried for each. Everything the importer can't read is reported, never
 silently dropped. **Importing a real QLab workspace is still the definitive
 test.**
 
+## Merged from upstream pull requests
+
+- **Inkue PR #17 — geometry and path fades** (by dowd). Fade cues can move,
+  scale and rotate a picture along curve shapes, or along a drawn 2D path
+  (QLab Path mode), with QLab 5 import. Merged into Cued. Conflicts with Cued's
+  importer were resolved, the PR's renames updated, and its `pnpm-workspace.yaml`
+  change (newer pnpm syntax, unrelated to the feature) left out. It passes the
+  full test suite and clippy, and its modified compositing shader compiles on
+  Linux (Mesa). The author tested on macOS only; Windows is untested.
+
 ## Known gaps vs QLab (not done yet)
 
 - **QLab Target cues in *patch* mode**, which retarget an audio patch rather
   than a cue. Not supported.
-- **Geometry and opacity fades** still import with a note.
 - **MSC TIMED_GO** imports as GO, with a note.
 - **QLab wall-clock triggers** aren't imported (Cued has no wall-clock trigger).
 - The new UI hasn't been clicked through in a running desktop build yet.
