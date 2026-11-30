@@ -63,6 +63,14 @@ jobs:
           name: libmpv-macos-x86_64
           path: libmpv-x86_64
           if-no-files-found: error
+      # GPL §6: record exactly which Homebrew formulae (and their source URLs)
+      # went into the bundled dylibs.
+      - name: Record Homebrew versions (x86_64)
+        run: brew info --json=v2 --installed > homebrew-x86_64.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-versions-x86_64
+          path: homebrew-x86_64.json
 
   build:
     needs: libmpv-macos-x86_64
@@ -158,6 +166,14 @@ jobs:
         run: |
           brew install mpv
           bash scripts/bundle_macos_libs.sh
+          brew info --json=v2 --installed > homebrew-arm64.json
+
+      - name: Upload Homebrew versions (macOS)
+        if: matrix.platform == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-versions-arm64
+          path: homebrew-arm64.json
 
       - name: Make libmpv universal (macOS)
         if: matrix.platform == 'macos-latest'
@@ -315,9 +331,50 @@ jobs:
           path: dist-msix/*.msix
           if-no-files-found: error
 
+  # ── GPL corresponding source for the bundled third-party binaries ───────────
+  # Cued's own source is the tagged repository. The Windows libmpv-2.dll is a
+  # pinned shinchiro build (mpv 062f4bf, built 2026-04-12): attach the mpv
+  # source at that commit, FFmpeg as of the build date, and the build recipes
+  # (which name every other dependency and its version). macOS: the Homebrew
+  # formula versions used, each of which links its upstream source tarball.
+  gpl-sources:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: homebrew-versions-*
+          merge-multiple: true
+          path: homebrew
+      - name: Fetch sources
+        run: |
+          set -euo pipefail
+          mkdir out
+          curl -fsSL -o out/mpv-062f4bf-source.tar.gz https://github.com/mpv-player/mpv/archive/062f4bf.tar.gz
+          git clone --filter=blob:none --no-checkout https://github.com/shinchiro/mpv-winbuild-cmake recipes
+          RC=$(git -C recipes rev-list -1 --before=2026-04-13T00:00:00Z HEAD)
+          git -C recipes archive --format=tar.gz --prefix=mpv-winbuild-cmake/ -o "$PWD/out/mpv-winbuild-cmake-$RC.tar.gz" "$RC"
+          git clone --filter=blob:none --no-checkout https://git.ffmpeg.org/ffmpeg.git ffmpeg
+          FC=$(git -C ffmpeg rev-list -1 --before=2026-04-12T23:59:59Z HEAD)
+          git -C ffmpeg archive --format=tar.gz --prefix=ffmpeg/ -o "$PWD/out/ffmpeg-$FC-source.tar.gz" "$FC"
+          tar czf out/homebrew-versions.tar.gz -C homebrew .
+          {
+            echo "Corresponding source for the third-party binaries bundled with ${GITHUB_REF_NAME}"
+            echo "mpv:                 062f4bf (mpv-062f4bf-source.tar.gz)"
+            echo "FFmpeg:              $FC (ffmpeg-$FC-source.tar.gz) — as of the shinchiro build date"
+            echo "Windows build recipe: shinchiro/mpv-winbuild-cmake $RC (lists every other dependency + version)"
+            echo "macOS:               homebrew-versions.tar.gz (formula versions + source URLs)"
+            echo "Written offer for anything not attached: see SOURCE_OFFER.md in the repository."
+          } > out/THIRD_PARTY_SOURCES.txt
+          ls -la out
+      - name: Attach to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" out/* --repo "${{ github.repository }}" --clobber
+
   # ── Checksums ───────────────────────────────────────────────────────────────
   checksums:
-    needs: build
+    needs: [build, gpl-sources]
     runs-on: ubuntu-latest
     steps:
       - name: SHA256SUMS for the draft release assets

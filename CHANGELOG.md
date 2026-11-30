@@ -3,7 +3,7 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
-## Unreleased
+## 1.5.0-beta.1 (2026-12-01)
 
 ### Added
 - Target cue; hotkey triggers; MIDI cue MSC / SysEx / pitch bend / pressure;
