@@ -44,15 +44,8 @@ Thumbs.db
 # Claude Code local config
 .claude/
 
-# Markdown docs are local-only by default — the public repo ships the README
-# plus the two living project documents (CLAUDE.md = contributor/agent guide,
-# PROGRESS.md = ground-truth project state). Everything else (ARCHITECTURE,
-# PORTAGE, CHANGELOG, RELEASING, WHATSNEXT, RENAME, release notes…) stays on
-# the maintainer's machine. vendor/asiosdk/README.md is already tracked.
-*.md
-!README.md
-!CLAUDE.md
-!PROGRESS.md
+# Cued tracks its documentation (licence, release, store and audit docs are
+# part of what must ship with the source). Upstream Inkue kept *.md local.
 
 # Figma redesign reference mock-up + archived docs (local only, not the app build).
 /App.tsx

@@ -1,0 +1,29 @@
+# Changelog
+
+Cued's changes relative to Inkue 1.4.1 are described in detail in
+CHANGES-CUED.md; the upstream history is in PROGRESS.md.
+
+## Unreleased
+
+### Added
+- Target cue; hotkey triggers; MIDI cue MSC / SysEx / pitch bend / pressure;
+  Network cue UDP text / hex; Ctrl/Cmd+wheel UI zoom.
+- QLab import: Light cues → fixtures + Light cues, Target cues, fade curve
+  shapes, MIDI and hotkey triggers, MSC/SysEx, UDP network cues.
+- Microsoft Store (MSIX) build without self-updater; macOS hardened runtime +
+  entitlements + dylib signing for notarization.
+- Script-cue trust prompt when opening a workspace.
+
+### Changed
+- Renamed to Cued (`.inkue` files and `/inkue/` OSC still accepted).
+- UI font bundled instead of loaded from Google Fonts.
+- Content-Security-Policy enabled for the interface.
+- Dependency updates clearing 16 RustSec advisories; ringbuf 0.5.
+
+### Fixed
+- QLab import: drop-frame timecode, MSC/SysEx imported as Note On, percent-
+  encoded and out-of-bundle media paths, deep groups losing children, muted
+  videos at unity, audio pan/trim, quoted OSC arguments, MIDI patch fallback.
+- QLab archive reader bounded against oversized and exponential files.
+- Collect and Save with a workspace named `..` escaped the target folder.
+- Unsafe pointer cast removed from `CueList::get_mut_recursive`.
