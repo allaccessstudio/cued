@@ -407,6 +407,15 @@ fn map_cue(cue: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> 
         }
         None => None,
     };
+    if cues::has_wallclock_trigger(cue) {
+        let why =
+            "wall-clock trigger not imported — set it again under Triggers → Wall clock trigger"
+                .to_string();
+        note = Some(match note.take() {
+            Some(n) => format!("{n}; {why}"),
+            None => why,
+        });
+    }
     if midi.is_some() || key.is_some() {
         if let Some(id) = mapped["id"].as_str() {
             ctx.triggers.push((id.to_string(), midi, key));

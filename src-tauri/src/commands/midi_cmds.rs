@@ -184,6 +184,47 @@ pub fn list_hotkey_triggers(state: State<'_, AppState>) -> Vec<serde_json::Value
         .collect()
 }
 
+// ---------------------------------------------------------------------------
+// Per-cue wall-clock triggers (matched in the event loop)
+// ---------------------------------------------------------------------------
+
+/// The wall-clock trigger on a cue in the active Cue List, if any.
+#[tauri::command]
+pub fn get_cue_wallclock_trigger(
+    cue_id: String,
+    state: State<'_, AppState>,
+) -> Option<crate::show::wallclock::WallClockTrigger> {
+    let id: Uuid = cue_id.parse().ok()?;
+    let ws = state.workspace.lock().ok()?;
+    ws.active_cue_list()?.wallclock_triggers.get(&id).copied()
+}
+
+/// Set (or, with `trigger: null`, remove) a cue's wall-clock trigger.
+#[tauri::command]
+pub fn set_cue_wallclock_trigger(
+    cue_id: String,
+    trigger: Option<crate::show::wallclock::WallClockTrigger>,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<(), String> {
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    ws.mark_modified();
+    let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
+    match trigger {
+        Some(mut t) => {
+            t.seconds = t.seconds.min(86_399);
+            t.days &= crate::show::wallclock::EVERY_DAY;
+            cue_list.wallclock_triggers.insert(id, t);
+        }
+        None => {
+            cue_list.wallclock_triggers.remove(&id);
+        }
+    }
+    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    Ok(())
+}
+
 /// MIDI learn: the most recent message the listener saw, as a ready-made
 /// trigger. Returns `None` until something arrives, so the UI can poll while
 /// the operator presses the key they want.

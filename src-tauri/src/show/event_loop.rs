@@ -407,6 +407,21 @@ fn tick(
         }
     }
 
+    // Wall-clock triggers: fire cues whose time of day was just crossed. A
+    // missed tick (lock busy) is caught up next tick — the window is edge-based.
+    if let Ok(mut ws) = workspace.try_lock() {
+        let now = chrono::Local::now().naive_local();
+        for cl in ws.cue_lists.iter_mut() {
+            if cl.wallclock_triggers.is_empty() {
+                continue;
+            }
+            for cue_id in cl.wallclock_due(now) {
+                log::info!("[wallclock] firing cue {cue_id}");
+                tc_fire.push((cl.id, cue_id));
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // 1. Drain the audio status ring buffer.
     // ------------------------------------------------------------------

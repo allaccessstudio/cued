@@ -1131,3 +1131,11 @@ export interface VideoOutputInfo {
 
 /** Id of the main output. */
 export const MAIN_OUTPUT_ID = "00000000-0000-0000-0000-000000000000";
+
+/** A cue's wall-clock trigger (QLab "Wall Clock"). */
+export interface WallClockTrigger {
+  /** Seconds after local midnight (0–86399). */
+  seconds: number;
+  /** Days it fires: bit 0 = Monday … bit 6 = Sunday. */
+  days: number;
+}

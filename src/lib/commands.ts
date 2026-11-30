@@ -50,6 +50,7 @@ import type {
   VideoCueData,
   WaveformData,
   WorkspaceInfo,
+  WallClockTrigger,
 } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -461,6 +462,12 @@ export const sendMidiMessageTest = (message: MidiMessage) =>
 export const getCueHotkey = (cueId: CueId) => invoke<string | null>("get_cue_hotkey", { cueId });
 export const setCueHotkey = (cueId: CueId, key: string | null) =>
   invoke<void>("set_cue_hotkey", { cueId, key });
+
+/** Wall-clock trigger: seconds after local midnight; days bit 0 = Mon … bit 6 = Sun. */
+export const getCueWallclockTrigger = (cueId: CueId) =>
+  invoke<WallClockTrigger | null>("get_cue_wallclock_trigger", { cueId });
+export const setCueWallclockTrigger = (cueId: CueId, trigger: WallClockTrigger | null) =>
+  invoke<void>("set_cue_wallclock_trigger", { cueId, trigger });
 export const listHotkeyTriggers = () =>
   invoke<{ cue_id: string; key: string }[]>("list_hotkey_triggers");
 

@@ -380,6 +380,23 @@ pub fn control(cue: &Value, cue_type: &str) -> Value {
 // Triggers
 // ---------------------------------------------------------------------------
 
+/// `true` when the cue has an enabled QLab wall-clock trigger.
+///
+/// The archive's wall-clock key names are not documented (they are not in the
+/// OSC dictionary) and no sample file has been decoded yet, so the time and
+/// days are *not* mapped — only the presence is detected, by an enabled
+/// `wallClock…Trigger…`/`…Enabled` key, so the import report can say so.
+pub fn has_wallclock_trigger(cue: &Value) -> bool {
+    cue.as_object().is_some_and(|o| {
+        o.iter().any(|(k, v)| {
+            let k = k.to_lowercase();
+            k.starts_with("wallclock")
+                && (k.contains("trigger") || k.contains("enabled"))
+                && flag(v) == Some(true)
+        })
+    })
+}
+
 /// A QLab-style enable flag: `true`, a non-zero number, or "enabled".
 fn flag(v: &Value) -> Option<bool> {
     match v {
@@ -1976,6 +1993,18 @@ mod tests {
             None
         );
         assert_eq!(hotkey(&json!({})), None);
+    }
+
+    #[test]
+    fn wallclock_trigger_presence_is_detected() {
+        assert!(has_wallclock_trigger(&json!({ "wallClockTrigger": true })));
+        assert!(has_wallclock_trigger(
+            &json!({ "wallClockTriggerEnabled": 1 })
+        ));
+        assert!(!has_wallclock_trigger(
+            &json!({ "wallClockTrigger": false, "wallClockHours": 19 })
+        ));
+        assert!(!has_wallclock_trigger(&json!({ "hotkeyTrigger": true })));
     }
 
     #[test]

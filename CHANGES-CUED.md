@@ -193,10 +193,28 @@ green tint with D3D11 hwdec, software-decode fallback (1.3.2) · #7 megathread
   landing and download page, plus `privacy.html` rendered from PRIVACY.md at
   build time so the two can't drift. No external fonts, scripts or trackers.
 
+## Round 5 — wall-clock triggers
+
+- **Wall clock trigger** (Inspector → Triggers): start a cue at a time of
+  day (24-hour `HH:MM:SS`, this computer's clock) on chosen weekdays. Matched
+  in the backend event loop, so it works whatever window has focus. It fires
+  on the crossing of the time; a time missed while the computer slept or
+  skipped by a clock change (gap > 60 s, or time going backwards) is not
+  fired late. Saved with the Cue List like the other triggers.
+  Verified in the running app under Xvfb: a trigger set for 07:19:55 fired
+  at 07:19:55.02. Tests: `show::wallclock`, `cue_list` roundtrip, UI time
+  parsing.
+- The time is a text field, not the native time picker: WebView2, WKWebView
+  and WebKitGTK disagree on 12/24-hour display, and the native picker saved
+  half-typed times.
+
 ## Known gaps vs QLab (not done yet)
 
 - **QLab Target cues in *patch* mode**, which retarget an audio patch rather
   than a cue. Not supported.
 - **MSC TIMED_GO** imports as GO, with a note.
-- **QLab wall-clock triggers** aren't imported (Cued has no wall-clock trigger).
+- **QLab wall-clock triggers** aren't imported (the archive's key names
+  aren't documented and no sample has been decoded). Cued now has its own
+  wall-clock trigger, and the import report flags each QLab cue that had one
+  so it can be set again.
 - The new UI hasn't been clicked through in a running desktop build yet.

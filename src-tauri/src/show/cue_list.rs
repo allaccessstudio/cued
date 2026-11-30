@@ -176,6 +176,11 @@ pub struct CueList {
     /// for the same reasons as [`Self::midi_triggers`]; matching happens in the
     /// UI, which owns the keyboard.
     pub hotkey_triggers: HashMap<CueId, String>,
+    /// Per-cue wall-clock triggers (time of day + days of week). Same storage
+    /// model as [`Self::midi_triggers`]; matched by the event loop.
+    pub wallclock_triggers: HashMap<CueId, crate::show::wallclock::WallClockTrigger>,
+    /// Local time of the previous wall-clock check (runtime, not persisted).
+    pub wallclock_last_checked: Option<chrono::NaiveDateTime>,
     /// Runtime mirror of `GeneralPreferences::auto_renumber_on_reorder`
     /// (not persisted). When `false` (default), structural mutations leave cue
     /// numbers untouched; when `true`, they resequence via [`renumber_all`].
@@ -197,8 +202,24 @@ impl CueList {
             tc_last_triggered_frame: 0,
             midi_triggers: HashMap::new(),
             hotkey_triggers: HashMap::new(),
+            wallclock_triggers: HashMap::new(),
+            wallclock_last_checked: None,
             auto_renumber: false,
         }
+    }
+
+    /// Cue ids whose wall-clock trigger time was crossed since the previous
+    /// call (local time `now`). The first call only records the time.
+    pub fn wallclock_due(&mut self, now: chrono::NaiveDateTime) -> Vec<CueId> {
+        let prev = self.wallclock_last_checked.replace(now);
+        let Some(prev) = prev else {
+            return Vec::new();
+        };
+        self.wallclock_triggers
+            .iter()
+            .filter(|(id, t)| t.fires_between(prev, now) && self.get_recursive(id).is_some())
+            .map(|(&id, _)| id)
+            .collect()
     }
 
     /// Cue ids whose MIDI trigger matches `message`.
@@ -863,6 +884,10 @@ impl CueList {
                 .filter(|(id, _)| live_ids.contains(id))
                 .map(|(id, k)| serde_json::json!({ "cue_id": id, "key": k }))
                 .collect::<Vec<_>>(),
+            "wallclock_triggers": self.wallclock_triggers.iter()
+                .filter(|(id, _)| live_ids.contains(id))
+                .map(|(id, t)| serde_json::json!({ "cue_id": id, "trigger": t }))
+                .collect::<Vec<_>>(),
             "cues": cues_json,
         })
     }
@@ -975,6 +1000,23 @@ impl CueList {
             })
             .unwrap_or_default();
 
+        let wallclock_triggers: HashMap<CueId, crate::show::wallclock::WallClockTrigger> = value
+            .get("wallclock_triggers")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let id: CueId = item
+                            .get("cue_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.parse().ok())?;
+                        let t = serde_json::from_value(item.get("trigger")?.clone()).ok()?;
+                        Some((id, t))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
         Ok(Self {
             id,
             name,
@@ -986,6 +1028,8 @@ impl CueList {
             tc_last_triggered_frame: 0,
             midi_triggers,
             hotkey_triggers,
+            wallclock_triggers,
+            wallclock_last_checked: None,
             auto_renumber: false,
         })
     }
@@ -1509,6 +1553,41 @@ mod tests {
         assert_eq!(trigger.data1, 7);
         assert_eq!(trigger.data2, Some(127));
         assert_eq!(trigger.channel, 0, "omni survives the roundtrip");
+    }
+
+    #[test]
+    fn wallclock_trigger_fires_on_crossing_and_roundtrips() {
+        use crate::show::wallclock::WallClockTrigger;
+        let mut list = CueList::new("Test");
+        let cue = memo();
+        let id = cue.id();
+        list.push(cue);
+        let mut t = WallClockTrigger::at(19, 30, 0);
+        t.days = 0b001_0101; // Mon, Wed, Fri
+        list.wallclock_triggers.insert(id, t);
+
+        let at = |h, m, s| {
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 2) // a Wednesday
+                .unwrap()
+                .and_hms_opt(h, m, s)
+                .unwrap()
+        };
+        assert!(
+            list.wallclock_due(at(19, 29, 59)).is_empty(),
+            "first check only records"
+        );
+        assert_eq!(list.wallclock_due(at(19, 30, 0)), vec![id]);
+        assert!(list.wallclock_due(at(19, 30, 1)).is_empty());
+
+        use crate::cue::{memo_cue::MemoCueFactory, registry::CueRegistry};
+        let mut registry = CueRegistry::new();
+        registry.register(CueType::Memo, Box::new(MemoCueFactory));
+        let reloaded = CueList::from_json(list.to_json(), &registry).unwrap();
+        assert_eq!(reloaded.wallclock_triggers.get(&id), Some(&t));
+        assert!(
+            reloaded.wallclock_last_checked.is_none(),
+            "runtime state is not saved"
+        );
     }
 
     #[test]

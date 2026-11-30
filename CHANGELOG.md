@@ -17,6 +17,7 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Long audio files stream from a memory-mapped disk cache instead of RAM.
 - OSC passcode (`/connect <passcode>`, QLab-compatible).
 - Opt-in MIDI Machine Control transport (Play / Stop / Pause).
+- Wall clock trigger: start a cue at a time of day on chosen weekdays.
 - Project website with download links and the privacy policy.
 
 ### Changed

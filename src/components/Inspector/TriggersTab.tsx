@@ -6,6 +6,7 @@ import { getCueTcTrigger, setCueTcTrigger } from "../../lib/commands";
 import { Select } from "../common/Select";
 import { MidiTriggerSection } from "./MidiTriggerSection";
 import { HotkeyTriggerSection } from "./HotkeyTriggerSection";
+import { WallClockTriggerSection } from "./WallClockTriggerSection";
 
 interface Props {
   cue: CueSummary;
@@ -168,6 +169,7 @@ export function TriggersTab({ cue, onSave }: Props) {
 
       <MidiTriggerSection cueId={cue.id} onSave={onSave} />
       <HotkeyTriggerSection cueId={cue.id} onSave={onSave} />
+      <WallClockTriggerSection cueId={cue.id} onSave={onSave} />
     </div>
   );
 }
