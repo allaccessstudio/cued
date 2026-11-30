@@ -42,6 +42,19 @@ jobs:
         env:
           VITE_CUED_CHANNEL: store
 
+  # Rust formatting (rustfmt defaults). Run `cargo fmt --all` before pushing.
+  rustfmt:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
   # Dependency advisories, licence policy (GPL-3.0 compatible only) and sources.
   supply-chain:
     runs-on: ubuntu-latest

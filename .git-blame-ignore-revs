@@ -1,0 +1,4 @@
+# Formatting-only commits, skipped by `git blame` (GitHub honours this file;
+# locally: git config blame.ignoreRevsFile .git-blame-ignore-revs).
+# cargo fmt of the whole Rust codebase:
+83fdcc354d08e2c23a530717e608e3ccff8cdd6b

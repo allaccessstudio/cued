@@ -38,7 +38,7 @@ Changes made in this audit:
 | **HIGH** | Intermittent **segfault** (~40% of runs of `media_decode_tests`): the libmpv decode fallback `dlclose`d libmpv while mpv's Lua script thread was still running. In the app: a crash when decoding a file symphonia can't read. | libmpv is loaded once per process and never unloaded (`MpvLib::shared`); the decode instance runs with no config, scripts or ytdl. 30/30 clean runs after. |
 | MEDIUM | `CueList::get_mut_recursive` returned a reference from a raw pointer (`unsafe`). | Rewritten in safe Rust (index path, then mutable walk). |
 | LOW | `chrono` (direct dependency) flagged unmaintained by RustSec. | Kept (no vulnerability); replace with `time`/`jiff` in a later refactor. |
-| LOW | `cargo fmt --check` reports ~1,500 diffs: the inherited Inkue code was never rustfmt-formatted (deliberate column alignment). | **Not reformatted** — doing so would rewrite most files and make merging future Inkue fixes painful. Decide: if Cued will not track upstream, run `cargo fmt` once in its own commit and add it to CI. |
+| LOW | The inherited code was never rustfmt-formatted. | Reformatted in one mechanical commit (listed in `.git-blame-ignore-revs`); `cargo fmt --check` now runs in CI. Upstream Inkue fixes now need porting by hand rather than a clean merge. |
 | INFO | 238 `unsafe` blocks remain, almost all FFI to libmpv / OpenGL / Win32 / CoreAudio with `SAFETY` comments; the rest are the documented write-before-submit voice fields. | Reviewed; no change needed. |
 
 Earlier rounds (in this fork) added: Target cue, hotkey triggers, MSC/SysEx/
@@ -147,7 +147,7 @@ choose *Free* in Partner Center → Pricing and availability.
 | `cargo clippy --all-targets -- -D warnings` | **Pass** (default and `--features store`) |
 | `cargo audit` | **0 vulnerabilities**; 6 unmaintained + 1 unsound (glib, Linux GTK) notices — all transitive except `chrono` |
 | `cargo deny check` | **Pass** — advisories, bans, licences, sources |
-| `cargo fmt --all -- --check` | **Fails** — inherited formatting, not changed (see §2) |
+| `cargo fmt --all -- --check` | **Pass** — codebase reformatted (own commit, in `.git-blame-ignore-revs`); enforced in CI |
 | `pnpm build` (tsc + vite), `pnpm test` | **Pass** — 89 Vitest tests in 11 files |
 | `cargo build --release --bin cued` (Linux, LTO) | **Pass** — 12 min 59 s, no warnings, 24 MB binary; release binary launched under Xvfb, UI rendered, Audio cue added |
 | App launched under Xvfb (Linux) | UI renders under the CSP; Target cue created and inspected; hotkey recorded and fired a cue; crash recovery restored the show; works with no audio or MIDI device |
@@ -163,7 +163,7 @@ Not run: anything on macOS or Windows, packaging, signing, installation,
 3. macOS signing + notarization (needs your Developer ID).
 4. Microsoft Store: package identity, first MSIX build + WACK, listing assets.
 
-Non-blocking: the formatting decision, `chrono` replacement, a passcode for
+Non-blocking: `chrono` replacement, a passcode for
 OSC, Windows ARM64, Cued's own updater key.
 
 ## 13. Required developer actions

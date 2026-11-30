@@ -35,7 +35,7 @@ Apple's `NSKeyedArchiver`. Keep the trademark disclaimer in About.
 
 ## Coding standards
 
-**Rust**: `thiserror` for errors, no `.unwrap()` without a safety comment, `///` on all public items, fix all clippy warnings, `Duration` in public API (ms only for JSON serialization).
+**Rust**: `cargo fmt --all` (CI-enforced, rustfmt defaults), `thiserror` for errors, no `.unwrap()` without a safety comment, `///` on all public items, fix all clippy warnings, `Duration` in public API (ms only for JSON serialization).
 
 **TypeScript/React**: functional components, Zustand stores, all commands via `lib/commands.ts`, all shared types in `lib/types.ts`, event listeners via `useTauriEvents` hook.
 
