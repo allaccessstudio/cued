@@ -199,14 +199,15 @@ pub(crate) fn install_workspace(
                 .name("cued-preload".into())
                 .spawn(move || {
                     while let Ok((file_path, cues)) = rx.recv() {
-                        match crate::cue::media_decode::decode_audio_track(&file_path) {
+                        match crate::cue::media_decode::decode_audio_shared(&file_path)
+                            .map(|o| o.map(|s| (s.samples, s.channels, s.sample_rate)))
+                        {
                             Ok(Some((samples, channels, sample_rate))) => {
                                 let duration = Duration::from_secs_f64(
                                     samples.len() as f64
                                         / channels.max(1) as f64
                                         / sample_rate.max(1) as f64,
                                 );
-                                let samples = Arc::new(samples);
                                 // Store the shared buffer into every cue using this
                                 // file (searching all lists — a cue may be in a
                                 // non-active list). Voices read the buffer read-only,

@@ -126,18 +126,11 @@ impl Output {
         }
         if let Some((lib, ctx)) = self.overlay_mpv() {
             unsafe {
-                let cmd = cs("loadfile");
                 // Tiny + fully transparent: `format=rgba` keeps the alpha plane,
                 // 10 fps keeps the OSD recomposited without measurable cost.
                 let url = cs("av://lavfi:color=c=black@0.0:s=64x64:r=10,format=rgba");
-                let flags = cs("replace");
-                let idx = cs("0");
                 let opts = cs("audio=no,loop-file=inf");
-                let args: [*const c_char; 6] = [
-                    cmd.as_ptr(), url.as_ptr(), flags.as_ptr(),
-                    idx.as_ptr(), opts.as_ptr(), std::ptr::null(),
-                ];
-                let ret = (lib.mpv_command)(ctx, args.as_ptr());
+                let ret = lib.loadfile(ctx, &url, c"replace", &opts);
                 if ret < 0 {
                     log::warn!("[output '{}'] overlay dummy loadfile failed: {ret}", self.name());
                 }
@@ -263,15 +256,8 @@ impl Output {
                 log::warn!("[output] test pattern path contains NUL byte");
                 return;
             };
-            let cmd = cs("loadfile");
-            let flags = cs("replace");
-            let idx = cs("0");
-            // loadfile signature: <url> <flags> <index> <options>.
-            let args: [*const c_char; 6] = [
-                cmd.as_ptr(), path_cstr.as_ptr(), flags.as_ptr(),
-                idx.as_ptr(), opts.as_ptr(), std::ptr::null(),
-            ];
-            let ret = (lib.mpv_command)(ctx, args.as_ptr());
+            // Version-portable loadfile (the argument list changed in mpv 0.38).
+            let ret = lib.loadfile(ctx, &path_cstr, c"replace", &opts);
             if ret < 0 {
                 log::warn!("[output '{}'] test pattern loadfile failed: {ret} ({url})", self.name());
             }

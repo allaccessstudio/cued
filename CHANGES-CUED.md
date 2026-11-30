@@ -131,6 +131,48 @@ test.**
   full test suite and clippy, and its modified compositing shader compiles on
   Linux (Mesa). The author tested on macOS only; Windows is untested.
 
+## Upstream Inkue issues — status in Cued (checked 30 Nov 2026)
+
+### Open upstream issues
+
+| # | Issue | Status in Cued |
+|---|---|---|
+| 20 | Excessive RAM when adding large audio files (Linux) | **Improved.** A shared decode cache means cues using the same file (assign, duplicate, paste, relink, video audio) hold one buffer instead of one each, freed when the last cue lets go. Measured: a 20-min stereo 48 kHz WAV decodes in one allocation (0.7× peak overhead, no doubling). **Still by design:** every file is fully decoded to f32 in RAM (~1.4 GB per hour of stereo 48 kHz). Very long files need disk streaming, which is a larger engine change. |
+| 19 | Video window black on Linux Mint | **Fixed.** mpv 0.38 changed `loadfile` to take an extra *index* argument; Cued always sent it, so libmpv ≤ 0.37 (Mint, Ubuntu 24.04) rejected every video load and the test pattern. Reproduced on libmpv 0.37 (`invalid parameter`). `MpvLib::loadfile` now picks the form from the client API version, retries the other form once, and remembers it. Regression test loads a file with options on the installed libmpv. |
+| 18 | Spout / NDI output & input | Not done (feature request). |
+| 16 | Looping video ignores the In point | **Fixed** for video *and* audio. Measured: mpv `loop-file` with `start=` wraps to 0:00. A looping video with an In point now plays as one A–B segment (In → Out or end of file), and the paired audio follows sample-accurately. Looping audio cues now restart at the In point in the real-time engine (`loop_start_frame`). Tests for both. |
+| 15 | Video doesn't cut to black after toggling "Hold last frame" | **Not reproduced.** Tested at the libmpv level: switching `keep-open` back off restores the end-of-file event correctly. Needs the reporter's exact steps on a desktop with video output. |
+| 14 | Blackmagic DeckLink / UltraStudio output | Not done (feature request). |
+| 12 | OSC input box small | Fixed upstream in 1.4.1 (Select wrapper), present in Cued. |
+| 11 | m4a files crash the app | Fixed upstream in 1.4.1 (mono AAC speed, PipeWire env race). Cued adds: the libmpv-fallback segfault fix (unloading libmpv while its threads ran), and native **ALAC** decoding (symphonia `alac`), so Apple Lossless `.m4a` no longer takes the fallback path at all. |
+| 9 | Ctrl + wheel UI zoom | Fixed in Cued (round 1). |
+| 8 | White window / headless video on Linux NVIDIA X11; Intel macOS 10.13 | Fixed upstream in 1.3.4 (alpha-less GL config fallback, `WEBKIT_DISABLE_DMABUF_RENDERER`, universal libmpv, minimum macOS 12), present in Cued. |
+
+### Closed upstream issues — fixes verified present in Cued
+
+#1 Preferences "Loading…" freeze / Space needing admin (1.1.5) · #2 visual
+transitions, projector output, clip editing, camera input (1.2–1.3) · #3 media
+preview / clip editor dock (1.3.0) · #4 fade-out at natural end (1.3.2) · #5
+green tint with D3D11 hwdec, software-decode fallback (1.3.2) · #7 megathread
+(1.3.4) · #10 PipeWire stutter and channel width (1.4.1) · #13 WebView CPU
+(closed by reporter; the continuous-repaint fixes are present).
+
+## Upstream pull requests
+
+- **#17 Geometry and path fades** (dowd): **merged** (see above).
+- **#6 MMC/MTC sync for an Akai MPC** (open since Aug 2026): **not merged.**
+  Review findings:
+  1. It changes behaviour for everyone: any MIDI trigger on CC30 stops firing
+     its cue and becomes an MPC "group select".
+  2. The MMC Locate decoder doesn't mask the SMPTE rate bits out of the hours
+     byte, so at 25/30 fps the hours come out as 32+. The PR's own
+     `locate_carries_rate_bits_in_hours` test expects the masked value.
+  3. It vendors an unmodified copy of `coremidi` (~4,000 lines) via
+     `[patch.crates-io]` for no functional change.
+
+  The MMC decoder and the Group `seek` propagation are worth porting later as
+  an opt-in "MMC transport" setting.
+
 ## Known gaps vs QLab (not done yet)
 
 - **QLab Target cues in *patch* mode**, which retarget an audio patch rather

@@ -230,6 +230,10 @@ pub struct VoiceInner {
     pub pan_bits: AtomicU32,
     /// Remaining loop repetitions.  `0` = play once.  `u32::MAX` = infinite.
     pub loops_remaining: AtomicU32,
+    /// Frame each loop restarts from — the cue's In point (Inkue issue #16:
+    /// loops used to restart at frame 0, ignoring the In point). Written once
+    /// before submission; read by the RT callback.
+    pub loop_start_frame: AtomicU64,
     /// Playback rate multiplier (f32 bits).  1.0 = normal speed.
     /// Written once before play_voice(); read by the RT callback.
     pub rate_bits: AtomicU32,
@@ -423,6 +427,7 @@ impl Voice {
                 gain_bits: AtomicU32::new(f32::to_bits(gain)),
                 pan_bits: AtomicU32::new(f32::to_bits(pan)),
                 loops_remaining: AtomicU32::new(0),
+                loop_start_frame: AtomicU64::new(0),
                 rate_bits: AtomicU32::new(f32::to_bits(1.0_f32)),
                 patch_gain_bits: AtomicU32::new(f32::to_bits(1.0_f32)),
                 fade: UnsafeCell::new(None),
@@ -456,6 +461,7 @@ impl Voice {
                 gain_bits: AtomicU32::new(f32::to_bits(gain)),
                 pan_bits: AtomicU32::new(f32::to_bits(pan)),
                 loops_remaining: AtomicU32::new(0),
+                loop_start_frame: AtomicU64::new(0),
                 rate_bits: AtomicU32::new(f32::to_bits(1.0_f32)),
                 patch_gain_bits: AtomicU32::new(f32::to_bits(1.0_f32)),
                 fade: UnsafeCell::new(None),

@@ -1011,12 +1011,13 @@ pub fn set_audio_file(
                 SetThreadPriority(GetCurrentThread(), -1); // THREAD_PRIORITY_BELOW_NORMAL
             }
 
-            match crate::cue::audio_cue::AudioCue::decode_file(&file_path_buf) {
-                Ok((samples, channels, sample_rate)) => {
-                    let duration = std::time::Duration::from_secs_f64(
-                        samples.len() as f64 / channels.max(1) as f64 / sample_rate.max(1) as f64,
-                    );
-                    let samples = std::sync::Arc::new(samples);
+            // Shared: reuses the buffer if another cue already holds this file (#20).
+            let decoded = crate::cue::media_decode::decode_audio_shared(&file_path_buf)
+                .and_then(|o| o.ok_or_else(|| anyhow::anyhow!("no audio track in file")));
+            match decoded {
+                Ok(shared) => {
+                    let duration = shared.duration();
+                    let (samples, channels, sample_rate) = (shared.samples, shared.channels, shared.sample_rate);
                     // Brief lock: store the decoded data in whichever list contains the cue.
                     // We search all lists (not just the active one) because the user may
                     // have switched cue lists while the background decode was running.
@@ -1118,6 +1119,7 @@ pub fn preview_cue(
     if let Some(start) = start_ms {
         let start_frame = (start as f64 / 1000.0 * sample_rate as f64) as u64;
         voice.frame_pos.store(start_frame, Ordering::Relaxed);
+        voice.inner.loop_start_frame.store(start_frame, Ordering::Relaxed);
     }
 
     let voice_id = state
@@ -1198,7 +1200,8 @@ pub fn set_video_file(
                 let duration = output_engine
                     .try_mpv_lib()
                     .and_then(|lib| crate::engine::OutputEngine::probe_duration(lib, &path));
-                let audio = crate::cue::media_decode::decode_audio_track(&path);
+                let audio = crate::cue::media_decode::decode_audio_shared(&path)
+                    .map(|o| o.map(|s| (s.samples, s.channels, s.sample_rate)));
 
                 // Search all cue lists — the user may have switched lists while loading.
                 if let Ok(mut ws) = workspace2.lock() {
@@ -1222,7 +1225,7 @@ pub fn set_video_file(
                                                 / sample_rate.max(1) as f64,
                                         );
                                         cue.accept_preloaded_audio(
-                                            std::sync::Arc::new(samples),
+                                            samples,
                                             channels,
                                             sample_rate,
                                             dur,

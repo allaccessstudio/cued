@@ -44,6 +44,86 @@ pub fn decode_audio_track(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
 }
 
 // ---------------------------------------------------------------------------
+// Shared decode cache (Inkue issue #20)
+// ---------------------------------------------------------------------------
+
+/// A decoded audio track that cues share by reference.
+#[derive(Clone)]
+pub struct SharedAudio {
+    /// Interleaved f32 samples, shared read-only by every cue and voice.
+    pub samples: std::sync::Arc<Vec<f32>>,
+    pub channels: u16,
+    pub sample_rate: u32,
+}
+
+impl SharedAudio {
+    /// Length of the track.
+    pub fn duration(&self) -> std::time::Duration {
+        std::time::Duration::from_secs_f64(
+            self.samples.len() as f64 / self.channels.max(1) as f64 / self.sample_rate.max(1) as f64,
+        )
+    }
+}
+
+struct CacheEntry {
+    samples: std::sync::Weak<Vec<f32>>,
+    channels: u16,
+    sample_rate: u32,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn decode_cache() -> &'static std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, CacheEntry>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, CacheEntry>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// [`decode_audio_track`], shared: if another cue already holds this exact
+/// file in memory (same path, size and modification time), its buffer is
+/// reused instead of decoding a second full copy.
+///
+/// Every audio file is decoded to f32 in RAM (≈ 1.4 GB per hour of stereo
+/// 48 kHz). Assigning, duplicating, pasting or relinking a cue used to decode
+/// its own copy each time, so a show with the same long file on several cues
+/// — or a cue edited repeatedly — multiplied that (issue #20). The cache holds
+/// only weak references: memory is freed as soon as no cue uses the buffer.
+pub fn decode_audio_shared(path: &Path) -> Result<Option<SharedAudio>> {
+    let meta = std::fs::metadata(path).ok();
+    let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let modified = meta.as_ref().and_then(|m| m.modified().ok());
+    let key = path.to_path_buf();
+
+    if let Ok(cache) = decode_cache().lock() {
+        if let Some(entry) = cache.get(&key) {
+            if entry.len == len && entry.modified == modified {
+                if let Some(samples) = entry.samples.upgrade() {
+                    return Ok(Some(SharedAudio {
+                        samples,
+                        channels: entry.channels,
+                        sample_rate: entry.sample_rate,
+                    }));
+                }
+            }
+        }
+    }
+
+    // Decode outside the lock: it can take seconds for a long file.
+    let Some((samples, channels, sample_rate)) = decode_audio_track(path)? else {
+        return Ok(None);
+    };
+    let samples = std::sync::Arc::new(samples);
+    if let Ok(mut cache) = decode_cache().lock() {
+        cache.retain(|_, e| e.samples.strong_count() > 0);
+        cache.insert(
+            key,
+            CacheEntry { samples: std::sync::Arc::downgrade(&samples), channels, sample_rate, len, modified },
+        );
+    }
+    Ok(Some(SharedAudio { samples, channels, sample_rate }))
+}
+
+// ---------------------------------------------------------------------------
 // Symphonia decoder (steps 1 & 2)
 // ---------------------------------------------------------------------------
 

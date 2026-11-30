@@ -1739,7 +1739,9 @@ fn fill_buffer(
                     if loops != u32::MAX {
                         voice.inner.loops_remaining.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
                     }
-                    frame_pos_f = 0.0;
+                    // Restart at the In point, not the top of the file (#16).
+                    let restart = voice.inner.loop_start_frame.load(std::sync::atomic::Ordering::Relaxed);
+                    frame_pos_f = if restart < end.min(total_frames) { restart as f64 } else { 0.0 };
                 } else {
                     voice.set_stopped();
                     let _ = status_prod.try_push(AudioStatus::Completed { voice_id: voice.id });
@@ -2510,6 +2512,21 @@ mod tests {
         );
         let pos = voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed);
         assert!(pos < 100, "after wrapping 200-frame file within 256 frames, pos≈56, got {pos}");
+    }
+
+    #[test]
+    fn a_loop_restarts_at_the_in_point_not_frame_zero() {
+        // Inkue #16: In point at frame 150 of a 200-frame file, loop once.
+        // Play from 150: 50 frames to the end, wrap → must resume at 150, so
+        // after the 256-frame block the position is inside 150..200.
+        let voice = make_voice(200, 2, 48_000, 1.0);
+        voice.frame_pos.store(150, std::sync::atomic::Ordering::Relaxed);
+        voice.inner.loop_start_frame.store(150, std::sync::atomic::Ordering::Relaxed);
+        voice.inner.loops_remaining.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
+        let pool = rt_pool(vec![Arc::clone(&voice)]);
+        let _ = run_block(&pool, None);
+        let pos = voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed);
+        assert!((150..200).contains(&pos), "every loop must stay inside the In..end window, got {pos}");
     }
 
     #[test]

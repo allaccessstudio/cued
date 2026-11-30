@@ -262,6 +262,7 @@ impl AudioCue {
         if let Some(start) = self.start_time {
             let start_frame = (start.as_secs_f64() * self.decoded_sample_rate as f64) as u64;
             voice.frame_pos.store(start_frame, std::sync::atomic::Ordering::Relaxed);
+            voice.inner.loop_start_frame.store(start_frame, std::sync::atomic::Ordering::Relaxed);
         }
 
         // Slice program (QLab slices): resolved against the clip window in
@@ -412,13 +413,12 @@ impl Cue for AudioCue {
             None => return Ok(()), // No file assigned; nothing to load.
         };
 
-        let (samples, channels, sample_rate) = Self::decode_file(&path)?;
-        self.cached_duration = Some(Duration::from_secs_f64(
-            samples.len() as f64 / channels.max(1) as f64 / sample_rate.max(1) as f64,
-        ));
-        self.decoded_channels = channels;
-        self.decoded_sample_rate = sample_rate;
-        self.decoded_samples = Some(Arc::new(samples));
+        let shared = crate::cue::media_decode::decode_audio_shared(&path)?
+            .ok_or_else(|| anyhow!("no audio track in '{}'", path.display()))?;
+        self.cached_duration = Some(shared.duration());
+        self.decoded_channels = shared.channels;
+        self.decoded_sample_rate = shared.sample_rate;
+        self.decoded_samples = Some(shared.samples);
         Ok(())
     }
 

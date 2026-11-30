@@ -189,7 +189,7 @@ impl VideoCue {
     /// `(start_ms, end_ms, play_count)`.  Empty = no slicing.
     fn slice_segments_ms(&self) -> Vec<(u64, u64, u32)> {
         if self.slices.is_empty() {
-            return Vec::new();
+            return self.in_point_loop_segment().into_iter().collect();
         }
         let file_ms = self
             .cached_duration
@@ -202,6 +202,33 @@ impl VideoCue {
             .unwrap_or(file_ms)
             .min(file_ms);
         self.slices.segments(clip_start, clip_end)
+    }
+
+    /// A looping video with an In point, as one A–B segment (Inkue issue #16).
+    ///
+    /// mpv's `loop-file` restarts at the top of the file even when `start=`
+    /// is set (measured on libmpv 0.37), so such a cue looped from 0:00
+    /// instead of its In point. As a single slice it loops via mpv's A–B loop
+    /// (In → Out, or In → end of file), and the paired audio voice follows
+    /// the same segment sample-accurately. Needs the file duration when there
+    /// is no Out point; until it is known the old behaviour applies.
+    fn in_point_loop_segment(&self) -> Option<(u64, u64, u32)> {
+        let start = self.start_time.map(|d| d.as_millis() as u64).unwrap_or(0);
+        if self.loop_count == 0 || start == 0 {
+            return None;
+        }
+        let file_ms = self.cached_duration.map(|d| d.as_millis() as u64);
+        let end = match (self.end_time.map(|d| d.as_millis() as u64), file_ms) {
+            (Some(e), Some(f)) => e.min(f),
+            (Some(e), None) => e,
+            (None, Some(f)) => f,
+            (None, None) => return None,
+        };
+        if end <= start {
+            return None;
+        }
+        let plays = if self.loop_count == u32::MAX { u32::MAX } else { self.loop_count.saturating_add(1) };
+        Some((start, end, plays))
     }
 
     /// Trigger the fade-outs that land on the cue's natural end, once the
@@ -281,6 +308,7 @@ impl VideoCue {
         if let Some(start) = self.start_time {
             let start_frame = (start.as_secs_f64() * self.decoded_sample_rate as f64) as u64;
             voice.frame_pos.store(start_frame, std::sync::atomic::Ordering::Relaxed);
+            voice.inner.loop_start_frame.store(start_frame, std::sync::atomic::Ordering::Relaxed);
         }
 
         // Slice program: the paired audio follows the same segments as the
@@ -461,12 +489,10 @@ impl Cue for VideoCue {
             Some(p) => p.clone(),
             None => return Ok(()),
         };
-        if let Some((samples, channels, sample_rate)) =
-            crate::cue::media_decode::decode_audio_track(&path)?
-        {
-            self.decoded_channels = channels;
-            self.decoded_sample_rate = sample_rate;
-            self.decoded_samples = Some(Arc::new(samples));
+        if let Some(shared) = crate::cue::media_decode::decode_audio_shared(&path)? {
+            self.decoded_channels = shared.channels;
+            self.decoded_sample_rate = shared.sample_rate;
+            self.decoded_samples = Some(shared.samples);
         }
         Ok(())
     }
@@ -996,6 +1022,27 @@ impl CueFactory for VideoCueFactory {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_looping_video_with_an_in_point_becomes_one_ab_segment() {
+        // Inkue #16.
+        let mut cue = VideoCue::new();
+        cue.start_time = Some(Duration::from_secs(2));
+        cue.loop_count = 3;
+        cue.cached_duration = Some(Duration::from_secs(10));
+        assert_eq!(cue.slice_segments_ms(), vec![(2000, 10_000, 4)], "In → end of file, 4 plays");
+
+        cue.end_time = Some(Duration::from_secs(6));
+        cue.loop_count = u32::MAX;
+        assert_eq!(cue.slice_segments_ms(), vec![(2000, 6000, u32::MAX)], "In → Out, infinite");
+
+        cue.loop_count = 0;
+        assert!(cue.slice_segments_ms().is_empty(), "no loop → plain playback");
+        cue.loop_count = 2;
+        cue.start_time = None;
+        assert!(cue.slice_segments_ms().is_empty(), "no In point → loop-file is correct");
+    }
+
     use super::*;
     use crate::engine::output_engine::FitMode;
 

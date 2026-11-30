@@ -218,6 +218,8 @@ pub struct MpvLib {
     pub mpv_set_property:         unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32,
     pub mpv_get_property:         unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32,
     pub mpv_command:              unsafe extern "C" fn(*mut c_void, *const *const c_char) -> i32,
+    /// `(major << 16) | minor` of the loaded libmpv's client API.
+    pub mpv_client_api_version:   unsafe extern "C" fn() -> std::ffi::c_ulong,
     pub mpv_command_string:       unsafe extern "C" fn(*mut c_void, *const c_char) -> i32,
     /// Run a command described by an `mpv_node` (array = positional, map = named).
     /// Required for commands like `osd-overlay` whose argument order is not
@@ -359,6 +361,64 @@ impl MpvLib {
         ))
     }
 
+    /// `loadfile <url> <flags> <options>`, portable across libmpv versions.
+    ///
+    /// mpv 0.38 inserted an `<index>` argument before `<options>`. Older
+    /// libmpv (Ubuntu 24.04 / Linux Mint ship 0.37 or earlier) reads that
+    /// index as the options string and rejects the whole command with
+    /// `MPV_ERROR_INVALID_PARAMETER` — every video and the test pattern then
+    /// stay black (Inkue issue #19). The form is chosen from the client API
+    /// version (2.3+ = new form) and, should that guess ever be wrong, the
+    /// other form is retried once and remembered.
+    ///
+    /// # Safety
+    /// `ctx` must be a live `mpv_handle` created by this library.
+    pub unsafe fn loadfile(
+        &self,
+        ctx: *mut c_void,
+        url: &std::ffi::CStr,
+        flags: &std::ffi::CStr,
+        options: &std::ffi::CStr,
+    ) -> i32 {
+        use std::sync::atomic::{AtomicU8, Ordering};
+        // 0 = undecided, 1 = with index (≥ 0.38), 2 = without.
+        static FORM: AtomicU8 = AtomicU8::new(0);
+        const WITH_INDEX: u8 = 1;
+        const WITHOUT_INDEX: u8 = 2;
+        const MPV_ERROR_INVALID_PARAMETER: i32 = -4;
+
+        let index = c"0";
+        let cmd = c"loadfile";
+        let run = |form: u8| -> i32 {
+            if form == WITH_INDEX {
+                let argv = [cmd.as_ptr(), url.as_ptr(), flags.as_ptr(), index.as_ptr(), options.as_ptr(), std::ptr::null()];
+                (self.mpv_command)(ctx, argv.as_ptr())
+            } else {
+                let argv = [cmd.as_ptr(), url.as_ptr(), flags.as_ptr(), options.as_ptr(), std::ptr::null()];
+                (self.mpv_command)(ctx, argv.as_ptr())
+            }
+        };
+
+        let mut form = FORM.load(Ordering::Relaxed);
+        if form == 0 {
+            // Compared as `c_ulong` (32-bit on Windows, 64-bit elsewhere).
+            let api = (self.mpv_client_api_version)();
+            form = if api >= ((2 << 16) | 3) { WITH_INDEX } else { WITHOUT_INDEX };
+        }
+        let ret = run(form);
+        if ret == MPV_ERROR_INVALID_PARAMETER {
+            let other = if form == WITH_INDEX { WITHOUT_INDEX } else { WITH_INDEX };
+            let retry = run(other);
+            if retry >= 0 {
+                FORM.store(other, Ordering::Relaxed);
+                return retry;
+            }
+            return ret;
+        }
+        FORM.store(form, Ordering::Relaxed);
+        ret
+    }
+
     /// The process-wide libmpv, loaded on first use and **never unloaded**.
     ///
     /// Short-lived users (the audio-decode fallback, thumbnails) must use this
@@ -399,6 +459,7 @@ impl MpvLib {
             mpv_set_property:         sym!("mpv_set_property":         unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32),
             mpv_get_property:         sym!("mpv_get_property":         unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32),
             mpv_command:              sym!("mpv_command":              unsafe extern "C" fn(*mut c_void, *const *const c_char) -> i32),
+            mpv_client_api_version:   sym!("mpv_client_api_version":   unsafe extern "C" fn() -> std::ffi::c_ulong),
             mpv_command_string:       sym!("mpv_command_string":       unsafe extern "C" fn(*mut c_void, *const c_char) -> i32),
             mpv_command_node:         sym!("mpv_command_node":         unsafe extern "C" fn(*mut c_void, *const MpvNode, *mut MpvNode) -> i32),
             mpv_free_node_contents:   sym!("mpv_free_node_contents":   unsafe extern "C" fn(*mut MpvNode)),

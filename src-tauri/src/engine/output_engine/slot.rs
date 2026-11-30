@@ -692,15 +692,8 @@ pub(super) fn load_into_slot(slot: &Arc<VideoSlot>, load: SlotLoad) {
             return;
         };
         let opts_cstr = cs(&opts.join(","));
-        let cmd = cs("loadfile");
-        let flags = cs("replace");
-        let idx = cs("0");
-        // loadfile signature: <url> <flags> <index> <options> (see fade.rs).
-        let args: [*const c_char; 6] = [
-            cmd.as_ptr(), path_cstr.as_ptr(), flags.as_ptr(),
-            idx.as_ptr(), opts_cstr.as_ptr(), std::ptr::null(),
-        ];
-        let ret = (lib.mpv_command)(ctx, args.as_ptr());
+        // Version-portable loadfile (the argument list changed in mpv 0.38).
+        let ret = lib.loadfile(ctx, &path_cstr, c"replace", &opts_cstr);
         if ret < 0 {
             log::warn!("[slot {}] loadfile failed: {ret} ({})", slot.index, load.url);
         } else {

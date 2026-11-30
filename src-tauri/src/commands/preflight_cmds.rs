@@ -268,7 +268,8 @@ pub(crate) fn spawn_media_preload(
             } else {
                 None
             };
-            let audio = crate::cue::media_decode::decode_audio_track(&path);
+            let audio = crate::cue::media_decode::decode_audio_shared(&path)
+                .map(|o| o.map(|s| (s.samples, s.channels, s.sample_rate)));
 
             if let Ok(mut ws) = workspace.lock() {
                 'store: for cl in ws.cue_lists.iter_mut() {
@@ -287,7 +288,7 @@ pub(crate) fn spawn_media_preload(
                                         / sample_rate.max(1) as f64,
                                 );
                                 cue.accept_preloaded_audio(
-                                    Arc::new(samples),
+                                    samples,
                                     channels,
                                     sample_rate,
                                     dur,

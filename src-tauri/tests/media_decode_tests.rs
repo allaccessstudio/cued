@@ -214,3 +214,87 @@ fn decode_real_m4a_aac() {
         decode_real_fixture("aac");
     }
 }
+
+/// Inkue issue #19: on libmpv < 0.38 (Ubuntu 24.04, Linux Mint) the
+/// `loadfile <url> <flags> <index> <options>` form is rejected, so every
+/// video stayed black. `MpvLib::loadfile` must load a file *with options* on
+/// whatever libmpv is installed. Skipped when libmpv is not available.
+#[test]
+fn loadfile_with_options_works_on_the_installed_libmpv() {
+    use cued_lib::engine::mpv_sys::{MpvLib, MPV_EVENT_END_FILE, MPV_EVENT_FILE_LOADED};
+    let Ok(lib) = MpvLib::shared() else {
+        eprintln!("libmpv not available — skipped");
+        return;
+    };
+    unsafe {
+        let ctx = (lib.mpv_create)();
+        assert!(!ctx.is_null());
+        for (k, v) in [("vo", "null"), ("ao", "null"), ("config", "no"), ("load-scripts", "no"), ("terminal", "no")] {
+            let (k, v) = (std::ffi::CString::new(k).unwrap(), std::ffi::CString::new(v).unwrap());
+            (lib.mpv_set_option_string)(ctx, k.as_ptr(), v.as_ptr());
+        }
+        assert!((lib.mpv_initialize)(ctx) >= 0);
+        let ret = lib.loadfile(ctx, c"av://lavfi:testsrc=duration=1:size=64x64", c"replace", c"audio=no,start=0.2");
+        assert!(ret >= 0, "loadfile with options must be accepted (got {ret})");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut loaded = false;
+        while std::time::Instant::now() < deadline {
+            let ev = (lib.mpv_wait_event)(ctx, 0.5);
+            if ev.is_null() { continue; }
+            match (*ev).event_id {
+                MPV_EVENT_FILE_LOADED => { loaded = true; break; }
+                MPV_EVENT_END_FILE => break,
+                _ => {}
+            }
+        }
+        (lib.mpv_terminate_destroy)(ctx);
+        assert!(loaded, "the file must actually load (FILE_LOADED), not end immediately");
+    }
+}
+
+/// Inkue issue #20: two cues on the same long file must share one decoded
+/// buffer, not hold two full f32 copies; a changed file must decode afresh.
+#[test]
+fn the_same_file_decodes_once_and_is_shared() {
+    use cued_lib::cue::media_decode::decode_audio_shared;
+    let dir = std::env::temp_dir().join(format!("cued-share-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tone.wav");
+    write_test_wav(&path, 48_000, 2, 48_000);
+
+    let a = decode_audio_shared(&path).unwrap().unwrap();
+    let b = decode_audio_shared(&path).unwrap().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&a.samples, &b.samples), "second cue reuses the buffer");
+
+    // Rewrite the file (different length) → a new decode, not the stale buffer.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    write_test_wav(&path, 48_000, 2, 24_000);
+    let c = decode_audio_shared(&path).unwrap().unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&a.samples, &c.samples), "a changed file is decoded again");
+    assert_eq!(c.samples.len(), 24_000 * 2);
+
+    // Once nothing holds a buffer, the cache does not keep it alive.
+    let weak = std::sync::Arc::downgrade(&c.samples);
+    drop(c);
+    assert!(weak.upgrade().is_none(), "the cache holds only weak references");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn write_test_wav(path: &std::path::Path, sr: u32, ch: u16, frames: u32) {
+    let data_len = frames * ch as u32 * 2;
+    let mut bytes = Vec::with_capacity(44 + data_len as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&ch.to_le_bytes());
+    bytes.extend_from_slice(&sr.to_le_bytes());
+    bytes.extend_from_slice(&(sr * ch as u32 * 2).to_le_bytes());
+    bytes.extend_from_slice(&(ch * 2).to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_len.to_le_bytes());
+    bytes.resize(44 + data_len as usize, 0x10);
+    std::fs::write(path, bytes).unwrap();
+}
