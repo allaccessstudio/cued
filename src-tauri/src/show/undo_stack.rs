@@ -126,12 +126,16 @@ impl UndoHistory {
 
     /// Whether the given cue list has at least one state to undo.
     pub fn can_undo(&self, cue_list_id: uuid::Uuid) -> bool {
-        self.stacks.get(&cue_list_id).is_some_and(UndoStack::can_undo)
+        self.stacks
+            .get(&cue_list_id)
+            .is_some_and(UndoStack::can_undo)
     }
 
     /// Whether the given cue list has at least one state to redo.
     pub fn can_redo(&self, cue_list_id: uuid::Uuid) -> bool {
-        self.stacks.get(&cue_list_id).is_some_and(UndoStack::can_redo)
+        self.stacks
+            .get(&cue_list_id)
+            .is_some_and(UndoStack::can_redo)
     }
 
     /// Undo the most-recent action recorded for the given cue list.

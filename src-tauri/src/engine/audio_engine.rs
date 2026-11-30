@@ -92,7 +92,6 @@ impl InputFeed {
     }
 }
 
-
 /// Number of retired voice-list generations kept alive on the non-RT side so
 /// the real-time callback never holds the last reference to one — and therefore
 /// never runs a `Vec`/`Voice`/samples destructor.  A single output callback
@@ -311,17 +310,23 @@ impl EngineCore {
         // fills the queue and then reports "ring buffer full", which callers
         // already treat as a non-fatal playback error.  A later `restart()`
         // replaces both halves with the new stream's.
-        let (cmd_prod, status_cons, stream, sample_rate, channels, out_offset, pins_node) = match stream {
-            Some(sr) => (
-                sr.cmd_prod, sr.status_cons, Some(sr.stream),
-                sr.sample_rate, sr.channels, sr.default_out_offset, sr.pins_node,
-            ),
-            None => {
-                let (cmd_prod, _) = HeapRb::<AudioCommand>::new(RING_CAPACITY).split();
-                let (_, status_cons) = HeapRb::<AudioStatus>::new(RING_CAPACITY).split();
-                (cmd_prod, status_cons, None, 48_000, 2, 0, false)
-            }
-        };
+        let (cmd_prod, status_cons, stream, sample_rate, channels, out_offset, pins_node) =
+            match stream {
+                Some(sr) => (
+                    sr.cmd_prod,
+                    sr.status_cons,
+                    Some(sr.stream),
+                    sr.sample_rate,
+                    sr.channels,
+                    sr.default_out_offset,
+                    sr.pins_node,
+                ),
+                None => {
+                    let (cmd_prod, _) = HeapRb::<AudioCommand>::new(RING_CAPACITY).split();
+                    let (_, status_cons) = HeapRb::<AudioStatus>::new(RING_CAPACITY).split();
+                    (cmd_prod, status_cons, None, 48_000, 2, 0, false)
+                }
+            };
 
         let engine = Arc::new(AudioEngine {
             device_manager: Mutex::new(DeviceManager::new()),
@@ -341,9 +346,11 @@ impl EngineCore {
             // `desired_config` keeps the operator's choice even when we started on
             // the fallback, so the watchdog can offer a restore when it returns.
             desired_config: Mutex::new(config.clone()),
-            current_device_id: Mutex::new(
-                if started_in_fallback { None } else { config.device_id.clone() },
-            ),
+            current_device_id: Mutex::new(if started_in_fallback {
+                None
+            } else {
+                config.device_id.clone()
+            }),
             in_fallback: std::sync::atomic::AtomicBool::new(started_in_fallback),
             pins_node: std::sync::atomic::AtomicBool::new(pins_node),
         });
@@ -394,7 +401,10 @@ impl AudioEngine {
                     "Configured audio device unavailable at startup ({e}); \
                      falling back to the system default"
                 );
-                let fallback = MachineAudioConfig { device_id: None, ..config.clone() };
+                let fallback = MachineAudioConfig {
+                    device_id: None,
+                    ..config.clone()
+                };
                 (core.open(&fallback, Arc::clone(&stream_failed))?, true)
             }
             Err(e) => return Err(e),
@@ -424,7 +434,8 @@ impl AudioEngine {
     /// this stops advancing — a device-loss signal that does not depend on cpal
     /// surfacing an error of a particular kind.
     pub fn callback_count(&self) -> u64 {
-        self.output_callbacks.load(std::sync::atomic::Ordering::Relaxed)
+        self.output_callbacks
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Snapshot of the output device's current health for the watchdog.
@@ -443,7 +454,10 @@ impl AudioEngine {
             .map(|c| {
                 // Presence is checked by id; the banner shows the friendly name
                 // (falling back to the id for devices saved before names existed).
-                (c.device_id.clone(), c.device_name.clone().or_else(|| c.device_id.clone()))
+                (
+                    c.device_id.clone(),
+                    c.device_name.clone().or_else(|| c.device_id.clone()),
+                )
             })
             .unwrap_or((None, None));
         // Only enumerate devices while in fallback — that is the sole moment we
@@ -466,7 +480,12 @@ impl AudioEngine {
             }
             _ => true,
         };
-        AudioHealth { failed, in_fallback, desired_device: desired_label, desired_present }
+        AudioHealth {
+            failed,
+            in_fallback,
+            desired_device: desired_label,
+            desired_present,
+        }
     }
 
     /// `true` when the PipeWire node the current stream is pinned to has
@@ -492,7 +511,8 @@ impl AudioEngine {
         if let Ok(mut d) = self.desired_config.lock() {
             *d = config.clone();
         }
-        self.in_fallback.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.in_fallback
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         self.restart(config)
     }
 
@@ -506,10 +526,14 @@ impl AudioEngine {
     pub fn fall_back_to_default(&self) -> Option<String> {
         let desired = self.desired_config.lock().ok().map(|c| c.clone())?;
         let lost = desired.device_id.clone();
-        let fallback = MachineAudioConfig { device_id: None, ..desired };
+        let fallback = MachineAudioConfig {
+            device_id: None,
+            ..desired
+        };
         match self.restart(&fallback) {
             Ok(()) => {
-                self.in_fallback.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.in_fallback
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
                 lost
             }
             Err(e) => {
@@ -546,7 +570,8 @@ impl AudioEngine {
             .lock()
             .map(|c| c.clone())
             .map_err(|_| anyhow!("desired_config poisoned"))?;
-        self.in_fallback.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.in_fallback
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         self.restart(&desired)
     }
 
@@ -556,12 +581,14 @@ impl AudioEngine {
 
     /// Total output channel count of the currently open stream.
     pub fn output_channels(&self) -> u32 {
-        self.output_channels.load(std::sync::atomic::Ordering::Relaxed)
+        self.output_channels
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Set the master output gain (real-time safe via atomic).
     pub fn set_master_gain(&self, gain: f32) {
-        self.master_gain.store(f32::to_bits(gain), std::sync::atomic::Ordering::Relaxed);
+        self.master_gain
+            .store(f32::to_bits(gain), std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Shift an unpatched voice's L/R outputs to the default output offset
@@ -571,7 +598,9 @@ impl AudioEngine {
         if voice.patched {
             return;
         }
-        let offset = self.default_out_offset.load(std::sync::atomic::Ordering::Relaxed) as usize;
+        let offset = self
+            .default_out_offset
+            .load(std::sync::atomic::Ordering::Relaxed) as usize;
         voice.out_l += offset;
         voice.out_r += offset;
     }
@@ -584,7 +613,9 @@ impl AudioEngine {
         let arc = Arc::new(voice);
         arc.set_playing();
 
-        self.voices.push(Arc::clone(&arc)).map_err(|_| anyhow!("voices mutex poisoned"))?;
+        self.voices
+            .push(Arc::clone(&arc))
+            .map_err(|_| anyhow!("voices mutex poisoned"))?;
 
         self.send_command(AudioCommand::Play { voice_id: id })?;
         Ok(id)
@@ -604,7 +635,9 @@ impl AudioEngine {
         let arc = Arc::new(voice);
         arc.set_paused();
 
-        self.voices.push(Arc::clone(&arc)).map_err(|_| anyhow!("voices mutex poisoned"))?;
+        self.voices
+            .push(Arc::clone(&arc))
+            .map_err(|_| anyhow!("voices mutex poisoned"))?;
 
         // No Play command — the callback only mixes Playing/FadingOut voices, so
         // this stays silent until resume_voice() is called.
@@ -618,7 +651,9 @@ impl AudioEngine {
     /// (including when "main" is the system default and the patch names that
     /// same device explicitly — no duplicate stream on one device).
     fn routes_to_main(&self, device_id: Option<&str>) -> bool {
-        let Some(dev) = device_id.filter(|d| !d.is_empty()) else { return true };
+        let Some(dev) = device_id.filter(|d| !d.is_empty()) else {
+            return true;
+        };
         let main = self.current_device_id.lock().ok().and_then(|c| c.clone());
         let default_dev = match main {
             Some(_) => None,
@@ -650,11 +685,15 @@ impl AudioEngine {
         match self.submit_to_aux(voice, dev, true) {
             Ok(id) => Ok(id),
             Err((voice, e)) => {
-                log::warn!("[audio] patch device '{dev}' unavailable ({e}) — playing on main output");
+                log::warn!(
+                    "[audio] patch device '{dev}' unavailable ({e}) — playing on main output"
+                );
                 crate::health::set(crate::health::HealthAlert::new(
                     "output-patch-device",
                     crate::health::HealthLevel::Warning,
-                    format!("Patch output device unavailable — audio routed to the main output ({e})"),
+                    format!(
+                        "Patch output device unavailable — audio routed to the main output ({e})"
+                    ),
                 ));
                 self.play_voice(voice)
             }
@@ -663,7 +702,11 @@ impl AudioEngine {
 
     /// [`Self::play_voice_paused`] with Output Patch device routing.
     /// Used for a video's audio track when its patch targets another device.
-    pub fn play_voice_paused_routed(&self, voice: Voice, device_id: Option<&str>) -> Result<VoiceId> {
+    pub fn play_voice_paused_routed(
+        &self,
+        voice: Voice,
+        device_id: Option<&str>,
+    ) -> Result<VoiceId> {
         if self.routes_to_main(device_id) {
             crate::health::clear("output-patch-device");
             return self.play_voice_paused(voice);
@@ -672,11 +715,15 @@ impl AudioEngine {
         match self.submit_to_aux(voice, dev, false) {
             Ok(id) => Ok(id),
             Err((voice, e)) => {
-                log::warn!("[audio] patch device '{dev}' unavailable ({e}) — playing on main output");
+                log::warn!(
+                    "[audio] patch device '{dev}' unavailable ({e}) — playing on main output"
+                );
                 crate::health::set(crate::health::HealthAlert::new(
                     "output-patch-device",
                     crate::health::HealthLevel::Warning,
-                    format!("Patch output device unavailable — audio routed to the main output ({e})"),
+                    format!(
+                        "Patch output device unavailable — audio routed to the main output ({e})"
+                    ),
                 ));
                 self.play_voice_paused(voice)
             }
@@ -727,7 +774,11 @@ impl AudioEngine {
         self.check_channel_bounds(&voice, stream.channels);
         let id = voice.id;
         let arc = Arc::new(voice);
-        if start { arc.set_playing(); } else { arc.set_paused(); }
+        if start {
+            arc.set_playing();
+        } else {
+            arc.set_paused();
+        }
         if let Err(arc) = stream.voices.push(arc) {
             // Poisoned aux pool — recover the (still sole-owned) Voice so the
             // caller can fall the cue back to the main output.
@@ -736,7 +787,9 @@ impl AudioEngine {
             return Err((voice, anyhow!("aux voice pool poisoned")));
         }
         if start {
-            let _ = stream.cmd_prod.try_push(AudioCommand::Play { voice_id: id });
+            let _ = stream
+                .cmd_prod
+                .try_push(AudioCommand::Play { voice_id: id });
         }
         Ok(id)
     }
@@ -768,7 +821,10 @@ impl AudioEngine {
     pub fn ensure_input_feed(&self, device_id: Option<&str>, buffer_size: u32) -> Result<Uuid> {
         let key = device_id.unwrap_or_default().to_string();
         {
-            let feeds = self.input_feeds.lock().map_err(|_| anyhow!("input_feeds poisoned"))?;
+            let feeds = self
+                .input_feeds
+                .lock()
+                .map_err(|_| anyhow!("input_feeds poisoned"))?;
             if let Some(f) = feeds.iter().find(|f| f.device_id == key) {
                 return Ok(f.id);
             }
@@ -831,10 +887,11 @@ impl AudioEngine {
 
     /// Channel count and sample rate of an existing input feed.
     fn feed_info(&self, feed_id: Uuid) -> Option<(usize, u32)> {
-        self.input_feeds
-            .lock()
-            .ok()
-            .and_then(|f| f.iter().find(|f| f.id == feed_id).map(|f| (f.in_channels, f.sample_rate)))
+        self.input_feeds.lock().ok().and_then(|f| {
+            f.iter()
+                .find(|f| f.id == feed_id)
+                .map(|f| (f.in_channels, f.sample_rate))
+        })
     }
 
     /// Start a live (Mic Cue) voice reading input channels `in_l`/`in_r` (equal
@@ -883,7 +940,9 @@ impl AudioEngine {
         let id = voice.id;
         let arc = Arc::new(voice);
         arc.set_playing();
-        self.voices.push(Arc::clone(&arc)).map_err(|_| anyhow!("voices mutex poisoned"))?;
+        self.voices
+            .push(Arc::clone(&arc))
+            .map_err(|_| anyhow!("voices mutex poisoned"))?;
         self.send_command(AudioCommand::Play { voice_id: id })?;
         Ok(id)
     }
@@ -896,7 +955,12 @@ impl AudioEngine {
         output: u8,
         gain: f32,
     ) -> Result<()> {
-        self.broadcast_command(AudioCommand::SetCrosspoint { voice_id, input, output, gain })
+        self.broadcast_command(AudioCommand::SetCrosspoint {
+            voice_id,
+            input,
+            output,
+            gain,
+        })
     }
 
     /// Apply a whole level matrix to a playing voice, one crosspoint at a
@@ -925,7 +989,11 @@ impl AudioEngine {
     }
 
     pub fn stop_voice(&self, voice_id: VoiceId, fade_ms: u32, fade_curve: FadeCurve) -> Result<()> {
-        self.broadcast_command(AudioCommand::Stop { voice_id, fade_ms, fade_curve })
+        self.broadcast_command(AudioCommand::Stop {
+            voice_id,
+            fade_ms,
+            fade_curve,
+        })
     }
 
     /// Panic: silence every voice immediately, bypassing per-voice IDs.
@@ -957,7 +1025,10 @@ impl AudioEngine {
 
     /// Seek a voice to the given decoded-audio frame position.
     pub fn seek_voice(&self, voice_id: VoiceId, frame_pos: u64) -> Result<()> {
-        self.broadcast_command(AudioCommand::Seek { voice_id, frame_pos })
+        self.broadcast_command(AudioCommand::Seek {
+            voice_id,
+            frame_pos,
+        })
     }
 
     /// Live mixer fader: set the patch-gain multiplier on every playing voice
@@ -971,7 +1042,10 @@ impl AudioEngine {
     /// finishes, then playback continues into the next slice — or stops at the
     /// slice boundary when `stop_at_end` is set.  No-op on unsliced voices.
     pub fn devamp_voice(&self, voice_id: VoiceId, stop_at_end: bool) -> Result<()> {
-        self.broadcast_command(AudioCommand::Devamp { voice_id, stop_at_end })
+        self.broadcast_command(AudioCommand::Devamp {
+            voice_id,
+            stop_at_end,
+        })
     }
 
     /// Current playback position of a voice in **file time** (ms).
@@ -993,7 +1067,10 @@ impl AudioEngine {
     pub fn close_all_aux(&self) {
         if let Ok(mut aux) = self.aux_streams.lock() {
             if !aux.is_empty() {
-                log::info!("[audio] closing {} aux output stream(s) (routing changed)", aux.len());
+                log::info!(
+                    "[audio] closing {} aux output stream(s) (routing changed)",
+                    aux.len()
+                );
             }
             aux.clear();
         }
@@ -1057,7 +1134,10 @@ impl AudioEngine {
     pub fn seek_voice_ms(&self, voice_id: VoiceId, position_ms: u64) -> Result<()> {
         let frame_pos = self.with_voice(voice_id, |v| position_ms * v.sample_rate as u64 / 1000);
         if let Some(fp) = frame_pos {
-            self.broadcast_command(AudioCommand::Seek { voice_id, frame_pos: fp })?;
+            self.broadcast_command(AudioCommand::Seek {
+                voice_id,
+                frame_pos: fp,
+            })?;
         }
         Ok(())
     }
@@ -1099,7 +1179,9 @@ impl AudioEngine {
         let in_use: std::collections::HashSet<Uuid> = self
             .voices
             .with(|pool| {
-                pool.iter().filter_map(|v| v.live.as_ref().map(|l| l.feed_id)).collect()
+                pool.iter()
+                    .filter_map(|v| v.live.as_ref().map(|l| l.feed_id))
+                    .collect()
             })
             .unwrap_or_default();
 
@@ -1138,7 +1220,10 @@ impl AudioEngine {
         // require the device to be released first).  Voices are intentionally
         // left intact so the new stream continues mixing them where they froze.
         {
-            let mut sg = self._stream.lock().map_err(|_| anyhow!("stream mutex poisoned"))?;
+            let mut sg = self
+                ._stream
+                .lock()
+                .map_err(|_| anyhow!("stream mutex poisoned"))?;
             *sg = None;
         }
 
@@ -1160,15 +1245,32 @@ impl AudioEngine {
             Arc::clone(&self.output_callbacks),
         )?;
 
-        *self.cmd_prod.lock().map_err(|_| anyhow!("cmd_prod poisoned"))? = sr.cmd_prod;
-        *self.status_cons.lock().map_err(|_| anyhow!("status_cons poisoned"))? = sr.status_cons;
-        *self._stream.lock().map_err(|_| anyhow!("stream poisoned"))? = Some(sr.stream);
-        self.sample_rate.store(sr.sample_rate, std::sync::atomic::Ordering::Relaxed);
-        self.output_channels.store(sr.channels, std::sync::atomic::Ordering::Relaxed);
-        self.default_out_offset.store(sr.default_out_offset, std::sync::atomic::Ordering::Relaxed);
-        if let Ok(mut f) = self.stream_failed.lock() { *f = new_failed; }
-        if let Ok(mut d) = self.current_device_id.lock() { *d = config.device_id.clone(); }
-        self.pins_node.store(sr.pins_node, std::sync::atomic::Ordering::Relaxed);
+        *self
+            .cmd_prod
+            .lock()
+            .map_err(|_| anyhow!("cmd_prod poisoned"))? = sr.cmd_prod;
+        *self
+            .status_cons
+            .lock()
+            .map_err(|_| anyhow!("status_cons poisoned"))? = sr.status_cons;
+        *self
+            ._stream
+            .lock()
+            .map_err(|_| anyhow!("stream poisoned"))? = Some(sr.stream);
+        self.sample_rate
+            .store(sr.sample_rate, std::sync::atomic::Ordering::Relaxed);
+        self.output_channels
+            .store(sr.channels, std::sync::atomic::Ordering::Relaxed);
+        self.default_out_offset
+            .store(sr.default_out_offset, std::sync::atomic::Ordering::Relaxed);
+        if let Ok(mut f) = self.stream_failed.lock() {
+            *f = new_failed;
+        }
+        if let Ok(mut d) = self.current_device_id.lock() {
+            *d = config.device_id.clone();
+        }
+        self.pins_node
+            .store(sr.pins_node, std::sync::atomic::Ordering::Relaxed);
 
         // The device set does not change on a restart (same hardware, different
         // selection), so we do not re-enumerate here — that would add a slow,
@@ -1224,13 +1326,18 @@ fn open_stream_inner(
 
     // Linux: the native PipeWire host when its daemon answers, else ALSA
     // (`audio_host`).  `_host` stays alive until the stream is built.
-    let Resolved { host: _host, device, kind: host_kind } = if matches!(config.backend, AudioBackend::Asio) {
+    let Resolved {
+        host: _host,
+        device,
+        kind: host_kind,
+    } = if matches!(config.backend, AudioBackend::Asio) {
         resolve_asio_device(device_name)?
     } else {
         audio_host::output_device(device_name)?
     };
 
-    let default_config = device.default_output_config()
+    let default_config = device
+        .default_output_config()
         .map_err(|e| anyhow!("Device config error: {e}"))?;
 
     // The ALSA name the stream opens (`None` = ALSA `default`), for the
@@ -1284,7 +1391,11 @@ fn open_stream_inner(
     // quantum above the configured buffer the plugin underruns on every cycle.
     #[cfg(target_os = "linux")]
     let period = match crate::engine::device_manager::pipewire_quantum_floor() {
-        Some(floor) if host_kind == audio_host::HostKind::Alsa && routes_via_pipewire(alsa_name) && floor > period => {
+        Some(floor)
+            if host_kind == audio_host::HostKind::Alsa
+                && routes_via_pipewire(alsa_name)
+                && floor > period =>
+        {
             log::info!("PipeWire quantum floor {floor} > buffer {period}: raising the period");
             floor
         }
@@ -1316,10 +1427,10 @@ fn open_stream_inner(
     // Throttled error callback: log at most once per second, signal stream_failed
     // on the first DeviceNotAvailable so the watchdog can switch devices quickly.
     let make_err_fn = {
-        let last_log  = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let last_log = Arc::new(std::sync::atomic::AtomicU64::new(0));
         move || {
-            let last_log2  = Arc::clone(&last_log);
-            let failed2    = Arc::clone(&stream_failed);
+            let last_log2 = Arc::clone(&last_log);
+            let failed2 = Arc::clone(&stream_failed);
             move |err: cpal::Error| {
                 if stream_error_is_fatal(err.kind()) {
                     failed2.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1345,8 +1456,21 @@ fn open_stream_inner(
             stream_cfg,
             move |data: &mut [f32], _| {
                 cb_callbacks.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                cb_period.store((data.len() / total_ch) as u32, std::sync::atomic::Ordering::Relaxed);
-                fill_buffer(data, total_ch, sample_rate, &cb_voices, &cb_feeds, &mut cmd_cons, &mut status_prod, &cb_mg, &cb_period);
+                cb_period.store(
+                    (data.len() / total_ch) as u32,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                fill_buffer(
+                    data,
+                    total_ch,
+                    sample_rate,
+                    &cb_voices,
+                    &cb_feeds,
+                    &mut cmd_cons,
+                    &mut status_prod,
+                    &cb_mg,
+                    &cb_period,
+                );
             },
             make_err_fn(),
             None,
@@ -1365,7 +1489,17 @@ fn open_stream_inner(
                     cb_period.store(frames as u32, std::sync::atomic::Ordering::Relaxed);
                     for chunk in data.chunks_mut(scratch.len()) {
                         let n = chunk.len();
-                        fill_buffer(&mut scratch[..n], total_ch, sample_rate, &cb_voices, &cb_feeds, &mut cmd_cons, &mut status_prod, &cb_mg, &cb_period);
+                        fill_buffer(
+                            &mut scratch[..n],
+                            total_ch,
+                            sample_rate,
+                            &cb_voices,
+                            &cb_feeds,
+                            &mut cmd_cons,
+                            &mut status_prod,
+                            &cb_mg,
+                            &cb_period,
+                        );
                         for (dst, src) in chunk.iter_mut().zip(scratch[..n].iter()) {
                             *dst = (src.clamp(-1.0, 1.0) * i32::MAX as f32) as i32;
                         }
@@ -1408,7 +1542,8 @@ fn resolve_asio_device(device_id: Option<&str>) -> Result<Resolved> {
         Ok(h) => h,
         Err(e) => {
             log::warn!("ASIO unavailable ({e}), falling back to default host");
-            return audio_host::output_device(device_id).or_else(|_| audio_host::output_device(None));
+            return audio_host::output_device(device_id)
+                .or_else(|_| audio_host::output_device(None));
         }
     };
     let found = device_id.and_then(|name| {
@@ -1421,7 +1556,11 @@ fn resolve_asio_device(device_id: Option<&str>) -> Result<Resolved> {
         .ok_or_else(|| anyhow!(
             "No ASIO device found. Make sure the driver is not already in use by another application."
         ))?;
-    Ok(Resolved { host, device, kind: audio_host::HostKind::System })
+    Ok(Resolved {
+        host,
+        device,
+        kind: audio_host::HostKind::System,
+    })
 }
 
 /// Does a stream error leave the stream dead, so the watchdog must reopen it?
@@ -1442,7 +1581,9 @@ fn stream_error_is_fatal(kind: cpal::ErrorKind) -> bool {
 /// arrived: no bounds are known, so the request stands.
 fn clamp_period(period: u32, supported: &cpal::SupportedBufferSize) -> u32 {
     match supported {
-        cpal::SupportedBufferSize::Range { min, max } if *max > 0 => period.clamp(*min, (*max).max(*min)),
+        cpal::SupportedBufferSize::Range { min, max } if *max > 0 => {
+            period.clamp(*min, (*max).max(*min))
+        }
         _ => period,
     }
 }
@@ -1602,9 +1743,7 @@ fn fill_buffer(
         }
     }
 
-    let master = f32::from_bits(
-        master_gain.load(std::sync::atomic::Ordering::Relaxed),
-    );
+    let master = f32::from_bits(master_gain.load(std::sync::atomic::Ordering::Relaxed));
 
     let frames = output.len() / channels;
     let mut peak_l = 0.0_f32;
@@ -1625,9 +1764,26 @@ fn fill_buffer(
         // Live (Mic Cue) voice — resample from its input feed instead of samples.
         if voice.live.is_some() {
             if let Some(feeds) = feeds_guard.as_deref() {
-                mix_live(output, channels, output_sample_rate, voice, feeds, status_prod, &mut voice_peak_l, &mut voice_peak_r, output_period);
+                mix_live(
+                    output,
+                    channels,
+                    output_sample_rate,
+                    voice,
+                    feeds,
+                    status_prod,
+                    &mut voice_peak_l,
+                    &mut voice_peak_r,
+                    output_period,
+                );
             }
-            accumulate_peaks(voice, voice_peak_l, voice_peak_r, &mut peak_l, &mut peak_r, &mut patch_peaks);
+            accumulate_peaks(
+                voice,
+                voice_peak_l,
+                voice_peak_r,
+                &mut peak_l,
+                &mut peak_r,
+                &mut patch_peaks,
+            );
             continue;
         }
 
@@ -1643,8 +1799,8 @@ fn fill_buffer(
         let total_frames = voice.total_frames();
         // Frame advance step: user rate × (source SR / output SR).
         // voice.inner.rate() is the pure user multiplier (1.0 = normal speed).
-        let rate = voice.inner.rate() as f64
-            * (voice.sample_rate as f64 / output_sample_rate as f64);
+        let rate =
+            voice.inner.rate() as f64 * (voice.sample_rate as f64 / output_sample_rate as f64);
 
         // Maintain frame position as f64 for accurate sub-frame interpolation.
         // The fractional part is lost at callback boundaries (≤ 1 sample / ~22 µs
@@ -1696,7 +1852,10 @@ fn fill_buffer(
                 // Sliced playback: the program owns loop/advance decisions.
                 let seg = prog.segments[prog.current];
                 if int_pos >= seg.end_frame.min(total_frames) {
-                    let req = voice.inner.devamp_request.load(std::sync::atomic::Ordering::Relaxed);
+                    let req = voice
+                        .inner
+                        .devamp_request
+                        .load(std::sync::atomic::Ordering::Relaxed);
                     if req == crate::engine::voice::DEVAMP_STOP {
                         voice.inner.devamp_request.store(
                             crate::engine::voice::DEVAMP_NONE,
@@ -1734,14 +1893,27 @@ fn fill_buffer(
                     }
                 }
             } else if int_pos >= end || int_pos >= total_frames {
-                let loops = voice.inner.loops_remaining.load(std::sync::atomic::Ordering::Relaxed);
+                let loops = voice
+                    .inner
+                    .loops_remaining
+                    .load(std::sync::atomic::Ordering::Relaxed);
                 if loops > 0 {
                     if loops != u32::MAX {
-                        voice.inner.loops_remaining.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                        voice
+                            .inner
+                            .loops_remaining
+                            .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
                     }
                     // Restart at the In point, not the top of the file (#16).
-                    let restart = voice.inner.loop_start_frame.load(std::sync::atomic::Ordering::Relaxed);
-                    frame_pos_f = if restart < end.min(total_frames) { restart as f64 } else { 0.0 };
+                    let restart = voice
+                        .inner
+                        .loop_start_frame
+                        .load(std::sync::atomic::Ordering::Relaxed);
+                    frame_pos_f = if restart < end.min(total_frames) {
+                        restart as f64
+                    } else {
+                        0.0
+                    };
                 } else {
                     voice.set_stopped();
                     let _ = status_prod.try_push(AudioStatus::Completed { voice_id: voice.id });
@@ -1790,8 +1962,12 @@ fn fill_buffer(
                 // Route to the per-voice output channels (from Output Patch).
                 // Bounds-check at the sample level keeps the RT callback safe even
                 // if the patch references a channel the device does not have.
-                if voice.out_l < channels { output[out_base + voice.out_l] += out_l; }
-                if voice.out_r < channels { output[out_base + voice.out_r] += out_r; }
+                if voice.out_l < channels {
+                    output[out_base + voice.out_l] += out_l;
+                }
+                if voice.out_r < channels {
+                    output[out_base + voice.out_r] += out_r;
+                }
 
                 voice_peak_l = voice_peak_l.max(out_l.abs());
                 voice_peak_r = voice_peak_r.max(out_r.abs());
@@ -1801,13 +1977,24 @@ fn fill_buffer(
         }
 
         // Store integer floor; sub-frame precision is re-established each callback.
-        voice.frame_pos.store(frame_pos_f as u64, std::sync::atomic::Ordering::Relaxed);
+        voice
+            .frame_pos
+            .store(frame_pos_f as u64, std::sync::atomic::Ordering::Relaxed);
 
-        accumulate_peaks(voice, voice_peak_l, voice_peak_r, &mut peak_l, &mut peak_r, &mut patch_peaks);
+        accumulate_peaks(
+            voice,
+            voice_peak_l,
+            voice_peak_r,
+            &mut peak_l,
+            &mut peak_r,
+            &mut patch_peaks,
+        );
     }
 
     // Apply master gain.
-    for s in output.iter_mut() { *s *= master; }
+    for s in output.iter_mut() {
+        *s *= master;
+    }
 
     let _ = status_prod.try_push(AudioStatus::MasterLevels {
         peak_l: peak_l * master,
@@ -1871,8 +2058,12 @@ fn mix_live(
     peak_r: &mut f32,
     output_period: &Arc<std::sync::atomic::AtomicU32>,
 ) {
-    let Some(live) = voice.live.as_ref() else { return };
-    let Some(feed) = feeds.iter().find(|f| f.id == live.feed_id) else { return };
+    let Some(live) = voice.live.as_ref() else {
+        return;
+    };
+    let Some(feed) = feeds.iter().find(|f| f.id == live.feed_id) else {
+        return;
+    };
     // Need at least a couple of frames captured before we can interpolate.
     if feed.write_frame < 2 {
         return;
@@ -1883,7 +2074,9 @@ fn mix_live(
     // enough headroom to absorb one missed input callback without underrunning,
     // while minimising the imposed latency.  With 64-sample buffers at 48kHz
     // that is 3 × 64 / 48000 ≈ 4 ms — vs. the old fixed 1200 samples (25 ms).
-    let period = output_period.load(std::sync::atomic::Ordering::Relaxed).max(64) as f64;
+    let period = output_period
+        .load(std::sync::atomic::Ordering::Relaxed)
+        .max(64) as f64;
     let target_lag = (period * 3.0).max(192.0);
 
     if !live.is_started() {
@@ -1939,13 +2132,21 @@ fn mix_live(
         }
 
         let s_l = feed.sample(live.in_l, read);
-        let s_r = if live.in_r == live.in_l { s_l } else { feed.sample(live.in_r, read) };
+        let s_r = if live.in_r == live.in_l {
+            s_l
+        } else {
+            feed.sample(live.in_r, read)
+        };
         let out_l = s_l * gain_l * fade_gain;
         let out_r = s_r * gain_r * fade_gain;
 
         let base = frame * channels;
-        if voice.out_l < channels { output[base + voice.out_l] += out_l; }
-        if voice.out_r < channels { output[base + voice.out_r] += out_r; }
+        if voice.out_l < channels {
+            output[base + voice.out_l] += out_l;
+        }
+        if voice.out_r < channels {
+            output[base + voice.out_r] += out_r;
+        }
 
         *peak_l = (*peak_l).max(out_l.abs());
         *peak_r = (*peak_r).max(out_r.abs());
@@ -1967,7 +2168,11 @@ fn apply_command(
                 v.set_playing();
             }
         }
-        AudioCommand::Stop { voice_id, fade_ms, fade_curve } => {
+        AudioCommand::Stop {
+            voice_id,
+            fade_ms,
+            fade_curve,
+        } => {
             if let Some(v) = voices.iter().find(|v| v.id == voice_id) {
                 // A paused voice (e.g. a video's audio that was never resumed
                 // because the video was replaced before its first frame) must
@@ -1985,11 +2190,19 @@ fn apply_command(
                             curve: fade_curve,
                         });
                     }
-                    v.state.store(VoiceState::FadingOut as u8, std::sync::atomic::Ordering::Release);
+                    v.state.store(
+                        VoiceState::FadingOut as u8,
+                        std::sync::atomic::Ordering::Release,
+                    );
                 }
             }
         }
-        AudioCommand::SetCrosspoint { voice_id, input, output, gain } => {
+        AudioCommand::SetCrosspoint {
+            voice_id,
+            input,
+            output,
+            gain,
+        } => {
             if let Some(v) = voices.iter().find(|v| v.id == voice_id) {
                 let (i, o) = (input as usize, output as usize);
                 if i < crate::engine::voice::MATRIX_INPUTS
@@ -1999,9 +2212,8 @@ fn apply_command(
                     // single callback thread.
                     unsafe {
                         let slot = &mut *v.inner.level_matrix.get();
-                        let matrix = slot.get_or_insert_with(
-                            crate::engine::voice::LevelMatrix::silent,
-                        );
+                        let matrix =
+                            slot.get_or_insert_with(crate::engine::voice::LevelMatrix::silent);
                         matrix.gains[i][o] = gain;
                         matrix.recompute_width();
                     }
@@ -2045,20 +2257,32 @@ fn apply_command(
                 v.set_stopped();
             }
         }
-        AudioCommand::Seek { voice_id, frame_pos } => {
+        AudioCommand::Seek {
+            voice_id,
+            frame_pos,
+        } => {
             if let Some(v) = voices.iter().find(|v| v.id == voice_id) {
-                v.frame_pos.store(frame_pos, std::sync::atomic::Ordering::Relaxed);
+                v.frame_pos
+                    .store(frame_pos, std::sync::atomic::Ordering::Relaxed);
             }
         }
-        AudioCommand::Devamp { voice_id, stop_at_end } => {
+        AudioCommand::Devamp {
+            voice_id,
+            stop_at_end,
+        } => {
             if let Some(v) = voices.iter().find(|v| v.id == voice_id) {
-                let req = if stop_at_end { crate::engine::voice::DEVAMP_STOP } else { crate::engine::voice::DEVAMP_CONTINUE };
-                v.inner.devamp_request.store(req, std::sync::atomic::Ordering::Relaxed);
+                let req = if stop_at_end {
+                    crate::engine::voice::DEVAMP_STOP
+                } else {
+                    crate::engine::voice::DEVAMP_CONTINUE
+                };
+                v.inner
+                    .devamp_request
+                    .store(req, std::sync::atomic::Ordering::Relaxed);
             }
         }
     }
 }
-
 
 /// Open and return the ASIO cpal host.
 ///
@@ -2086,8 +2310,8 @@ fn open_asio_host() -> Result<cpal::Host> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ringbuf::HeapRb;
     use ringbuf::traits::{Producer, Split};
+    use ringbuf::HeapRb;
 
     /// Build a minimal Voice with `n_frames` of silence at the given sample rate.
     fn make_voice(n_frames: usize, channels: u16, sample_rate: u32, rate: f32) -> Arc<Voice> {
@@ -2106,7 +2330,11 @@ mod tests {
     /// What PipeWire's ALSA plugin advertises: any width 1..=64 in every format.
     fn pipewire_like_ranges() -> Vec<cpal::SupportedStreamConfigRange> {
         let mut v = Vec::new();
-        for fmt in [cpal::SampleFormat::I16, cpal::SampleFormat::I32, cpal::SampleFormat::F32] {
+        for fmt in [
+            cpal::SampleFormat::I16,
+            cpal::SampleFormat::I32,
+            cpal::SampleFormat::F32,
+        ] {
             for ch in 1..=64 {
                 v.push(range(ch, fmt));
             }
@@ -2122,16 +2350,27 @@ mod tests {
     #[test]
     fn wider_config_opens_a_pipewire_node_at_its_real_width() {
         // #10: a 4-out node opened stereo silently drops a patch on output 3.
-        let cfg = wider_output_config(&stereo_f32_default(), pipewire_like_ranges(), ChannelWidth::Exactly(4))
-            .expect("a 4-channel config is on offer");
+        let cfg = wider_output_config(
+            &stereo_f32_default(),
+            pipewire_like_ranges(),
+            ChannelWidth::Exactly(4),
+        )
+        .expect("a 4-channel config is on offer");
         assert_eq!(cfg.channels(), 4);
         assert_eq!(cfg.sample_rate(), 48_000, "the default rate is kept");
-        assert_eq!(cfg.sample_format(), cpal::SampleFormat::F32, "the default format is kept");
+        assert_eq!(
+            cfg.sample_format(),
+            cpal::SampleFormat::F32,
+            "the default format is kept"
+        );
     }
 
     #[test]
     fn wider_config_widest_takes_every_hardware_channel() {
-        let ranges = vec![range(2, cpal::SampleFormat::I32), range(10, cpal::SampleFormat::I32)];
+        let ranges = vec![
+            range(2, cpal::SampleFormat::I32),
+            range(10, cpal::SampleFormat::I32),
+        ];
         let cfg = wider_output_config(&stereo_f32_default(), ranges, ChannelWidth::Widest).unwrap();
         assert_eq!(cfg.channels(), 10);
         assert_eq!(cfg.sample_format(), cpal::SampleFormat::I32);
@@ -2141,12 +2380,23 @@ mod tests {
     fn wider_config_keeps_the_default_when_nothing_wider_fits() {
         let d = stereo_f32_default();
         // A stereo node: nothing to widen.
-        assert!(wider_output_config(&d, pipewire_like_ranges(), ChannelWidth::Exactly(2)).is_none());
+        assert!(
+            wider_output_config(&d, pipewire_like_ranges(), ChannelWidth::Exactly(2)).is_none()
+        );
         // Wider, but only in a format the callback cannot mix.
-        assert!(wider_output_config(&d, vec![range(8, cpal::SampleFormat::I16)], ChannelWidth::Widest).is_none());
+        assert!(wider_output_config(
+            &d,
+            vec![range(8, cpal::SampleFormat::I16)],
+            ChannelWidth::Widest
+        )
+        .is_none());
         // Wider, but not at the stream's sample rate.
         let off_rate = cpal::SupportedStreamConfigRange::new(
-            8, 96_000, 96_000, cpal::SupportedBufferSize::Unknown, cpal::SampleFormat::F32,
+            8,
+            96_000,
+            96_000,
+            cpal::SupportedBufferSize::Unknown,
+            cpal::SampleFormat::F32,
         );
         assert!(wider_output_config(&d, vec![off_rate], ChannelWidth::Widest).is_none());
     }
@@ -2200,10 +2450,20 @@ mod tests {
         let feeds: Arc<Mutex<Vec<InputFeed>>> = Arc::new(Mutex::new(Vec::new()));
         let (_, mut cmd_cons) = HeapRb::<AudioCommand>::new(16).split();
         let (mut status_prod, _) = HeapRb::<AudioStatus>::new(16).split();
-        let master  = Arc::new(std::sync::atomic::AtomicU32::new(f32::to_bits(1.0)));
-        let period  = Arc::new(std::sync::atomic::AtomicU32::new(output_frames as u32));
+        let master = Arc::new(std::sync::atomic::AtomicU32::new(f32::to_bits(1.0)));
+        let period = Arc::new(std::sync::atomic::AtomicU32::new(output_frames as u32));
         let mut output = vec![0.0f32; output_frames * 2];
-        fill_buffer(&mut output, 2, output_sr, &pool, &feeds, &mut cmd_cons, &mut status_prod, &master, &period);
+        fill_buffer(
+            &mut output,
+            2,
+            output_sr,
+            &pool,
+            &feeds,
+            &mut cmd_cons,
+            &mut status_prod,
+            &master,
+            &period,
+        );
         voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed)
     }
 
@@ -2224,8 +2484,16 @@ mod tests {
 
     #[test]
     fn routing_matching_main_device() {
-        assert!(resolves_to_main_device("focusrite", Some("focusrite"), None));
-        assert!(!resolves_to_main_device("hdmi-out", Some("focusrite"), None));
+        assert!(resolves_to_main_device(
+            "focusrite",
+            Some("focusrite"),
+            None
+        ));
+        assert!(!resolves_to_main_device(
+            "hdmi-out",
+            Some("focusrite"),
+            None
+        ));
     }
 
     #[test]
@@ -2251,7 +2519,17 @@ mod tests {
         cmd_prod.try_push(AudioCommand::StopAll).unwrap();
 
         let mut output = vec![0.0f32; 64 * 2];
-        fill_buffer(&mut output, 2, 48000, &pool, &feeds, &mut cmd_cons, &mut status_prod, &master, &period);
+        fill_buffer(
+            &mut output,
+            2,
+            48000,
+            &pool,
+            &feeds,
+            &mut cmd_cons,
+            &mut status_prod,
+            &master,
+            &period,
+        );
 
         for v in [&v1, &v2] {
             assert_eq!(v.voice_state(), VoiceState::Stopped);
@@ -2297,7 +2575,11 @@ mod tests {
         // in practice 96 kHz files are already band-limited below 20 kHz.
         let voice = make_voice(192_000, 2, 96_000, 1.0);
         let pos = run_fill(voice, 48_000, 48_000);
-        assert_frame_pos(pos, 96_000, "96 kHz file on 48 kHz output: 1 s = 96 000 source frames");
+        assert_frame_pos(
+            pos,
+            96_000,
+            "96 kHz file on 48 kHz output: 1 s = 96 000 source frames",
+        );
     }
 
     // ── Live input feed / resampler ────────────────────────────────────────
@@ -2328,7 +2610,10 @@ mod tests {
         assert_eq!(feed.write_frame, 4);
         assert_eq!(feed.sample(0, 0.0), 0.0);
         assert_eq!(feed.sample(0, 2.0), 2.0);
-        assert!((feed.sample(0, 1.5) - 1.5).abs() < 1e-6, "linear interp between frames");
+        assert!(
+            (feed.sample(0, 1.5) - 1.5).abs() < 1e-6,
+            "linear interp between frames"
+        );
     }
 
     #[test]
@@ -2348,7 +2633,17 @@ mod tests {
         let (mut pl, mut pr) = (0.0_f32, 0.0_f32);
         let period = Arc::new(std::sync::atomic::AtomicU32::new(256));
 
-        mix_live(&mut out, 2, 48_000, &voice, &feeds, &mut status_prod, &mut pl, &mut pr, &period);
+        mix_live(
+            &mut out,
+            2,
+            48_000,
+            &voice,
+            &feeds,
+            &mut status_prod,
+            &mut pl,
+            &mut pr,
+            &period,
+        );
 
         // Center pan → both gains = sqrt(0.5) ≈ 0.707; L = 0.5·0.707 ≈ 0.354.
         assert!(out[0] > 0.34 && out[0] < 0.37, "L sample was {}", out[0]);
@@ -2358,7 +2653,10 @@ mod tests {
         let read = voice.live.as_ref().unwrap().read_frame();
         let target_lag = 3.0 * 256.0_f64;
         let expected = (feeds[0].write_frame as f64 - target_lag) + 256.0;
-        assert!((read - expected).abs() < 5.0, "read {read} vs expected {expected}");
+        assert!(
+            (read - expected).abs() < 5.0,
+            "read {read} vs expected {expected}"
+        );
     }
 
     // ── End-of-file / loop / simultaneous / seek (RT completion logic) ──────
@@ -2372,7 +2670,10 @@ mod tests {
     }
 
     /// Run one 256-frame callback over `pool`; return the (drained) statuses.
-    fn run_block(pool: &Arc<ArcSwap<Vec<Arc<Voice>>>>, cmd: Option<AudioCommand>) -> Vec<AudioStatus> {
+    fn run_block(
+        pool: &Arc<ArcSwap<Vec<Arc<Voice>>>>,
+        cmd: Option<AudioCommand>,
+    ) -> Vec<AudioStatus> {
         use ringbuf::traits::Consumer;
         let feeds: Arc<Mutex<Vec<InputFeed>>> = Arc::new(Mutex::new(Vec::new()));
         let (mut cmd_prod, mut cmd_cons) = HeapRb::<AudioCommand>::new(16).split();
@@ -2383,7 +2684,17 @@ mod tests {
         let master = Arc::new(std::sync::atomic::AtomicU32::new(f32::to_bits(1.0)));
         let period = Arc::new(std::sync::atomic::AtomicU32::new(256));
         let mut out = vec![0.0f32; 256 * 2];
-        fill_buffer(&mut out, 2, 48_000, pool, &feeds, &mut cmd_cons, &mut status_prod, &master, &period);
+        fill_buffer(
+            &mut out,
+            2,
+            48_000,
+            pool,
+            &feeds,
+            &mut cmd_cons,
+            &mut status_prod,
+            &master,
+            &period,
+        );
         let mut statuses = Vec::new();
         while let Some(s) = status_cons.try_pop() {
             statuses.push(s);
@@ -2399,9 +2710,15 @@ mod tests {
         let pool = rt_pool(vec![Arc::clone(&voice)]);
         let statuses = run_block(&pool, None);
 
-        assert_eq!(voice.voice_state(), VoiceState::Stopped, "voice must stop at EOF");
+        assert_eq!(
+            voice.voice_state(),
+            VoiceState::Stopped,
+            "voice must stop at EOF"
+        );
         assert!(
-            statuses.iter().any(|s| matches!(s, AudioStatus::Completed { voice_id } if *voice_id == id)),
+            statuses
+                .iter()
+                .any(|s| matches!(s, AudioStatus::Completed { voice_id } if *voice_id == id)),
             "EOF must emit exactly one Completed for the voice"
         );
     }
@@ -2412,13 +2729,19 @@ mod tests {
         use crate::engine::voice::{SliceProgram, SliceSegment};
         let program = SliceProgram::new(
             segs.iter()
-                .map(|&(s, e, c)| SliceSegment { start_frame: s, end_frame: e, play_count: c })
+                .map(|&(s, e, c)| SliceSegment {
+                    start_frame: s,
+                    end_frame: e,
+                    play_count: c,
+                })
                 .collect(),
         )
         .expect("non-empty slice program");
         // SAFETY: the voice has not been submitted to the RT pool yet.
         unsafe { *voice.inner.slices.get() = Some(program) };
-        voice.frame_pos.store(segs[0].0, std::sync::atomic::Ordering::Relaxed);
+        voice
+            .frame_pos
+            .store(segs[0].0, std::sync::atomic::Ordering::Relaxed);
     }
 
     #[test]
@@ -2429,13 +2752,22 @@ mod tests {
         let pool = rt_pool(vec![Arc::clone(&voice)]);
         let statuses = run_block(&pool, None);
 
-        assert_eq!(voice.voice_state(), VoiceState::Playing, "vamp must keep playing");
+        assert_eq!(
+            voice.voice_state(),
+            VoiceState::Playing,
+            "vamp must keep playing"
+        );
         assert!(
-            !statuses.iter().any(|s| matches!(s, AudioStatus::Completed { .. })),
+            !statuses
+                .iter()
+                .any(|s| matches!(s, AudioStatus::Completed { .. })),
             "vamping must not complete"
         );
         let pos = voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed);
-        assert!((100..200).contains(&pos), "position must stay inside the vamp, got {pos}");
+        assert!(
+            (100..200).contains(&pos),
+            "position must stay inside the vamp, got {pos}"
+        );
     }
 
     #[test]
@@ -2450,10 +2782,22 @@ mod tests {
         assert_eq!(voice.voice_state(), VoiceState::Playing);
 
         // Block 2: devamp → finish the pass, play the last slice, complete.
-        let statuses = run_block(&pool, Some(AudioCommand::Devamp { voice_id: id, stop_at_end: false }));
-        assert_eq!(voice.voice_state(), VoiceState::Stopped, "must play through to the end");
+        let statuses = run_block(
+            &pool,
+            Some(AudioCommand::Devamp {
+                voice_id: id,
+                stop_at_end: false,
+            }),
+        );
+        assert_eq!(
+            voice.voice_state(),
+            VoiceState::Stopped,
+            "must play through to the end"
+        );
         assert!(
-            statuses.iter().any(|s| matches!(s, AudioStatus::Completed { voice_id } if *voice_id == id)),
+            statuses
+                .iter()
+                .any(|s| matches!(s, AudioStatus::Completed { voice_id } if *voice_id == id)),
             "devamped voice must complete at file end"
         );
     }
@@ -2466,14 +2810,29 @@ mod tests {
         let pool = rt_pool(vec![Arc::clone(&voice)]);
         run_block(&pool, None);
 
-        let statuses = run_block(&pool, Some(AudioCommand::Devamp { voice_id: id, stop_at_end: true }));
-        assert_eq!(voice.voice_state(), VoiceState::Stopped, "stop-at-end must stop the voice");
+        let statuses = run_block(
+            &pool,
+            Some(AudioCommand::Devamp {
+                voice_id: id,
+                stop_at_end: true,
+            }),
+        );
+        assert_eq!(
+            voice.voice_state(),
+            VoiceState::Stopped,
+            "stop-at-end must stop the voice"
+        );
         assert!(
-            statuses.iter().any(|s| matches!(s, AudioStatus::Completed { voice_id } if *voice_id == id)),
+            statuses
+                .iter()
+                .any(|s| matches!(s, AudioStatus::Completed { voice_id } if *voice_id == id)),
             "stop-at-end must emit Completed"
         );
         let pos = voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed);
-        assert!(pos <= 200, "must not play past the slice boundary, got {pos}");
+        assert!(
+            pos <= 200,
+            "must not play past the slice boundary, got {pos}"
+        );
     }
 
     #[test]
@@ -2486,9 +2845,14 @@ mod tests {
         let statuses = run_block(&pool, None);
 
         assert_eq!(voice.voice_state(), VoiceState::Playing);
-        assert!(!statuses.iter().any(|s| matches!(s, AudioStatus::Completed { .. })));
+        assert!(!statuses
+            .iter()
+            .any(|s| matches!(s, AudioStatus::Completed { .. })));
         let pos = voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed);
-        assert!((100..200).contains(&pos), "expected ~156 inside segment 1, got {pos}");
+        assert!(
+            (100..200).contains(&pos),
+            "expected ~156 inside segment 1, got {pos}"
+        );
     }
 
     #[test]
@@ -2496,22 +2860,37 @@ mod tests {
         // 200 frames, loop once (loops_remaining=1); 256-frame block wraps once
         // (dec to 0) then keeps playing from the top — must NOT stop yet.
         let voice = make_voice(200, 2, 48_000, 1.0);
-        voice.inner.loops_remaining.store(1, std::sync::atomic::Ordering::Relaxed);
+        voice
+            .inner
+            .loops_remaining
+            .store(1, std::sync::atomic::Ordering::Relaxed);
         let pool = rt_pool(vec![Arc::clone(&voice)]);
         let statuses = run_block(&pool, None);
 
         assert_eq!(
-            voice.inner.loops_remaining.load(std::sync::atomic::Ordering::Relaxed),
+            voice
+                .inner
+                .loops_remaining
+                .load(std::sync::atomic::Ordering::Relaxed),
             0,
             "one wrap must decrement the finite loop counter"
         );
-        assert_eq!(voice.voice_state(), VoiceState::Playing, "still playing mid-loop");
+        assert_eq!(
+            voice.voice_state(),
+            VoiceState::Playing,
+            "still playing mid-loop"
+        );
         assert!(
-            !statuses.iter().any(|s| matches!(s, AudioStatus::Completed { .. })),
+            !statuses
+                .iter()
+                .any(|s| matches!(s, AudioStatus::Completed { .. })),
             "a wrap must not emit Completed"
         );
         let pos = voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed);
-        assert!(pos < 100, "after wrapping 200-frame file within 256 frames, pos≈56, got {pos}");
+        assert!(
+            pos < 100,
+            "after wrapping 200-frame file within 256 frames, pos≈56, got {pos}"
+        );
     }
 
     #[test]
@@ -2520,30 +2899,49 @@ mod tests {
         // Play from 150: 50 frames to the end, wrap → must resume at 150, so
         // after the 256-frame block the position is inside 150..200.
         let voice = make_voice(200, 2, 48_000, 1.0);
-        voice.frame_pos.store(150, std::sync::atomic::Ordering::Relaxed);
-        voice.inner.loop_start_frame.store(150, std::sync::atomic::Ordering::Relaxed);
-        voice.inner.loops_remaining.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
+        voice
+            .frame_pos
+            .store(150, std::sync::atomic::Ordering::Relaxed);
+        voice
+            .inner
+            .loop_start_frame
+            .store(150, std::sync::atomic::Ordering::Relaxed);
+        voice
+            .inner
+            .loops_remaining
+            .store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
         let pool = rt_pool(vec![Arc::clone(&voice)]);
         let _ = run_block(&pool, None);
         let pos = voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed);
-        assert!((150..200).contains(&pos), "every loop must stay inside the In..end window, got {pos}");
+        assert!(
+            (150..200).contains(&pos),
+            "every loop must stay inside the In..end window, got {pos}"
+        );
     }
 
     #[test]
     fn infinite_loop_never_completes() {
         // loops_remaining = u32::MAX; play 4000 frames (20× past a 200-frame file).
         let voice = make_voice(200, 2, 48_000, 1.0);
-        voice.inner.loops_remaining.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
+        voice
+            .inner
+            .loops_remaining
+            .store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
         let pool = rt_pool(vec![Arc::clone(&voice)]);
         for _ in 0..16 {
             let statuses = run_block(&pool, None);
             assert!(
-                !statuses.iter().any(|s| matches!(s, AudioStatus::Completed { .. })),
+                !statuses
+                    .iter()
+                    .any(|s| matches!(s, AudioStatus::Completed { .. })),
                 "infinite loop must never emit Completed"
             );
         }
         assert_eq!(
-            voice.inner.loops_remaining.load(std::sync::atomic::Ordering::Relaxed),
+            voice
+                .inner
+                .loops_remaining
+                .load(std::sync::atomic::Ordering::Relaxed),
             u32::MAX,
             "infinite loop counter must not decrement"
         );
@@ -2558,7 +2956,10 @@ mod tests {
         run_block(&pool, None);
         for v in [&v1, &v2] {
             let pos = v.frame_pos.load(std::sync::atomic::Ordering::Relaxed);
-            assert!((pos as i64 - 256).abs() <= 1, "each simultaneous voice advances ~256, got {pos}");
+            assert!(
+                (pos as i64 - 256).abs() <= 1,
+                "each simultaneous voice advances ~256, got {pos}"
+            );
         }
     }
 
@@ -2568,9 +2969,18 @@ mod tests {
         let voice = make_voice(100_000, 2, 48_000, 1.0);
         let id = voice.id;
         let pool = rt_pool(vec![Arc::clone(&voice)]);
-        run_block(&pool, Some(AudioCommand::Seek { voice_id: id, frame_pos: 5_000 }));
+        run_block(
+            &pool,
+            Some(AudioCommand::Seek {
+                voice_id: id,
+                frame_pos: 5_000,
+            }),
+        );
         let pos = voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed);
-        assert!((pos as i64 - 5_256).abs() <= 1, "seek(5000)+256 frames → ~5256, got {pos}");
+        assert!(
+            (pos as i64 - 5_256).abs() <= 1,
+            "seek(5000)+256 frames → ~5256, got {pos}"
+        );
     }
 
     #[test]
@@ -2583,7 +2993,11 @@ mod tests {
         assert!(pool.rt.load().is_empty());
 
         assert!(pool.push(make_tone_voice(1000, 48_000)).is_ok(), "push");
-        assert_eq!(pool.rt.load().len(), 1, "a published voice is visible to the RT handle");
+        assert_eq!(
+            pool.rt.load().len(),
+            1,
+            "a published voice is visible to the RT handle"
+        );
 
         // Several publishes; the retained ring never exceeds its cap.
         for _ in 0..10 {
@@ -2592,7 +3006,10 @@ mod tests {
         assert!(pool.retained.lock().unwrap().len() <= VOICE_POOL_RETAIN);
 
         pool.retain(|_| false);
-        assert!(pool.rt.load().is_empty(), "retain(none) republishes an empty snapshot");
+        assert!(
+            pool.rt.load().is_empty(),
+            "retain(none) republishes an empty snapshot"
+        );
     }
 
     #[test]
@@ -2609,8 +3026,21 @@ mod tests {
         let master = Arc::new(std::sync::atomic::AtomicU32::new(f32::to_bits(1.0)));
         let period = Arc::new(std::sync::atomic::AtomicU32::new(256));
         let mut out = vec![0.0f32; 256 * 2];
-        fill_buffer(&mut out, 2, 48_000, &pool.rt, &feeds, &mut cmd_cons, &mut status_prod, &master, &period);
-        assert!(out.iter().any(|s| s.abs() > 0.1), "the published tone must reach the output");
+        fill_buffer(
+            &mut out,
+            2,
+            48_000,
+            &pool.rt,
+            &feeds,
+            &mut cmd_cons,
+            &mut status_prod,
+            &master,
+            &period,
+        );
+        assert!(
+            out.iter().any(|s| s.abs() > 0.1),
+            "the published tone must reach the output"
+        );
     }
 
     // ── Silent mode (no audio device at all) ─────────────────────────────────
@@ -2620,9 +3050,16 @@ mod tests {
         let engine = AudioEngine::new_silent(&MachineAudioConfig::default());
 
         let health = engine.audio_health();
-        assert!(health.failed, "silent mode must report the fault immediately");
+        assert!(
+            health.failed,
+            "silent mode must report the fault immediately"
+        );
         assert!(!health.in_fallback, "there was no device to fall back from");
-        assert_eq!(engine.callback_count(), 0, "no callback can fire without a stream");
+        assert_eq!(
+            engine.callback_count(),
+            0,
+            "no callback can fire without a stream"
+        );
     }
 
     #[test]

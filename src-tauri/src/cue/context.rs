@@ -7,8 +7,11 @@ use std::sync::Arc;
 use crossbeam_channel::Sender;
 
 use crate::engine::{
-    audio_input::InputPatch, device_manager::OutputPatch, fixture::{FixtureGroup, PatchedFixture},
-    osc_patch::OscPatch, AudioEngineApi, DmxEngineApi, OutputEngineApi,
+    audio_input::InputPatch,
+    device_manager::OutputPatch,
+    fixture::{FixtureGroup, PatchedFixture},
+    osc_patch::OscPatch,
+    AudioEngineApi, DmxEngineApi, OutputEngineApi,
 };
 
 /// Events emitted by cues to the Show Engine during execution.

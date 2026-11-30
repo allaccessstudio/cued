@@ -84,7 +84,10 @@ fn parse_line(line: &str) -> Option<LightCommand> {
     } else {
         vec![(param, parse_level(rhs)?)]
     };
-    Some(LightCommand { instrument, settings })
+    Some(LightCommand {
+        instrument,
+        settings,
+    })
 }
 
 fn normalise_param(p: &str) -> String {
@@ -120,7 +123,11 @@ fn parse_color(text: &str) -> Option<(f64, f64, f64)> {
     if let Some(hex) = t.strip_prefix('#') {
         let expand = |s: &str| u8::from_str_radix(s, 16).ok().map(|v| f64::from(v) / 255.0);
         return match hex.len() {
-            6 => Some((expand(&hex[0..2])?, expand(&hex[2..4])?, expand(&hex[4..6])?)),
+            6 => Some((
+                expand(&hex[0..2])?,
+                expand(&hex[2..4])?,
+                expand(&hex[4..6])?,
+            )),
             3 => {
                 let d = |i: usize| expand(&hex[i..i + 1].repeat(2));
                 Some((d(0)?, d(1)?, d(2)?))
@@ -201,14 +208,19 @@ impl LightRig {
                         if !self.all_params.contains(param) {
                             self.all_params.push(param.clone());
                         }
-                        self.all_group.get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
+                        self.all_group
+                            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
                     } else {
                         self.add(&command.instrument, param);
                     }
                 }
             }
         }
-        for child in cue.get("cues").and_then(Value::as_array).unwrap_or(&Vec::new()) {
+        for child in cue
+            .get("cues")
+            .and_then(Value::as_array)
+            .unwrap_or(&Vec::new())
+        {
             self.collect(child);
         }
     }
@@ -238,7 +250,10 @@ impl LightRig {
     /// section: any object with a name plus a DMX address (and optional
     /// universe) whose name matches an instrument.
     pub fn apply_patch(&mut self, settings: &Value) {
-        let Some(light) = ["Light", "light", "Lighting"].iter().find_map(|k| settings.get(*k)) else {
+        let Some(light) = ["Light", "light", "Lighting"]
+            .iter()
+            .find_map(|k| settings.get(*k))
+        else {
             return;
         };
         let mut found: HashMap<String, (u16, u16)> = HashMap::new();
@@ -295,13 +310,15 @@ impl LightRig {
             let parameters: Vec<Value> = params
                 .iter()
                 .enumerate()
-                .map(|(i, p)| json!({
-                    "kind": param_kind(p),
-                    "name": title(p),
-                    "channel_offset": i,
-                    "width": "Bit8",
-                    "default": 0.0,
-                }))
+                .map(|(i, p)| {
+                    json!({
+                        "kind": param_kind(p),
+                        "name": title(p),
+                        "channel_offset": i,
+                        "width": "Bit8",
+                        "default": 0.0,
+                    })
+                })
                 .collect();
             out.push(json!({
                 "id": f.id,
@@ -346,7 +363,9 @@ impl LightRig {
                     continue;
                 }
                 let key = cmd.instrument.to_lowercase();
-                let Some(fi) = self.order.iter().position(|k| *k == key) else { continue };
+                let Some(fi) = self.order.iter().position(|k| *k == key) else {
+                    continue;
+                };
                 let params = self.params_of(&self.fixtures[&key]);
                 if let Some(pi) = params.iter().position(|p| *p == param) {
                     fixture_values.insert((fi, pi), value);
@@ -378,18 +397,26 @@ fn title(p: &str) -> String {
 
 /// A Light cue's command text, under the names QLab is known to use.
 pub fn command_text(cue: &Value) -> String {
-    ["commandText", "lightCommandText", "commands", "lightCommands"]
-        .iter()
-        .find_map(|k| match cue.get(*k) {
-            Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
-            // A list of single commands, one per element.
-            Some(Value::Array(items)) => {
-                let lines: Vec<String> = items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
-                (!lines.is_empty()).then(|| lines.join("\n"))
-            }
-            _ => None,
-        })
-        .unwrap_or_default()
+    [
+        "commandText",
+        "lightCommandText",
+        "commands",
+        "lightCommands",
+    ]
+    .iter()
+    .find_map(|k| match cue.get(*k) {
+        Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+        // A list of single commands, one per element.
+        Some(Value::Array(items)) => {
+            let lines: Vec<String> = items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
+            (!lines.is_empty()).then(|| lines.join("\n"))
+        }
+        _ => None,
+    })
+    .unwrap_or_default()
 }
 
 fn find_addresses(v: &Value, out: &mut HashMap<String, (u16, u16)>, depth: usize) {
@@ -398,7 +425,9 @@ fn find_addresses(v: &Value, out: &mut HashMap<String, (u16, u16)>, depth: usize
     }
     match v {
         Value::Object(map) => {
-            let name = ["name", "instrumentName", "label"].iter().find_map(|k| map.get(*k).and_then(Value::as_str));
+            let name = ["name", "instrumentName", "label"]
+                .iter()
+                .find_map(|k| map.get(*k).and_then(Value::as_str));
             let addr = ["address", "dmxAddress", "startAddress", "startChannel"]
                 .iter()
                 .find_map(|k| map.get(*k).and_then(Value::as_u64));
@@ -409,7 +438,8 @@ fn find_addresses(v: &Value, out: &mut HashMap<String, (u16, u16)>, depth: usize
                         .find_map(|k| map.get(*k).and_then(Value::as_u64))
                         .unwrap_or(1)
                         .clamp(1, 63999) as u16;
-                    out.entry(name.to_lowercase()).or_insert((universe, addr as u16));
+                    out.entry(name.to_lowercase())
+                        .or_insert((universe, addr as u16));
                 }
             }
             for child in map.values() {
@@ -431,7 +461,13 @@ mod tests {
             "Front Wash = 75\nMover 1.pan = 40%\nCyc.color = #ff8000\n// comment\nall = out\nnonsense line",
         );
         assert_eq!(skipped, vec!["nonsense line"]);
-        assert_eq!(cmds[0], LightCommand { instrument: "Front Wash".into(), settings: vec![("intensity".into(), 0.75)] });
+        assert_eq!(
+            cmds[0],
+            LightCommand {
+                instrument: "Front Wash".into(),
+                settings: vec![("intensity".into(), 0.75)]
+            }
+        );
         assert_eq!(cmds[1].instrument, "Mover 1");
         assert_eq!(cmds[1].settings, vec![("pan".into(), 0.4)]);
         assert_eq!(cmds[2].settings.len(), 3, "colour → R, G, B");
@@ -461,8 +497,18 @@ mod tests {
         assert_eq!(fixtures.len(), 3);
         assert_eq!(fixtures[0]["label"], json!("Front"));
         assert_eq!(fixtures[0]["base_address"], json!(1));
-        assert_eq!(fixtures[1]["base_address"], json!(2), "laid out after Front's single channel");
-        assert_eq!(fixtures[2]["fixture_type"]["parameters"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            fixtures[1]["base_address"],
+            json!(2),
+            "laid out after Front's single channel"
+        );
+        assert_eq!(
+            fixtures[2]["fixture_type"]["parameters"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
 
         let (targets, _) = rig.targets("Front = 100\nFront = 30");
         assert_eq!(targets.len(), 1);
@@ -471,11 +517,13 @@ mod tests {
         // Every target must deserialize into Cued's own type.
         let (targets, _) = rig.targets("Cyc.color = red\nBack = 20");
         for t in &targets {
-            let parsed: Option<crate::cue::light_cue::ParamTarget> = serde_json::from_value(t.clone()).ok();
+            let parsed: Option<crate::cue::light_cue::ParamTarget> =
+                serde_json::from_value(t.clone()).ok();
             assert!(parsed.is_some(), "{t}");
         }
         for f in &fixtures {
-            let parsed: Result<crate::engine::fixture::PatchedFixture, _> = serde_json::from_value(f.clone());
+            let parsed: Result<crate::engine::fixture::PatchedFixture, _> =
+                serde_json::from_value(f.clone());
             assert!(parsed.is_ok(), "{f}: {:?}", parsed.err());
         }
     }
@@ -487,10 +535,21 @@ mod tests {
         let (targets, _) = rig.targets("all = 0\nA = 80");
         let a = rig.fixtures["a"].id.clone();
         let b = rig.fixtures["b"].id.clone();
-        let find = |id: &str| targets.iter().find(|t| t["fixture_id"] == json!(id)).map(|t| t["value"].clone());
+        let find = |id: &str| {
+            targets
+                .iter()
+                .find(|t| t["fixture_id"] == json!(id))
+                .map(|t| t["value"].clone())
+        };
         assert_eq!(find(&a), Some(json!(0.8)));
         assert_eq!(find(&b), Some(json!(0.0)));
-        assert_eq!(rig.groups_json()[0]["fixture_ids"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            rig.groups_json()[0]["fixture_ids"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -500,7 +559,10 @@ mod tests {
         rig.apply_patch(&json!({ "Light": { "instruments": [
             { "name": "Spot", "address": 101, "universe": 2 } ] } }));
         let f = &rig.fixtures_json()[0];
-        assert_eq!((f["universe"].clone(), f["base_address"].clone()), (json!(2), json!(101)));
+        assert_eq!(
+            (f["universe"].clone(), f["base_address"].clone()),
+            (json!(2), json!(101))
+        );
         assert!(rig.addresses_from_patch);
     }
 }

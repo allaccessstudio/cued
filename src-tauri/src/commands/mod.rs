@@ -46,7 +46,9 @@ pub(crate) fn surface_decode_failure(cue_id: Uuid, path: &Path) {
     health::set(HealthAlert::new(
         decode_alert_key(cue_id),
         HealthLevel::Warning,
-        format!("An audio cue could not decode '{name}' — it will not play. Check or relink the file."),
+        format!(
+            "An audio cue could not decode '{name}' — it will not play. Check or relink the file."
+        ),
     ));
 }
 
@@ -63,7 +65,6 @@ pub mod health_cmds;
 pub mod input_cmds;
 pub mod light_cmds;
 pub mod log_cmds;
-pub mod timecode_cmds;
 pub mod midi_cmds;
 pub mod network_cmds;
 pub mod osc_cmds;
@@ -71,6 +72,7 @@ pub mod output_cmds;
 pub mod preferences_cmds;
 pub mod preflight_cmds;
 pub mod recovery_cmds;
+pub mod timecode_cmds;
 pub mod transport_cmds;
 pub mod undo_cmds;
 pub mod workspace_cmds;
@@ -88,7 +90,10 @@ mod tests {
         surface_decode_failure(id, Path::new("C:/media/broken.wav"));
         let alert = health::snapshot().into_iter().find(|a| a.key == key);
         let alert = alert.expect("a decode failure must raise a health alert");
-        assert!(alert.message.contains("broken.wav"), "alert should name the file");
+        assert!(
+            alert.message.contains("broken.wav"),
+            "alert should name the file"
+        );
 
         clear_decode_failure(id);
         assert!(

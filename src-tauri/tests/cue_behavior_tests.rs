@@ -49,7 +49,10 @@ fn short_wait(ms: u64) -> Box<dyn Cue> {
 }
 
 fn running_children(g: &GroupCue) -> usize {
-    g.children.iter().filter(|c| c.state() == CueState::Running).count()
+    g.children
+        .iter()
+        .filter(|c| c.state() == CueState::Running)
+        .count()
 }
 
 /// Tick the group until `is_complete()` or `timeout`, recording the peak number
@@ -86,7 +89,10 @@ fn simultaneous_group_completes_after_children_finish() {
     assert!(!g.is_complete());
 
     let (done, _) = tick_group_until_complete(&mut g, &ctx, Duration::from_millis(500));
-    assert!(done, "simultaneous group must complete once all children finish");
+    assert!(
+        done,
+        "simultaneous group must complete once all children finish"
+    );
     assert_eq!(running_children(&g), 0, "no child left stuck Running");
 }
 
@@ -102,7 +108,10 @@ fn playlist_plays_one_child_at_a_time_and_completes() {
     assert_eq!(running_children(&g), 1, "playlist starts exactly one child");
 
     let (done, max) = tick_group_until_complete(&mut g, &ctx, Duration::from_millis(800));
-    assert!(done, "non-looping playlist completes after playing every child");
+    assert!(
+        done,
+        "non-looping playlist completes after playing every child"
+    );
     assert_eq!(max, 1, "playlist is exclusive — never two children at once");
 }
 
@@ -121,15 +130,20 @@ fn looping_playlist_never_completes_and_always_plays() {
     let mut ever_idle = false;
     while start.elapsed() < Duration::from_millis(200) {
         let _ = g.tick(&ctx);
-        assert!(!g.is_complete(), "a looping playlist never completes on its own");
+        assert!(
+            !g.is_complete(),
+            "a looping playlist never completes on its own"
+        );
         if running_children(&g) == 0 {
             ever_idle = true;
         }
         std::thread::sleep(Duration::from_millis(3));
     }
     // It wrapped and kept playing rather than stopping at the end.
-    assert!(running_children(&g) >= 1 || !ever_idle,
-        "looping playlist should still be playing after wrapping");
+    assert!(
+        running_children(&g) >= 1 || !ever_idle,
+        "looping playlist should still be playing after wrapping"
+    );
 }
 
 /// A short WaitCue set to Auto-Follow (chains to the next child at action start).
@@ -157,11 +171,22 @@ fn sequential_group_with_overlapping_auto_follow_children_completes() {
     g.children.push(af_wait(40));
     g.children.push(short_wait(20)); // last child, do_not_continue, shortest
     g.go(&ctx).unwrap();
-    assert_eq!(running_children(&g), 4, "auto-follow chain overlaps all children");
+    assert_eq!(
+        running_children(&g),
+        4,
+        "auto-follow chain overlaps all children"
+    );
 
     let (done, _) = tick_group_until_complete(&mut g, &ctx, Duration::from_millis(700));
-    assert!(done, "sequential group must complete after overlapping children finish");
-    assert_eq!(running_children(&g), 0, "no child left stuck Running (regression #8)");
+    assert!(
+        done,
+        "sequential group must complete after overlapping children finish"
+    );
+    assert_eq!(
+        running_children(&g),
+        0,
+        "no child left stuck Running (regression #8)"
+    );
 }
 
 #[test]
@@ -173,7 +198,11 @@ fn start_random_fires_exactly_one_child_per_go() {
         g.children.push(short_wait(40));
     }
     g.go(&ctx).unwrap();
-    assert_eq!(running_children(&g), 1, "start-random fires one random child");
+    assert_eq!(
+        running_children(&g),
+        1,
+        "start-random fires one random child"
+    );
 
     // A GO while running fires another random child (still one at a time here,
     // since waits are short; the point is GO is absorbed, not that it stacks).
@@ -212,8 +241,15 @@ fn wait_pause_freezes_elapsed() {
     w.pause(&ctx).unwrap();
     let frozen = w.elapsed();
     std::thread::sleep(Duration::from_millis(20));
-    assert_eq!(w.elapsed(), frozen, "elapsed must not advance while the Wait is paused");
-    assert!(frozen >= Duration::from_millis(1), "time should have accrued before the pause");
+    assert_eq!(
+        w.elapsed(),
+        frozen,
+        "elapsed must not advance while the Wait is paused"
+    );
+    assert!(
+        frozen >= Duration::from_millis(1),
+        "time should have accrued before the pause"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -223,7 +259,8 @@ fn wait_pause_freezes_elapsed() {
 #[test]
 fn osc_cue_go_sends_a_udp_datagram_to_its_patch() {
     let sock = UdpSocket::bind("127.0.0.1:0").expect("bind loopback socket");
-    sock.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+    sock.set_read_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
     let port = sock.local_addr().unwrap().port();
 
     let patch = OscPatch::new("Test", "127.0.0.1", port);
@@ -263,7 +300,10 @@ fn osc_cue_go_with_unknown_patch_does_not_error() {
         args: vec![],
         ..Default::default()
     });
-    assert!(cue.go(&ctx).is_ok(), "an unresolved OSC patch must not fail GO");
+    assert!(
+        cue.go(&ctx).is_ok(),
+        "an unresolved OSC patch must not fail GO"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -286,7 +326,10 @@ fn text_cue_go_pushes_overlay_containing_the_text() {
         _ => None,
     });
     let ass = ass.expect("Text GO must call show_text_overlay");
-    assert!(ass.contains("HELLO SHOW"), "overlay ASS must embed the text, got: {ass}");
+    assert!(
+        ass.contains("HELLO SHOW"),
+        "overlay ASS must embed the text, got: {ass}"
+    );
 }
 
 #[test]
@@ -301,7 +344,11 @@ fn text_cue_stop_clears_the_overlay() {
     cue.go(&ctx).unwrap();
     cue.stop(&ctx).unwrap();
 
-    let cleared = log.lock().unwrap().iter().any(|c| matches!(c, EngineCall::OutputClearText));
+    let cleared = log
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|c| matches!(c, EngineCall::OutputClearText));
     assert!(cleared, "Text stop must clear the overlay");
 }
 
@@ -326,7 +373,10 @@ fn image_cue_go_shows_content_as_image() {
     });
     let (path, is_image) = show.expect("Image GO must call show_content");
     assert!(is_image, "an Image cue must present content as an image");
-    assert!(path.ends_with("logo.png"), "the media path is forwarded to show_content, got: {path}");
+    assert!(
+        path.ends_with("logo.png"),
+        "the media path is forwarded to show_content, got: {path}"
+    );
 }
 
 #[test]
@@ -338,9 +388,20 @@ fn image_cue_go_without_a_file_completes_instantly() {
 
     cue.go(&ctx).unwrap();
 
-    assert_eq!(cue.state(), CueState::Completed, "an empty Image cue completes instantly");
-    let showed = log.lock().unwrap().iter().any(|c| matches!(c, EngineCall::OutputShowContent { .. }));
-    assert!(!showed, "an Image cue with no file must not call show_content");
+    assert_eq!(
+        cue.state(),
+        CueState::Completed,
+        "an empty Image cue completes instantly"
+    );
+    let showed = log
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|c| matches!(c, EngineCall::OutputShowContent { .. }));
+    assert!(
+        !showed,
+        "an Image cue with no file must not call show_content"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -369,15 +430,24 @@ fn light_cue_go_submits_a_fade_to_the_patched_fixture() {
     cue.go(&ctx).unwrap();
 
     let fade = log.lock().unwrap().iter().find_map(|c| match c {
-        EngineCall::DmxSubmitFade { universe, channel, target_norm } => {
-            Some((*universe, *channel, *target_norm))
-        }
+        EngineCall::DmxSubmitFade {
+            universe,
+            channel,
+            target_norm,
+        } => Some((*universe, *channel, *target_norm)),
         _ => None,
     });
-    let (universe, channel, target) = fade.expect("Light GO must submit a DMX fade for a patched target");
+    let (universe, channel, target) =
+        fade.expect("Light GO must submit a DMX fade for a patched target");
     assert_eq!(universe, 1, "fade routed to the fixture's universe");
-    assert_eq!(channel, 0, "base address 1 resolves to 0-based channel 0 for param 0");
-    assert!((target - 1.0).abs() < 1e-9, "the target value is forwarded to the fade");
+    assert_eq!(
+        channel, 0,
+        "base address 1 resolves to 0-based channel 0 for param 0"
+    );
+    assert!(
+        (target - 1.0).abs() < 1e-9,
+        "the target value is forwarded to the fade"
+    );
 }
 
 #[test]
@@ -390,9 +460,15 @@ fn light_cue_go_with_unpatched_target_is_a_noop_not_a_crash() {
         value: 0.5,
     });
 
-    assert!(cue.go(&ctx).is_ok(), "an unresolved fixture must not fail GO");
     assert!(
-        log.lock().unwrap().iter().all(|c| !matches!(c, EngineCall::DmxSubmitFade { .. })),
+        cue.go(&ctx).is_ok(),
+        "an unresolved fixture must not fail GO"
+    );
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .all(|c| !matches!(c, EngineCall::DmxSubmitFade { .. })),
         "an unpatched fixture target must submit no fade"
     );
 }
@@ -414,7 +490,12 @@ fn light_cue_go_with_unpatched_target_is_a_noop_not_a_crash() {
 /// a cue so the test needs no media file and no decoder.
 fn silence(ms: u64) -> (std::sync::Arc<Vec<f32>>, u16, u32, Duration) {
     let frames = (48_000 * ms / 1000) as usize;
-    (std::sync::Arc::new(vec![0.0_f32; frames * 2]), 2, 48_000, Duration::from_millis(ms))
+    (
+        std::sync::Arc::new(vec![0.0_f32; frames * 2]),
+        2,
+        48_000,
+        Duration::from_millis(ms),
+    )
 }
 
 fn recorded_stop_fades(log: &common::CallLog) -> Vec<u32> {
@@ -436,7 +517,10 @@ fn audio_cue_fades_out_when_it_reaches_its_natural_end() {
     let (ctx, _rx, log) = recording_context();
     let mut cue = AudioCue::new();
     // 3 s of media with a 1 s fade — the window opens at 2 s.
-    cue.fade_out = Some(FadeSpec { duration_ms: 1000, curve: FadeCurve::Linear });
+    cue.fade_out = Some(FadeSpec {
+        duration_ms: 1000,
+        curve: FadeCurve::Linear,
+    });
     let (samples, ch, sr, dur) = silence(3000);
     cue.accept_preloaded_audio(samples, ch, sr, dur);
 
@@ -452,7 +536,11 @@ fn audio_cue_fades_out_when_it_reaches_its_natural_end() {
     cue.tick(&ctx).unwrap();
 
     let fades = recorded_stop_fades(&log);
-    assert_eq!(fades.len(), 1, "the natural-end fade fires exactly once per play");
+    assert_eq!(
+        fades.len(),
+        1,
+        "the natural-end fade fires exactly once per play"
+    );
     assert!(
         (1..=1000).contains(&fades[0]),
         "the fade must be shortened to the time left before the end, got {}ms",
@@ -487,7 +575,10 @@ fn looping_audio_cue_never_arms_the_natural_end_fade() {
     let (ctx, _rx, log) = recording_context();
     let mut cue = AudioCue::new();
     cue.loop_count = u32::MAX; // infinite — there is no natural end to land on
-    cue.fade_out = Some(FadeSpec { duration_ms: 1000, curve: FadeCurve::Linear });
+    cue.fade_out = Some(FadeSpec {
+        duration_ms: 1000,
+        curve: FadeCurve::Linear,
+    });
     let (samples, ch, sr, dur) = silence(3000);
     cue.accept_preloaded_audio(samples, ch, sr, dur);
 
@@ -524,7 +615,11 @@ fn video_cue_fades_its_sound_out_when_it_reaches_its_natural_end() {
     cue.tick(&ctx).unwrap();
 
     let fades = recorded_stop_fades(&log);
-    assert_eq!(fades.len(), 1, "the natural-end audio fade fires exactly once per play");
+    assert_eq!(
+        fades.len(),
+        1,
+        "the natural-end audio fade fires exactly once per play"
+    );
     assert!(
         (1..=1000).contains(&fades[0]),
         "the fade must be shortened to the time left before the end, got {}ms",
@@ -552,7 +647,10 @@ fn video_cue_arms_picture_and_sound_fades_from_their_own_specs() {
     cue.tick(&ctx).unwrap();
 
     assert!(
-        log.lock().unwrap().iter().any(|c| matches!(c, EngineCall::OutputEofFade { .. })),
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|c| matches!(c, EngineCall::OutputEofFade { .. })),
         "the picture fade arms as soon as its own (longer) window opens",
     );
     assert!(
@@ -599,9 +697,16 @@ fn fade_stop_at_end_queues_its_targets_after_completing() {
 
     // Once the fade finished, it hands its target cue ids to the event loop.
     let targets = fade.take_fade_stop_targets();
-    assert_eq!(targets, vec![target], "a stop_at_end fade must queue its targets to be stopped");
+    assert_eq!(
+        targets,
+        vec![target],
+        "a stop_at_end fade must queue its targets to be stopped"
+    );
     // Drained exactly once — no re-stopping on later ticks.
-    assert!(fade.take_fade_stop_targets().is_empty(), "targets are drained, not repeated");
+    assert!(
+        fade.take_fade_stop_targets().is_empty(),
+        "targets are drained, not repeated"
+    );
 }
 
 #[test]
@@ -615,7 +720,7 @@ fn pan_only_fade_moves_voice_pan_and_leaves_gain_untouched() {
     let mut fade = FadeCue::new();
     fade.target_cue_ids = vec![Uuid::new_v4()];
     fade.target_pan = Some(1.0); // pan fully right
-    fade.fade_volume = false;    // pan-only: must NOT move the level
+    fade.fade_volume = false; // pan-only: must NOT move the level
     fade.fade_duration_ms = 50;
 
     fade.go(&ctx).unwrap();
@@ -636,7 +741,9 @@ fn pan_only_fade_moves_voice_pan_and_leaves_gain_untouched() {
         "pan should reach +1 (right), got {last_pan:?}",
     );
     assert!(
-        !calls.iter().any(|c| matches!(c, EngineCall::AudioSetGain { .. })),
+        !calls
+            .iter()
+            .any(|c| matches!(c, EngineCall::AudioSetGain { .. })),
         "a pan-only fade must not change the voice gain",
     );
 }
@@ -659,7 +766,10 @@ fn video_cue_reports_the_missing_video_output() {
     let mut cue = reg.from_json(vj).unwrap();
 
     let err = cue.go(&ctx).expect_err("no video output means no playback");
-    assert!(err.to_string().contains("libmpv"), "the reason must name libmpv, got: {err}");
+    assert!(
+        err.to_string().contains("libmpv"),
+        "the reason must name libmpv, got: {err}"
+    );
     assert_eq!(
         cue.state(),
         CueState::Standby,
@@ -693,7 +803,11 @@ fn visual_cue_does_not_hang_after_its_pre_wait() {
     let mut cue = reg.from_json(ij).unwrap();
 
     cue.go(&ctx).expect("the pre-wait itself starts fine");
-    assert_eq!(cue.state(), CueState::Running, "the cue is waiting out its pre-wait");
+    assert_eq!(
+        cue.state(),
+        CueState::Running,
+        "the cue is waiting out its pre-wait"
+    );
 
     std::thread::sleep(Duration::from_millis(30));
     cue.tick(&ctx).unwrap();
@@ -760,13 +874,24 @@ mod geometry_fade {
         }
 
         let calls = motion_calls(&log);
-        assert_eq!(calls.len(), 2, "one start per picture, not per tick: {calls:?}");
+        assert_eq!(
+            calls.len(),
+            2,
+            "one start per picture, not per tick: {calls:?}"
+        );
         for (call, voice) in calls.iter().zip([a, b]) {
-            let EngineCall::OutputStartMotion { voice: v, owner, program } = call else {
+            let EngineCall::OutputStartMotion {
+                voice: v,
+                owner,
+                program,
+            } = call
+            else {
                 panic!("expected a motion start, got {call:?}");
             };
             assert_eq!((*v, *owner), (voice, fade.id()));
-            let MotionProgram::Curve(curve) = program else { panic!("curve mode: {program:?}") };
+            let MotionProgram::Curve(curve) = program else {
+                panic!("curve mode: {program:?}")
+            };
             assert_eq!((curve.tx, curve.ty), (Some(0.25), Some(-0.1)));
             assert_eq!((curve.rotation_deg, curve.scale), (Some(45.0), None));
             assert_eq!(curve.duration, Duration::from_millis(500));
@@ -778,14 +903,28 @@ mod geometry_fade {
         let (ctx, _rx, log) = recording_context();
         let mut fade = fade(20);
         fade.go(&ctx).unwrap();
-        fade.set_fade_voices(vec![(Uuid::new_v4(), 1.0, 0.0)], vec![(Uuid::new_v4(), 1.0)], 0.0);
+        fade.set_fade_voices(
+            vec![(Uuid::new_v4(), 1.0, 0.0)],
+            vec![(Uuid::new_v4(), 1.0)],
+            0.0,
+        );
         fade.tick(&ctx).unwrap();
         std::thread::sleep(Duration::from_millis(40));
         fade.tick(&ctx).unwrap();
 
         let calls = log.lock().unwrap();
-        assert!(!calls.iter().any(|c| matches!(c, EngineCall::OutputSetOpacity { .. })), "{calls:?}");
-        assert!(!calls.iter().any(|c| matches!(c, EngineCall::AudioSetGain { .. })), "{calls:?}");
+        assert!(
+            !calls
+                .iter()
+                .any(|c| matches!(c, EngineCall::OutputSetOpacity { .. })),
+            "{calls:?}"
+        );
+        assert!(
+            !calls
+                .iter()
+                .any(|c| matches!(c, EngineCall::AudioSetGain { .. })),
+            "{calls:?}"
+        );
     }
 
     #[test]
@@ -800,7 +939,11 @@ mod geometry_fade {
         fade.tick(&ctx).unwrap();
 
         assert!(motion_calls(&log).is_empty());
-        assert!(log.lock().unwrap().iter().any(|c| matches!(c, EngineCall::OutputSetOpacity { .. })));
+        assert!(log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| matches!(c, EngineCall::OutputSetOpacity { .. })));
     }
 
     #[test]
@@ -811,7 +954,10 @@ mod geometry_fade {
         fade.go(&ctx).unwrap();
         fade.set_fade_voices(Vec::new(), vec![(Uuid::new_v4(), 1.0)], 1.0);
         fade.tick(&ctx).unwrap();
-        assert!(motion_calls(&log).is_empty(), "nothing moves during the pre-wait");
+        assert!(
+            motion_calls(&log).is_empty(),
+            "nothing moves during the pre-wait"
+        );
 
         std::thread::sleep(Duration::from_millis(80));
         fade.tick(&ctx).unwrap(); // ends the pre-wait
@@ -835,10 +981,22 @@ mod geometry_fade {
         assert_eq!(
             motion_calls(&log)[1..],
             [
-                EngineCall::OutputPauseMotion { voice, owner, paused: true },
-                EngineCall::OutputPauseMotion { voice, owner, paused: false },
+                EngineCall::OutputPauseMotion {
+                    voice,
+                    owner,
+                    paused: true
+                },
+                EngineCall::OutputPauseMotion {
+                    voice,
+                    owner,
+                    paused: false
+                },
                 // A stopped geometry fade leaves the picture where it got to.
-                EngineCall::OutputStopMotion { voice, owner, how: MotionStop::Hold },
+                EngineCall::OutputStopMotion {
+                    voice,
+                    owner,
+                    how: MotionStop::Hold
+                },
             ]
         );
     }
@@ -868,9 +1026,20 @@ mod geometry_fade {
             matches!(&calls[..], [EngineCall::OutputStartMotion { program: MotionProgram::Path(p), .. }] if p.looping),
             "{calls:?}"
         );
-        assert!(fade.take_fade_stop_targets().is_empty(), "a looping path must not stop its targets after one pass");
-        assert!(!log.lock().unwrap().iter().any(|c| matches!(c, EngineCall::OutputStopContent)));
-        assert_eq!(fade.duration(), None, "no duration: the event loop never completes it");
+        assert!(
+            fade.take_fade_stop_targets().is_empty(),
+            "a looping path must not stop its targets after one pass"
+        );
+        assert!(!log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| matches!(c, EngineCall::OutputStopContent)));
+        assert_eq!(
+            fade.duration(),
+            None,
+            "no duration: the event loop never completes it"
+        );
     }
 
     #[test]

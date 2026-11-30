@@ -197,19 +197,45 @@ impl Default for MidiFileCue {
 }
 
 impl Cue for MidiFileCue {
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::MidiFile }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::MidiFile
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
     fn media_file_path(&self) -> Option<&Path> {
         self.file_path.as_deref()
@@ -324,10 +350,18 @@ impl Cue for MidiFileCue {
         !self.in_pre_wait
     }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     /// How long the cue runs: the file's own length, stretched by the rate.
     fn duration(&self) -> Option<Duration> {
@@ -362,12 +396,22 @@ impl Cue for MidiFileCue {
         }
     }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
-    fn is_auto_continue_fired(&self) -> bool { self.auto_continue_fired }
-    fn mark_auto_continue_fired(&mut self) { self.auto_continue_fired = true; }
-    fn clear_auto_continue_fired(&mut self) { self.auto_continue_fired = false; }
+    fn is_auto_continue_fired(&self) -> bool {
+        self.auto_continue_fired
+    }
+    fn mark_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = true;
+    }
+    fn clear_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = false;
+    }
 
     fn validate(
         &self,
@@ -620,9 +664,17 @@ mod tests {
         let (mut cue, path) = cue_with_file(&dir, &one_second_file());
 
         cue.playback_rate = 0.0;
-        assert_eq!(cue.duration(), Some(Duration::from_secs(20)), "clamped to 0.05x");
+        assert_eq!(
+            cue.duration(),
+            Some(Duration::from_secs(20)),
+            "clamped to 0.05x"
+        );
         cue.playback_rate = f64::NAN;
-        assert_eq!(cue.duration(), Some(Duration::from_secs(1)), "NaN falls back to 1x");
+        assert_eq!(
+            cue.duration(),
+            Some(Duration::from_secs(1)),
+            "NaN falls back to 1x"
+        );
 
         let _ = std::fs::remove_file(path);
     }
@@ -700,6 +752,9 @@ mod tests {
     fn the_media_path_is_exposed_for_relink_and_preflight() {
         let mut cue = MidiFileCue::new();
         cue.file_path = Some(PathBuf::from("/shows/overture.mid"));
-        assert_eq!(cue.media_file_path(), Some(Path::new("/shows/overture.mid")));
+        assert_eq!(
+            cue.media_file_path(),
+            Some(Path::new("/shows/overture.mid"))
+        );
     }
 }

@@ -48,7 +48,10 @@ fn is_channel_voice(status: u8) -> bool {
 impl MidiTriggerType {
     /// `true` when the message carries no second data byte.
     fn is_two_byte(self) -> bool {
-        matches!(self, MidiTriggerType::ProgramChange | MidiTriggerType::ChannelPressure)
+        matches!(
+            self,
+            MidiTriggerType::ProgramChange | MidiTriggerType::ChannelPressure
+        )
     }
 }
 
@@ -225,7 +228,11 @@ impl MidiTriggerListener {
             .name("cued-midi-trigger".into())
             .spawn(move || listen(port_name, sender, thread_last, thread_shutdown));
 
-        Self { receiver, last_message, shutdown }
+        Self {
+            receiver,
+            last_message,
+            shutdown,
+        }
     }
 
     /// Take everything received since the last call. Never blocks.
@@ -287,7 +294,9 @@ fn listen(
                 return;
             }
             // Channel-voice messages only; everything else is noise here.
-            let Some(&status) = message.first() else { return };
+            let Some(&status) = message.first() else {
+                return;
+            };
             if !is_channel_voice(status) {
                 return;
             }
@@ -365,7 +374,10 @@ mod tests {
             data1: 60,
             data2: None,
         };
-        assert!(release.matches(&[0x90, 60, 0]), "velocity 0 fires a Note Off trigger");
+        assert!(
+            release.matches(&[0x90, 60, 0]),
+            "velocity 0 fires a Note Off trigger"
+        );
         assert!(release.matches(&[0x80, 60, 64]), "so does a real Note Off");
     }
 
@@ -409,8 +421,14 @@ mod tests {
 
     #[test]
     fn the_wrong_message_type_never_fires() {
-        assert!(!note_on_trigger().matches(&[0xB0, 60, 100]), "CC is not a note");
-        assert!(!note_on_trigger().matches(&[0xC0, 60]), "program change is not a note");
+        assert!(
+            !note_on_trigger().matches(&[0xB0, 60, 100]),
+            "CC is not a note"
+        );
+        assert!(
+            !note_on_trigger().matches(&[0xC0, 60]),
+            "program change is not a note"
+        );
     }
 
     #[test]
@@ -470,18 +488,37 @@ mod tests {
             data2: Some(64),
         };
         let json = serde_json::to_string(&trigger).unwrap();
-        assert!(json.contains("control_change"), "snake_case on the wire: {json}");
+        assert!(
+            json.contains("control_change"),
+            "snake_case on the wire: {json}"
+        );
         let back: MidiTrigger = serde_json::from_str(&json).unwrap();
         assert_eq!(back, trigger);
     }
 
     #[test]
     fn pressure_triggers_match() {
-        let kp = MidiTrigger { message_type: MidiTriggerType::KeyPressure, channel: 2, data1: 60, data2: None };
+        let kp = MidiTrigger {
+            message_type: MidiTriggerType::KeyPressure,
+            channel: 2,
+            data1: 60,
+            data2: None,
+        };
         assert!(kp.matches(&[0xA1, 60, 33]));
         assert!(!kp.matches(&[0xA1, 61, 33]));
-        let cp = MidiTrigger { message_type: MidiTriggerType::ChannelPressure, channel: 0, data1: 90, data2: Some(5) };
-        assert!(cp.matches(&[0xD4, 90]), "two-byte message: value requirement can't apply");
-        assert_eq!(MidiTrigger::from_message(&[0xD0, 10]).unwrap().message_type, MidiTriggerType::ChannelPressure);
+        let cp = MidiTrigger {
+            message_type: MidiTriggerType::ChannelPressure,
+            channel: 0,
+            data1: 90,
+            data2: Some(5),
+        };
+        assert!(
+            cp.matches(&[0xD4, 90]),
+            "two-byte message: value requirement can't apply"
+        );
+        assert_eq!(
+            MidiTrigger::from_message(&[0xD0, 10]).unwrap().message_type,
+            MidiTriggerType::ChannelPressure
+        );
     }
 }

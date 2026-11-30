@@ -120,7 +120,12 @@ pub struct PatchedFixture {
 
 impl PatchedFixture {
     /// Create a fixture from a type at the given address with a fresh UUID.
-    pub fn new(label: impl Into<String>, universe: u16, base_address: u16, fixture_type: FixtureType) -> Self {
+    pub fn new(
+        label: impl Into<String>,
+        universe: u16,
+        base_address: u16,
+        fixture_type: FixtureType,
+    ) -> Self {
         Self {
             id: Uuid::new_v4(),
             label: label.into(),
@@ -166,7 +171,11 @@ pub struct FixtureGroup {
 impl FixtureGroup {
     /// Create a group with a fresh UUID.
     pub fn new(label: impl Into<String>, fixture_ids: Vec<Uuid>) -> Self {
-        Self { id: Uuid::new_v4(), label: label.into(), fixture_ids }
+        Self {
+            id: Uuid::new_v4(),
+            label: label.into(),
+            fixture_ids,
+        }
     }
 }
 
@@ -218,8 +227,20 @@ pub fn find_conflicts(fixtures: &[PatchedFixture]) -> Vec<FixtureConflict> {
 // Built-in templates
 // ---------------------------------------------------------------------------
 
-fn param(kind: ParamKind, name: &str, offset: u16, width: ChannelWidth, default: f64) -> FixtureParam {
-    FixtureParam { kind, name: name.to_string(), channel_offset: offset, width, default }
+fn param(
+    kind: ParamKind,
+    name: &str,
+    offset: u16,
+    width: ChannelWidth,
+    default: f64,
+) -> FixtureParam {
+    FixtureParam {
+        kind,
+        name: name.to_string(),
+        channel_offset: offset,
+        width,
+        default,
+    }
 }
 
 /// The built-in fixture templates offered when patching.  These are pure
@@ -287,7 +308,10 @@ mod tests {
     use super::*;
 
     fn rgb() -> FixtureType {
-        builtin_fixture_types().into_iter().find(|t| t.name.starts_with("RGB ")).unwrap()
+        builtin_fixture_types()
+            .into_iter()
+            .find(|t| t.name.starts_with("RGB "))
+            .unwrap()
     }
 
     #[test]

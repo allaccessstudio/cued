@@ -47,7 +47,12 @@ pub struct UniverseOutput {
 
 /// The sACN multicast group address for a universe: `239.255.{hi}.{lo}`.
 pub fn sacn_multicast_ip(universe: u16) -> IpAddr {
-    IpAddr::V4(Ipv4Addr::new(239, 255, (universe >> 8) as u8, (universe & 0xff) as u8))
+    IpAddr::V4(Ipv4Addr::new(
+        239,
+        255,
+        (universe >> 8) as u8,
+        (universe & 0xff) as u8,
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -70,8 +75,8 @@ pub fn encode_sacn(
 
     // ── Root layer ──────────────────────────────────────────────────────────
     p[0..2].copy_from_slice(&0x0010u16.to_be_bytes()); // preamble size
-    // [2..4] post-amble size = 0
-    // ACN packet identifier "ASC-E1.17\0\0\0"
+                                                       // [2..4] post-amble size = 0
+                                                       // ACN packet identifier "ASC-E1.17\0\0\0"
     p[4..16].copy_from_slice(&[
         0x41, 0x53, 0x43, 0x2d, 0x45, 0x31, 0x2e, 0x31, 0x37, 0x00, 0x00, 0x00,
     ]);
@@ -152,7 +157,9 @@ impl DmxSink {
             None => match output.protocol {
                 OutputProtocol::Sacn => sacn_multicast_ip(output.universe),
                 OutputProtocol::ArtNet => {
-                    return Err(anyhow!("Art-Net output requires an explicit destination IP"));
+                    return Err(anyhow!(
+                        "Art-Net output requires an explicit destination IP"
+                    ));
                 }
             },
         };
@@ -191,9 +198,14 @@ impl DmxSink {
     /// Encode and transmit one universe frame.
     pub fn send(&self, sequence: u8, dmx: &[u8; DMX_UNIVERSE_SIZE]) -> Result<()> {
         let packet = match self.protocol {
-            OutputProtocol::Sacn => {
-                encode_sacn(&self.cid, &self.source_name, self.universe, 100, sequence, dmx)
-            }
+            OutputProtocol::Sacn => encode_sacn(
+                &self.cid,
+                &self.source_name,
+                self.universe,
+                100,
+                sequence,
+                dmx,
+            ),
             OutputProtocol::ArtNet => encode_artnet(sequence, self.universe, dmx),
         };
         self.socket
@@ -264,7 +276,13 @@ mod tests {
 
     #[test]
     fn sacn_multicast_group() {
-        assert_eq!(sacn_multicast_ip(1), IpAddr::V4(Ipv4Addr::new(239, 255, 0, 1)));
-        assert_eq!(sacn_multicast_ip(0x0102), IpAddr::V4(Ipv4Addr::new(239, 255, 1, 2)));
+        assert_eq!(
+            sacn_multicast_ip(1),
+            IpAddr::V4(Ipv4Addr::new(239, 255, 0, 1))
+        );
+        assert_eq!(
+            sacn_multicast_ip(0x0102),
+            IpAddr::V4(Ipv4Addr::new(239, 255, 1, 2))
+        );
     }
 }

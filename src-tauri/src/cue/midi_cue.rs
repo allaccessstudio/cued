@@ -94,8 +94,12 @@ impl MscCommand {
     }
 }
 
-fn default_msc_device() -> u8 { 0x7F }
-fn default_msc_format() -> u8 { 0x01 }
+fn default_msc_device() -> u8 {
+    0x7F
+}
+fn default_msc_format() -> u8 {
+    0x01
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MidiMessage {
@@ -142,7 +146,13 @@ pub struct MidiMessage {
 
 impl MidiMessage {
     /// A plain voice message (no MSC / SysEx payload).
-    pub fn voice(port_name: String, message_type: MidiMessageType, channel: u8, data1: u8, data2: u8) -> Self {
+    pub fn voice(
+        port_name: String,
+        message_type: MidiMessageType,
+        channel: u8,
+        data1: u8,
+        data2: u8,
+    ) -> Self {
         Self {
             port_name,
             message_type,
@@ -170,11 +180,11 @@ impl MidiMessage {
         let d1 = self.data1 & 0x7F;
         let d2 = self.data2 & 0x7F;
         match self.message_type {
-            MidiMessageType::NoteOff         => vec![0x80 | ch, d1, d2],
-            MidiMessageType::NoteOn          => vec![0x90 | ch, d1, d2],
-            MidiMessageType::KeyPressure     => vec![0xA0 | ch, d1, d2],
-            MidiMessageType::ControlChange   => vec![0xB0 | ch, d1, d2],
-            MidiMessageType::ProgramChange   => vec![0xC0 | ch, d1],
+            MidiMessageType::NoteOff => vec![0x80 | ch, d1, d2],
+            MidiMessageType::NoteOn => vec![0x90 | ch, d1, d2],
+            MidiMessageType::KeyPressure => vec![0xA0 | ch, d1, d2],
+            MidiMessageType::ControlChange => vec![0xB0 | ch, d1, d2],
+            MidiMessageType::ProgramChange => vec![0xC0 | ch, d1],
             MidiMessageType::ChannelPressure => vec![0xD0 | ch, d1],
             MidiMessageType::PitchBend => {
                 let raw = (i32::from(self.bend).clamp(-8192, 8191) + 8192) as u16;
@@ -187,11 +197,20 @@ impl MidiMessage {
 
     /// `F0 7F <dev> 02 <fmt> <cmd> <data> F7` (MSC 1.0).
     fn msc_bytes(&self) -> Vec<u8> {
-        let mut out = vec![0xF0, 0x7F, self.msc_device_id & 0x7F, 0x02,
-                           self.msc_command_format & 0x7F, self.msc_command.byte()];
+        let mut out = vec![
+            0xF0,
+            0x7F,
+            self.msc_device_id & 0x7F,
+            0x02,
+            self.msc_command_format & 0x7F,
+            self.msc_command.byte(),
+        ];
         match self.msc_command {
-            MscCommand::Go | MscCommand::Stop | MscCommand::Resume
-            | MscCommand::Load | MscCommand::GoOff => {
+            MscCommand::Go
+            | MscCommand::Stop
+            | MscCommand::Resume
+            | MscCommand::Load
+            | MscCommand::GoOff => {
                 // Q number, then Q list, then Q path, each 00-delimited; a
                 // later field needs every earlier one present.
                 let fields = [&self.msc_q_number, &self.msc_q_list, &self.msc_q_path];
@@ -208,7 +227,12 @@ impl MidiMessage {
             MscCommand::Set => {
                 let c = self.msc_control.min(0x3FFF);
                 let v = self.msc_value.min(0x3FFF);
-                out.extend([(c & 0x7F) as u8, (c >> 7) as u8, (v & 0x7F) as u8, (v >> 7) as u8]);
+                out.extend([
+                    (c & 0x7F) as u8,
+                    (c >> 7) as u8,
+                    (v & 0x7F) as u8,
+                    (v >> 7) as u8,
+                ]);
             }
             MscCommand::Fire => out.push(self.msc_macro & 0x7F),
             MscCommand::AllOff | MscCommand::Restore | MscCommand::Reset => {}
@@ -220,7 +244,11 @@ impl MidiMessage {
 
 /// MSC cue fields carry ASCII digits and '.' only.
 fn msc_ascii(field: &str) -> Vec<u8> {
-    field.trim().bytes().filter(|b| b.is_ascii_digit() || *b == b'.').collect()
+    field
+        .trim()
+        .bytes()
+        .filter(|b| b.is_ascii_digit() || *b == b'.')
+        .collect()
 }
 
 /// Parse a hex SysEx string ("F0 41 10 … F7", separators optional).
@@ -228,7 +256,10 @@ fn msc_ascii(field: &str) -> Vec<u8> {
 /// Adds the `F0`/`F7` framing when missing.  Returns `None` when the text is
 /// not hex, or a data byte has its top bit set (that would corrupt the stream).
 pub fn parse_sysex_hex(text: &str) -> Option<Vec<u8>> {
-    let digits: String = text.chars().filter(|c| !c.is_whitespace() && *c != ',' && *c != ':').collect();
+    let digits: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != ',' && *c != ':')
+        .collect();
     let digits = digits.replace("0x", "").replace("0X", "");
     if digits.is_empty() || !digits.len().is_multiple_of(2) {
         return None;
@@ -286,7 +317,10 @@ pub fn send_midi_messages(messages: &[MidiMessage]) {
 
         let bytes = msg.to_bytes();
         if bytes.is_empty() {
-            log::warn!("MIDI: message on '{}' has no valid bytes (bad SysEx hex?) — not sent", msg.port_name);
+            log::warn!(
+                "MIDI: message on '{}' has no valid bytes (bad SysEx hex?) — not sent",
+                msg.port_name
+            );
             continue;
         }
 
@@ -306,7 +340,11 @@ pub fn send_midi_messages(messages: &[MidiMessage]) {
                 midi_out = conn.close();
             }
             Err(e) => {
-                log::warn!("MIDI: failed to connect to '{}': {:?}", msg.port_name, e.kind());
+                log::warn!(
+                    "MIDI: failed to connect to '{}': {:?}",
+                    msg.port_name,
+                    e.kind()
+                );
                 crate::health::set(crate::health::HealthAlert::new(
                     &alert_key,
                     crate::health::HealthLevel::Error,
@@ -364,21 +402,49 @@ impl Default for MidiCue {
 }
 
 impl Cue for MidiCue {
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Midi }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Midi
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
-    fn load(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn load(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn go(&mut self, context: &CueContext) -> Result<()> {
         self.state = CueState::Running;
@@ -399,8 +465,12 @@ impl Cue for MidiCue {
         Ok(())
     }
 
-    fn pause(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
-    fn resume(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn pause(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
+    fn resume(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn hard_stop(&mut self, context: &CueContext) -> Result<()> {
         self.stop(context)
@@ -412,21 +482,39 @@ impl Cue for MidiCue {
         Ok(())
     }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
-
-    fn duration(&self) -> Option<Duration> { None }
-
-    fn elapsed(&self) -> Duration {
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
     }
 
-    fn action_elapsed(&self) -> Duration { self.elapsed() }
+    fn duration(&self) -> Option<Duration> {
+        None
+    }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn elapsed(&self) -> Duration {
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
+    }
+
+    fn action_elapsed(&self) -> Duration {
+        self.elapsed()
+    }
+
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     fn validate(
         &self,
@@ -438,8 +526,12 @@ impl Cue for MidiCue {
             issues.push(CueIssue::warning("No MIDI messages"));
         }
         for msg in &self.messages {
-            if msg.message_type == MidiMessageType::Sysex && parse_sysex_hex(&msg.sysex_hex).is_none() {
-                issues.push(CueIssue::error("SysEx message is not valid hex (7-bit data bytes)"));
+            if msg.message_type == MidiMessageType::Sysex
+                && parse_sysex_hex(&msg.sysex_hex).is_none()
+            {
+                issues.push(CueIssue::error(
+                    "SysEx message is not valid hex (7-bit data bytes)",
+                ));
             }
             if msg.port_name.is_empty() {
                 issues.push(CueIssue::warning("MIDI port not configured"));
@@ -578,12 +670,24 @@ mod tests {
 
         let mut cue = MidiCue::new();
         // A port that is not present on this machine → an error.
-        cue.messages.push(MidiMessage::voice("Ghost Port".to_string(), MidiMessageType::NoteOn, 1, 60, 100));
+        cue.messages.push(MidiMessage::voice(
+            "Ghost Port".to_string(),
+            MidiMessageType::NoteOn,
+            1,
+            60,
+            100,
+        ));
         let issues = cue.validate(&ctx);
         assert!(issues.iter().any(|i| i.severity == Severity::Error));
 
         // A present port → no issue.
-        cue.messages = vec![MidiMessage::voice("Real Port".to_string(), MidiMessageType::NoteOn, 1, 60, 100)];
+        cue.messages = vec![MidiMessage::voice(
+            "Real Port".to_string(),
+            MidiMessageType::NoteOn,
+            1,
+            60,
+            100,
+        )];
         assert!(cue.validate(&ctx).is_empty());
     }
 
@@ -592,7 +696,13 @@ mod tests {
         let factory = MidiCueFactory;
         let mut cue = MidiCue::new();
         cue.set_name("My MIDI".to_string());
-        cue.messages.push(MidiMessage::voice("Test Port".to_string(), MidiMessageType::NoteOn, 1, 60, 100));
+        cue.messages.push(MidiMessage::voice(
+            "Test Port".to_string(),
+            MidiMessageType::NoteOn,
+            1,
+            60,
+            100,
+        ));
 
         let json = cue.serialize();
         assert_eq!(json["name"], "My MIDI");
@@ -637,9 +747,15 @@ mod tests {
     #[test]
     fn msc_go_without_cue_and_all_off() {
         let mut msg = MidiMessage::voice(String::new(), MidiMessageType::Msc, 1, 0, 0);
-        assert_eq!(msg.to_bytes(), vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x01, 0xF7]);
+        assert_eq!(
+            msg.to_bytes(),
+            vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x01, 0xF7]
+        );
         msg.msc_command = MscCommand::AllOff;
-        assert_eq!(msg.to_bytes(), vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x08, 0xF7]);
+        assert_eq!(
+            msg.to_bytes(),
+            vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x08, 0xF7]
+        );
     }
 
     #[test]
@@ -648,16 +764,29 @@ mod tests {
         msg.msc_command = MscCommand::Set;
         msg.msc_control = 200;
         msg.msc_value = 1000;
-        assert_eq!(msg.to_bytes(), vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x06, 72, 1, 104, 7, 0xF7]);
+        assert_eq!(
+            msg.to_bytes(),
+            vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x06, 72, 1, 104, 7, 0xF7]
+        );
         msg.msc_command = MscCommand::Fire;
         msg.msc_macro = 9;
-        assert_eq!(msg.to_bytes(), vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x07, 9, 0xF7]);
+        assert_eq!(
+            msg.to_bytes(),
+            vec![0xF0, 0x7F, 0x7F, 0x02, 0x01, 0x07, 9, 0xF7]
+        );
     }
 
     #[test]
     fn sysex_hex_parsing() {
-        assert_eq!(parse_sysex_hex("F0 41 10 F7"), Some(vec![0xF0, 0x41, 0x10, 0xF7]));
-        assert_eq!(parse_sysex_hex("41,10"), Some(vec![0xF0, 0x41, 0x10, 0xF7]), "framing added");
+        assert_eq!(
+            parse_sysex_hex("F0 41 10 F7"),
+            Some(vec![0xF0, 0x41, 0x10, 0xF7])
+        );
+        assert_eq!(
+            parse_sysex_hex("41,10"),
+            Some(vec![0xF0, 0x41, 0x10, 0xF7]),
+            "framing added"
+        );
         assert_eq!(parse_sysex_hex("F0 41 9"), None, "odd digit count");
         assert_eq!(parse_sysex_hex("F0 80 F7"), None, "8-bit data byte");
         assert_eq!(parse_sysex_hex("zz"), None);
@@ -670,7 +799,8 @@ mod tests {
     fn old_messages_without_new_fields_still_load() {
         let msg: MidiMessage = serde_json::from_value(json!({
             "port_name": "P", "message_type": "note_on", "channel": 1, "data1": 60, "data2": 1
-        })).unwrap();
+        }))
+        .unwrap();
         assert_eq!(msg.msc_device_id, 0x7F);
         assert_eq!(msg.to_bytes(), vec![0x90, 60, 1]);
     }

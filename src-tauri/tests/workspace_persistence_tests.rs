@@ -42,7 +42,9 @@ fn save_load_roundtrip_preserves_cues() {
     assert!(path.exists(), ".cued file must be written");
 
     let loaded = Workspace::load(path, &registry).expect("load should succeed");
-    let list = loaded.active_cue_list().expect("active cue list after load");
+    let list = loaded
+        .active_cue_list()
+        .expect("active cue list after load");
     let names: Vec<&str> = list.cues.iter().map(|c| c.name()).collect();
     assert_eq!(list.cues.len(), 3, "all three cues must survive save/load");
     assert!(names.contains(&"Intro note"));
@@ -100,7 +102,11 @@ fn load_skips_unknown_cue_type_but_keeps_the_rest() {
     let ws = Workspace::from_json_str(&doc, None, &registry)
         .expect("workspace must still load despite one unrecognised cue");
     let list = ws.active_cue_list().unwrap();
-    assert_eq!(list.cues.len(), 2, "the two valid cues survive; the unknown one is skipped");
+    assert_eq!(
+        list.cues.len(),
+        2,
+        "the two valid cues survive; the unknown one is skipped"
+    );
     let names: Vec<&str> = list.cues.iter().map(|c| c.name()).collect();
     assert_eq!(names, vec!["Good 1", "Good 2"]);
 }
@@ -118,19 +124,32 @@ fn skipped_unknown_cue_is_counted() {
     let doc = workspace_doc(1, cues);
 
     let ws = Workspace::from_json_str(&doc, None, &registry).expect("loads");
-    assert_eq!(ws.active_cue_list().unwrap().cues.len(), 1, "only the valid cue loads");
-    assert_eq!(ws.cues_skipped_on_load, 1, "the dropped cue must be counted");
+    assert_eq!(
+        ws.active_cue_list().unwrap().cues.len(),
+        1,
+        "only the valid cue loads"
+    );
+    assert_eq!(
+        ws.cues_skipped_on_load, 1,
+        "the dropped cue must be counted"
+    );
 }
 
 #[test]
 fn clean_load_reports_zero_skips() {
     let registry = full_registry();
-    let doc = workspace_doc(1, vec![
-        valid_cue(CueType::Memo, "A"),
-        valid_cue(CueType::Audio, "B"),
-    ]);
+    let doc = workspace_doc(
+        1,
+        vec![
+            valid_cue(CueType::Memo, "A"),
+            valid_cue(CueType::Audio, "B"),
+        ],
+    );
     let ws = Workspace::from_json_str(&doc, None, &registry).expect("loads");
-    assert_eq!(ws.cues_skipped_on_load, 0, "a fully valid file skips nothing");
+    assert_eq!(
+        ws.cues_skipped_on_load, 0,
+        "a fully valid file skips nothing"
+    );
 }
 
 #[test]
@@ -149,8 +168,15 @@ fn load_skips_malformed_group_child_keeps_group() {
     assert_eq!(list.cues.len(), 1, "the group itself must load");
     let group = &list.cues[0];
     let children = group.child_cues().expect("group exposes its children");
-    assert_eq!(children.len(), 1, "the bogus child is skipped, the valid one kept");
-    assert_eq!(ws.cues_skipped_on_load, 1, "the dropped group child must be counted too");
+    assert_eq!(
+        children.len(),
+        1,
+        "the bogus child is skipped, the valid one kept"
+    );
+    assert_eq!(
+        ws.cues_skipped_on_load, 1,
+        "the dropped group child must be counted too"
+    );
 }
 
 #[test]
@@ -215,7 +241,9 @@ fn relative_media_paths_are_absolutised_on_load() {
 
     let ws = Workspace::from_json_str(&doc, Some(base.as_path()), &registry).expect("loads");
     let cue = &ws.active_cue_list().unwrap().cues[0];
-    let resolved = cue.media_file_path().expect("audio cue exposes its media path");
+    let resolved = cue
+        .media_file_path()
+        .expect("audio cue exposes its media path");
     assert!(
         resolved.is_absolute(),
         "relative path must be absolutised on load, got {}",
@@ -256,8 +284,15 @@ fn load_gives_fresh_ids_to_cues_that_share_an_id() {
     let first_child = list.cues[0].child_cues().unwrap()[0].id();
     let second_child = list.cues[1].child_cues().unwrap()[0].id();
 
-    assert_eq!(first_child.to_string(), shared_child, "first occurrence keeps its id");
-    assert_ne!(first_child, second_child, "the later copy must get its own id");
+    assert_eq!(
+        first_child.to_string(),
+        shared_child,
+        "first occurrence keeps its id"
+    );
+    assert_ne!(
+        first_child, second_child,
+        "the later copy must get its own id"
+    );
     assert!(list.get_recursive(&second_child).is_some());
 }
 
@@ -297,7 +332,12 @@ fn a_workspace_written_before_outputs_existed_has_none() {
 fn a_visual_cue_remembers_its_output() {
     let registry = full_registry();
     let output = uuid::Uuid::new_v4();
-    for cue_type in [CueType::Video, CueType::Image, CueType::Camera, CueType::Text] {
+    for cue_type in [
+        CueType::Video,
+        CueType::Image,
+        CueType::Camera,
+        CueType::Text,
+    ] {
         let mut json = valid_cue(cue_type.clone(), "Visual");
         json["output_id"] = serde_json::json!(output.to_string());
         let cue = registry.from_json(json).expect("rebuild");
@@ -312,9 +352,17 @@ fn a_visual_cue_remembers_its_output() {
 #[test]
 fn a_visual_cue_without_output_plays_on_the_main_one() {
     let registry = full_registry();
-    for cue_type in [CueType::Video, CueType::Image, CueType::Camera, CueType::Text] {
+    for cue_type in [
+        CueType::Video,
+        CueType::Image,
+        CueType::Camera,
+        CueType::Text,
+    ] {
         let json = valid_cue(cue_type.clone(), "Visual");
-        assert!(json["output_id"].is_null(), "{cue_type:?} defaults to the main output");
+        assert!(
+            json["output_id"].is_null(),
+            "{cue_type:?} defaults to the main output"
+        );
     }
     let _ = registry;
 }

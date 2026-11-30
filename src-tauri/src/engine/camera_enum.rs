@@ -43,19 +43,27 @@ mod windows_impl {
     use windows_sys::Win32::System::Variant::{VariantClear, VARIANT, VT_BSTR};
 
     const CLSID_SYSTEM_DEVICE_ENUM: GUID = GUID {
-        data1: 0x62BE5D10, data2: 0x60EB, data3: 0x11D0,
+        data1: 0x62BE5D10,
+        data2: 0x60EB,
+        data3: 0x11D0,
         data4: [0xBD, 0x3B, 0x00, 0xA0, 0xC9, 0x11, 0xCE, 0x86],
     };
     const CLSID_VIDEO_INPUT_DEVICE_CATEGORY: GUID = GUID {
-        data1: 0x860BB310, data2: 0x5D01, data3: 0x11D0,
+        data1: 0x860BB310,
+        data2: 0x5D01,
+        data3: 0x11D0,
         data4: [0xBD, 0x3B, 0x00, 0xA0, 0xC9, 0x11, 0xCE, 0x86],
     };
     const IID_ICREATE_DEV_ENUM: GUID = GUID {
-        data1: 0x29840822, data2: 0x5B84, data3: 0x11D0,
+        data1: 0x29840822,
+        data2: 0x5B84,
+        data3: 0x11D0,
         data4: [0xBD, 0x3B, 0x00, 0xA0, 0xC9, 0x11, 0xCE, 0x86],
     };
     const IID_IPROPERTY_BAG: GUID = GUID {
-        data1: 0x55272A00, data2: 0x42CB, data3: 0x11CE,
+        data1: 0x55272A00,
+        data2: 0x42CB,
+        data3: 0x11CE,
         data4: [0x81, 0x35, 0x00, 0xAA, 0x00, 0x4B, 0xB8, 0x51],
     };
 
@@ -112,12 +120,7 @@ mod windows_impl {
         _query_interface: usize,
         _add_ref: usize,
         release: Release,
-        read: unsafe extern "system" fn(
-            *mut c_void,
-            *const u16,
-            *mut VARIANT,
-            *mut c_void,
-        ) -> i32,
+        read: unsafe extern "system" fn(*mut c_void, *const u16, *mut VARIANT, *mut c_void) -> i32,
     }
 
     /// The vtable pointer sits at offset 0 of every COM object.
@@ -188,7 +191,10 @@ mod windows_impl {
             let mut fetched: u32 = 0;
             let hr = unsafe {
                 ((*vtbl::<IEnumMonikerVtbl>(enum_moniker)).next)(
-                    enum_moniker, 1, &mut moniker, &mut fetched,
+                    enum_moniker,
+                    1,
+                    &mut moniker,
+                    &mut fetched,
                 )
             };
             if hr != 0 || fetched == 0 || moniker.is_null() {
@@ -196,7 +202,10 @@ mod windows_impl {
             }
 
             if let Some(name) = unsafe { friendly_name(moniker) } {
-                out.push(CameraDeviceInfo { id: name.clone(), name });
+                out.push(CameraDeviceInfo {
+                    id: name.clone(),
+                    name,
+                });
             }
             unsafe {
                 ((*vtbl::<IMonikerVtbl>(moniker)).release)(moniker);
@@ -221,10 +230,16 @@ mod windows_impl {
         }
 
         let mut var: VARIANT = unsafe { std::mem::zeroed() };
-        let key: Vec<u16> = "FriendlyName".encode_utf16().chain(std::iter::once(0)).collect();
+        let key: Vec<u16> = "FriendlyName"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
         let hr = unsafe {
             ((*vtbl::<IPropertyBagVtbl>(bag)).read)(
-                bag, key.as_ptr(), &mut var, std::ptr::null_mut(),
+                bag,
+                key.as_ptr(),
+                &mut var,
+                std::ptr::null_mut(),
             )
         };
 
@@ -271,7 +286,10 @@ pub fn list_camera_devices() -> Vec<CameraDeviceInfo> {
             let name = std::fs::read_to_string(entry.path().join("name"))
                 .map(|s| s.trim().to_string())
                 .unwrap_or_else(|_| dev.clone());
-            Some(CameraDeviceInfo { id: format!("/dev/{dev}"), name })
+            Some(CameraDeviceInfo {
+                id: format!("/dev/{dev}"),
+                name,
+            })
         })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -309,7 +327,10 @@ pub fn list_camera_devices() -> Vec<CameraDeviceInfo> {
             }
             let name = (*(name_obj as *mut NSString)).to_string();
             // lavf's avfoundation demuxer accepts the device name directly.
-            out.push(CameraDeviceInfo { id: name.clone(), name });
+            out.push(CameraDeviceInfo {
+                id: name.clone(),
+                name,
+            });
         }
         out
     }

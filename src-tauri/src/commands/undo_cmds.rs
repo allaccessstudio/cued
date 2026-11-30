@@ -127,10 +127,7 @@ pub fn can_redo(state: State<'_, AppState>) -> Result<bool, String> {
 
 /// Restore the cue list to its state before the most-recent mutating action.
 #[tauri::command]
-pub fn undo(
-    state: State<'_, AppState>,
-    app_handle: tauri::AppHandle,
-) -> Result<(), String> {
+pub fn undo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
     // Lock order: registry → workspace → undo_stack.
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
@@ -165,10 +162,7 @@ pub fn undo(
 
 /// Re-apply the most-recently undone action.
 #[tauri::command]
-pub fn redo(
-    state: State<'_, AppState>,
-    app_handle: tauri::AppHandle,
-) -> Result<(), String> {
+pub fn redo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
     // Lock order: registry → workspace → undo_stack.
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
@@ -212,10 +206,7 @@ pub fn redo(
 /// the previous entry.  The cue's decoded audio (and its children's, for a
 /// Group) travels with it, so pasting into another cue list stays playable.
 #[tauri::command]
-pub fn copy_cue(
-    cue_id: String,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub fn copy_cue(cue_id: String, state: State<'_, AppState>) -> Result<(), String> {
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let cue_list = ws.active_cue_list().ok_or("No active cue list")?;
@@ -246,7 +237,9 @@ pub fn paste_cue(
     // 1. Take a copy of the clipboard entry (brief clipboard lock).
     let (mut new_json, source_audio) = {
         let clip = state.clipboard.lock().map_err(|e| e.to_string())?;
-        let entry = clip.as_ref().ok_or("Clipboard is empty — copy a cue first")?;
+        let entry = clip
+            .as_ref()
+            .ok_or("Clipboard is empty — copy a cue first")?;
         (entry.json.clone(), entry.audio.clone())
     };
 

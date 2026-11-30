@@ -212,9 +212,11 @@ impl AudioCue {
         if self.eof_fade_started || self.in_pre_wait || !self.slices.is_empty() {
             return;
         }
-        let (Some(voice_id), Some(fade), Some(total)) =
-            (self.active_voice_id, self.fade_out.as_ref(), self.duration())
-        else {
+        let (Some(voice_id), Some(fade), Some(total)) = (
+            self.active_voice_id,
+            self.fade_out.as_ref(),
+            self.duration(),
+        ) else {
             return;
         };
         let (fade_ms, curve) = (fade.duration_ms, Self::engine_curve(fade.curve));
@@ -225,7 +227,9 @@ impl AudioCue {
         // Fire exactly once per play, whether or not the engine still knows
         // the voice (it may already have completed between two ticks).
         self.eof_fade_started = true;
-        let _ = context.audio_engine.stop_voice(voice_id, remaining_ms, curve);
+        let _ = context
+            .audio_engine
+            .stop_voice(voice_id, remaining_ms, curve);
     }
 
     /// Start the audio action (submit a voice to the engine).
@@ -235,10 +239,12 @@ impl AudioCue {
     fn start_audio_action(&mut self, context: &CueContext) -> Result<()> {
         let samples = match &self.decoded_samples {
             Some(s) => Arc::clone(s),
-            None => return Err(anyhow!(
-                "AudioCue '{}': audio not loaded — assign a file and try again",
-                self.name
-            )),
+            None => {
+                return Err(anyhow!(
+                    "AudioCue '{}': audio not loaded — assign a file and try again",
+                    self.name
+                ))
+            }
         };
 
         let gain = crate::cue::types::db_to_linear(self.volume_db) as f32;
@@ -250,19 +256,29 @@ impl AudioCue {
             self.pan,
         );
 
-        voice.inner.loops_remaining.store(self.loop_count, std::sync::atomic::Ordering::Relaxed);
+        voice
+            .inner
+            .loops_remaining
+            .store(self.loop_count, std::sync::atomic::Ordering::Relaxed);
         voice.inner.set_rate(self.rate as f32);
 
         // Apply start/end time markers (written before play_voice; no RT thread yet).
         if let Some(end) = self.end_time {
             let end_frame = (end.as_secs_f64() * self.decoded_sample_rate as f64) as u64;
             // SAFETY: written once before play_voice(); RT thread has not started yet.
-            unsafe { *voice.inner.end_frame.get() = Some(end_frame); }
+            unsafe {
+                *voice.inner.end_frame.get() = Some(end_frame);
+            }
         }
         if let Some(start) = self.start_time {
             let start_frame = (start.as_secs_f64() * self.decoded_sample_rate as f64) as u64;
-            voice.frame_pos.store(start_frame, std::sync::atomic::Ordering::Relaxed);
-            voice.inner.loop_start_frame.store(start_frame, std::sync::atomic::Ordering::Relaxed);
+            voice
+                .frame_pos
+                .store(start_frame, std::sync::atomic::Ordering::Relaxed);
+            voice
+                .inner
+                .loop_start_frame
+                .store(start_frame, std::sync::atomic::Ordering::Relaxed);
         }
 
         // Slice program (QLab slices): resolved against the clip window in
@@ -313,7 +329,9 @@ impl AudioCue {
                 .iter()
                 .position(|p| p.id == patch.id)
                 .map(|i| i as u8);
-            voice.inner.set_patch_gain(crate::cue::types::db_to_linear(patch.gain_db as f64) as f32);
+            voice
+                .inner
+                .set_patch_gain(crate::cue::types::db_to_linear(patch.gain_db as f64) as f32);
             patch_device = Some(patch.device_id.clone());
         }
 
@@ -332,7 +350,9 @@ impl AudioCue {
             }
         }
 
-        let voice_id = context.audio_engine.play_voice_routed(voice, patch_device.as_deref())?;
+        let voice_id = context
+            .audio_engine
+            .play_voice_routed(voice, patch_device.as_deref())?;
         self.active_voice_id = Some(voice_id);
         self.action_started_at = Some(Instant::now());
         self.in_pre_wait = false;
@@ -367,10 +387,7 @@ impl Default for AudioCue {
 ///
 /// Returns `None` when nothing would be routed — the voice then stays on the
 /// original pan path rather than being silently muted by an empty matrix.
-pub(crate) fn build_level_matrix(
-    spec: &[Vec<f64>],
-    patch_channels: &[u16],
-) -> Option<LevelMatrix> {
+pub(crate) fn build_level_matrix(spec: &[Vec<f64>], patch_channels: &[u16]) -> Option<LevelMatrix> {
     // "Configured or not" is a property of the *spec*, not of the padded array
     // below — an empty spec means the cue has no matrix at all.
     if spec.iter().all(|row| row.is_empty()) {
@@ -392,20 +409,48 @@ pub(crate) fn build_level_matrix(
 }
 
 impl Cue for AudioCue {
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Audio }
-    fn output_patch_id(&self) -> Option<uuid::Uuid> { self.output_patch_id }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Audio
+    }
+    fn output_patch_id(&self) -> Option<uuid::Uuid> {
+        self.output_patch_id
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
     fn load(&mut self, _context: &CueContext) -> Result<()> {
         let path = match &self.file_path {
@@ -469,7 +514,8 @@ impl Cue for AudioCue {
     fn stop(&mut self, context: &CueContext) -> Result<()> {
         self.in_pre_wait = false; // Cancel any pending pre-wait.
         if let Some(vid) = self.active_voice_id.take() {
-            let (fade_ms, fade_curve) = self.fade_out
+            let (fade_ms, fade_curve) = self
+                .fade_out
                 .as_ref()
                 .map(|f| (f.duration_ms as u32, Self::engine_curve(f.curve)))
                 .unwrap_or((context.stop_fade_ms, EngineFadeCurve::SCurve));
@@ -539,15 +585,16 @@ impl Cue for AudioCue {
             self.action_elapsed_before_pause = Duration::from_millis(position_ms);
             self.elapsed_before_pause = self.pre_wait + Duration::from_millis(position_ms);
         } else {
-            self.action_started_at =
-                Some(Instant::now() - Duration::from_millis(position_ms));
+            self.action_started_at = Some(Instant::now() - Duration::from_millis(position_ms));
         }
     }
 
     fn hard_stop(&mut self, context: &CueContext) -> Result<()> {
         self.in_pre_wait = false;
         if let Some(vid) = self.active_voice_id.take() {
-            context.audio_engine.stop_voice(vid, 0, EngineFadeCurve::Linear)?;
+            context
+                .audio_engine
+                .stop_voice(vid, 0, EngineFadeCurve::Linear)?;
         }
         self.state = CueState::Standby;
         self.started_at = None;
@@ -602,10 +649,18 @@ impl Cue for AudioCue {
         self.auto_continue_fired = false;
     }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     fn duration(&self) -> Option<Duration> {
         // Infinite loop — no fixed duration; rely on voice_done for completion.
@@ -632,18 +687,26 @@ impl Cue for AudioCue {
         if self.state == CueState::Paused {
             return self.elapsed_before_pause;
         }
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     fn action_elapsed(&self) -> Duration {
         if self.state == CueState::Paused {
             return self.action_elapsed_before_pause;
         }
-        self.action_started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.action_started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     fn validate(
         &self,
@@ -654,7 +717,9 @@ impl Cue for AudioCue {
         // exists is worth flagging (the cue silently falls back otherwise).
         match self.output_patch_id {
             Some(id) if !ctx.output_patch_ids.contains(&id) => {
-                vec![CueIssue::warning("Output Patch not found (using default patch)")]
+                vec![CueIssue::warning(
+                    "Output Patch not found (using default patch)",
+                )]
             }
             _ => Vec::new(),
         }
@@ -676,20 +741,27 @@ impl Cue for AudioCue {
         self.file_path.as_deref()
     }
 
-    fn extract_decoded_audio(
-        &self,
-    ) -> Option<(std::sync::Arc<Vec<f32>>, u16, u32, Duration)> {
+    fn extract_decoded_audio(&self) -> Option<(std::sync::Arc<Vec<f32>>, u16, u32, Duration)> {
         let samples = self.decoded_samples.as_ref()?;
         let duration = self.cached_duration?;
-        Some((Arc::clone(samples), self.decoded_channels, self.decoded_sample_rate, duration))
+        Some((
+            Arc::clone(samples),
+            self.decoded_channels,
+            self.decoded_sample_rate,
+            duration,
+        ))
     }
 
     fn waveform_peaks(&self, bins: usize) -> Option<Vec<f32>> {
         let samples = self.decoded_samples.as_ref()?;
         let channels = self.decoded_channels as usize;
-        if bins == 0 || channels == 0 { return Some(vec![]); }
+        if bins == 0 || channels == 0 {
+            return Some(vec![]);
+        }
         let total_frames = samples.len() / channels;
-        if total_frames == 0 { return Some(vec![]); }
+        if total_frames == 0 {
+            return Some(vec![]);
+        }
 
         let mut peaks = Vec::with_capacity(bins);
         for i in 0..bins {
@@ -699,7 +771,9 @@ impl Cue for AudioCue {
             for frame in start_frame..end_frame.min(total_frames) {
                 for ch in 0..channels {
                     let v = samples[frame * channels + ch].abs();
-                    if v > peak { peak = v; }
+                    if v > peak {
+                        peak = v;
+                    }
                 }
             }
             peaks.push(peak);
@@ -819,16 +893,24 @@ impl CueFactory for AudioCueFactory {
             cue.pan = pan as f32;
         }
         if let Some(ms) = value.get("fade_in_ms").and_then(|v| v.as_u64()) {
-            let curve = value.get("fade_in_curve")
+            let curve = value
+                .get("fade_in_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.fade_in = Some(FadeSpec { duration_ms: ms, curve });
+            cue.fade_in = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(ms) = value.get("fade_out_ms").and_then(|v| v.as_u64()) {
-            let curve = value.get("fade_out_curve")
+            let curve = value
+                .get("fade_out_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.fade_out = Some(FadeSpec { duration_ms: ms, curve });
+            cue.fade_out = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(ms) = value.get("start_time_ms").and_then(|v| v.as_u64()) {
             cue.start_time = Some(Duration::from_millis(ms));
@@ -846,7 +928,9 @@ impl CueFactory for AudioCueFactory {
             cue.rate = rate;
         }
         if let Some(s) = value.get("slices") {
-            if let Ok(mut slices) = serde_json::from_value::<crate::cue::types::SliceList>(s.clone()) {
+            if let Ok(mut slices) =
+                serde_json::from_value::<crate::cue::types::SliceList>(s.clone())
+            {
                 slices.normalize();
                 cue.slices = slices;
             }
@@ -887,10 +971,19 @@ mod level_matrix_tests {
         let spec = vec![vec![0.0, -60.0], vec![-60.0, 0.0]];
         let matrix = build_level_matrix(&spec, &[4, 5]).expect("routed");
 
-        assert!((matrix.gains[0][4] - 1.0).abs() < 1e-6, "input L → patch channel 0 (device 4)");
+        assert!(
+            (matrix.gains[0][4] - 1.0).abs() < 1e-6,
+            "input L → patch channel 0 (device 4)"
+        );
         assert_eq!(matrix.gains[0][5], 0.0, "and nothing to the other one");
-        assert!((matrix.gains[1][5] - 1.0).abs() < 1e-6, "input R → patch channel 1 (device 5)");
-        assert_eq!(matrix.width, 6, "width covers up to the highest used device channel");
+        assert!(
+            (matrix.gains[1][5] - 1.0).abs() < 1e-6,
+            "input R → patch channel 1 (device 5)"
+        );
+        assert_eq!(
+            matrix.width, 6,
+            "width covers up to the highest used device channel"
+        );
     }
 
     #[test]
@@ -930,7 +1023,10 @@ mod level_matrix_tests {
     fn crosspoints_past_the_fixed_capacity_are_dropped_not_wrapped() {
         let wide: Vec<f64> = (0..MATRIX_OUTPUTS + 4).map(|_| 0.0).collect();
         let matrix = build_level_matrix(&[wide], &[]).expect("routed");
-        assert_eq!(matrix.width, MATRIX_OUTPUTS, "clamped to the array, never out of bounds");
+        assert_eq!(
+            matrix.width, MATRIX_OUTPUTS,
+            "clamped to the array, never out of bounds"
+        );
     }
 
     #[test]

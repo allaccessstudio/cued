@@ -87,7 +87,13 @@ impl Default for ScriptCue {
 /// Separated from the cue so it is testable without a cue, and so the spawn
 /// policy (never block the show; always log; enforce the timeout) lives in one
 /// place.
-fn run_detached(label: String, command: String, args: Vec<String>, dir: Option<PathBuf>, timeout_ms: u64) {
+fn run_detached(
+    label: String,
+    command: String,
+    args: Vec<String>,
+    dir: Option<PathBuf>,
+    timeout_ms: u64,
+) {
     let spawn_label = label.clone();
     std::thread::Builder::new()
         .name("cued-script-cue".into())
@@ -105,7 +111,8 @@ fn run_detached(label: String, command: String, args: Vec<String>, dir: Option<P
                 }
             };
 
-            let deadline = (timeout_ms > 0).then(|| Instant::now() + Duration::from_millis(timeout_ms));
+            let deadline =
+                (timeout_ms > 0).then(|| Instant::now() + Duration::from_millis(timeout_ms));
             loop {
                 match child.try_wait() {
                     Ok(Some(status)) => {
@@ -138,21 +145,49 @@ fn run_detached(label: String, command: String, args: Vec<String>, dir: Option<P
 }
 
 impl Cue for ScriptCue {
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Script }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Script
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
-    fn load(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn load(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn go(&mut self, context: &CueContext) -> Result<()> {
         self.state = CueState::Running;
@@ -182,10 +217,16 @@ impl Cue for ScriptCue {
         Ok(())
     }
 
-    fn pause(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
-    fn resume(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn pause(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
+    fn resume(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
-    fn hard_stop(&mut self, context: &CueContext) -> Result<()> { self.stop(context) }
+    fn hard_stop(&mut self, context: &CueContext) -> Result<()> {
+        self.stop(context)
+    }
 
     fn reset(&mut self) -> Result<()> {
         self.state = CueState::Standby;
@@ -193,21 +234,39 @@ impl Cue for ScriptCue {
         Ok(())
     }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
-
-    fn duration(&self) -> Option<Duration> { None }
-
-    fn elapsed(&self) -> Duration {
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
     }
 
-    fn action_elapsed(&self) -> Duration { self.elapsed() }
+    fn duration(&self) -> Option<Duration> {
+        None
+    }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn elapsed(&self) -> Duration {
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
+    }
+
+    fn action_elapsed(&self) -> Duration {
+        self.elapsed()
+    }
+
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     fn validate(
         &self,
@@ -216,7 +275,9 @@ impl Cue for ScriptCue {
         use crate::cue::validation::CueIssue;
         let mut issues = Vec::new();
         if self.command.trim().is_empty() {
-            issues.push(CueIssue::warning("Script Cue has no command — it will do nothing"));
+            issues.push(CueIssue::warning(
+                "Script Cue has no command — it will do nothing",
+            ));
             return issues;
         }
         // An absolute path that is gone is worth flagging now rather than at
@@ -315,7 +376,10 @@ impl CueFactory for ScriptCueFactory {
             cue.command = s.to_string();
         }
         if let Some(arr) = value.get("args").and_then(|v| v.as_array()) {
-            cue.args = arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            cue.args = arr
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
         }
         if let Some(s) = value.get("working_dir").and_then(|v| v.as_str()) {
             if !s.is_empty() {

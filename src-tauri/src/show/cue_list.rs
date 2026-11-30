@@ -1,6 +1,6 @@
 //! [`CueList`] — an ordered sequence of cues with a Playhead.
 
-use std::collections::{HashMap, HashSet, BTreeMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
@@ -52,7 +52,9 @@ fn renumber_recursive(cues: &mut Vec<Box<dyn Cue>>, prefix: &str) {
 fn number_in_use(cues: &[Box<dyn Cue>], number: &str) -> bool {
     cues.iter().any(|cue| {
         cue.number() == Some(number)
-            || cue.child_cues().is_some_and(|children| number_in_use(children, number))
+            || cue
+                .child_cues()
+                .is_some_and(|children| number_in_use(children, number))
     })
 }
 
@@ -76,12 +78,7 @@ fn format_cue_number(value: f64) -> String {
 /// Walk the hierarchy in display order, renumbering the cues whose id is in
 /// `ids` and leaving every other cue untouched.  `next` carries the running
 /// value so a selection spanning groups keeps one continuous sequence.
-fn renumber_selection(
-    cues: &mut Vec<Box<dyn Cue>>,
-    ids: &[CueId],
-    next: &mut f64,
-    increment: f64,
-) {
+fn renumber_selection(cues: &mut Vec<Box<dyn Cue>>, ids: &[CueId], next: &mut f64, increment: f64) {
     for cue in cues.iter_mut() {
         if ids.contains(&cue.id()) {
             cue.set_number(Some(format_cue_number(*next)));
@@ -254,7 +251,11 @@ impl CueList {
     pub fn get_mut_recursive(&mut self, id: &CueId) -> Option<&mut dyn Cue> {
         // Two passes, entirely safe: find the index path immutably, then walk
         // it mutably. (This used to return a raw pointer out of the search.)
-        fn path_to(cues: &[Box<dyn crate::cue::traits::Cue>], id: &CueId, path: &mut Vec<usize>) -> bool {
+        fn path_to(
+            cues: &[Box<dyn crate::cue::traits::Cue>],
+            id: &CueId,
+            path: &mut Vec<usize>,
+        ) -> bool {
             for (i, cue) in cues.iter().enumerate() {
                 path.push(i);
                 if cue.id() == *id {
@@ -304,7 +305,11 @@ impl CueList {
     /// Replace a cue by ID in-place, searching recursively through group children.
     ///
     /// Returns `true` if the cue was found and replaced.
-    pub fn replace_cue_recursive(&mut self, id: &CueId, new_cue: Box<dyn crate::cue::traits::Cue>) -> bool {
+    pub fn replace_cue_recursive(
+        &mut self,
+        id: &CueId,
+        new_cue: Box<dyn crate::cue::traits::Cue>,
+    ) -> bool {
         fn replace(
             cues: &mut Vec<Box<dyn crate::cue::traits::Cue>>,
             id: &CueId,
@@ -489,7 +494,10 @@ impl CueList {
         };
 
         let all = std::mem::take(&mut self.cues);
-        self.cues = all.into_iter().filter(|c| !ids_set.contains(&c.id())).collect();
+        self.cues = all
+            .into_iter()
+            .filter(|c| !ids_set.contains(&c.id()))
+            .collect();
         self.playhead_cue_id = new_playhead;
         self.maybe_renumber();
         Ok(())
@@ -521,10 +529,16 @@ impl CueList {
                 return Err(anyhow!("Cue {:?} not found", id));
             }
         }
-        let nested: Vec<CueId> =
-            ids.iter().copied().filter(|id| self.index_of(id).is_none()).collect();
-        let top_level: Vec<CueId> =
-            ids.iter().copied().filter(|id| self.index_of(id).is_some()).collect();
+        let nested: Vec<CueId> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.index_of(id).is_none())
+            .collect();
+        let top_level: Vec<CueId> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.index_of(id).is_some())
+            .collect();
         for id in &nested {
             extract_cue_anywhere(&mut self.cues, id);
         }
@@ -682,12 +696,7 @@ impl CueList {
     /// Move a cue (from anywhere in the hierarchy) into a group's children at
     /// the given position (−1 = append).  Both source and target are searched
     /// recursively so nested cues and nested groups are handled correctly.
-    pub fn add_to_group(
-        &mut self,
-        cue_id: &CueId,
-        group_id: &CueId,
-        position: i32,
-    ) -> Result<()> {
+    pub fn add_to_group(&mut self, cue_id: &CueId, group_id: &CueId, position: i32) -> Result<()> {
         let cue = extract_cue_anywhere(&mut self.cues, cue_id)
             .ok_or_else(|| anyhow!("Cue {:?} not found", cue_id))?;
 
@@ -746,9 +755,7 @@ impl CueList {
 
     /// The cue currently at the Playhead, if any.
     pub fn playhead_cue(&self) -> Option<&dyn Cue> {
-        self.playhead_cue_id
-            .as_ref()
-            .and_then(|id| self.get(id))
+        self.playhead_cue_id.as_ref().and_then(|id| self.get(id))
     }
 
     /// Advance the Playhead to the next non-disabled cue after the current one.
@@ -803,7 +810,10 @@ impl CueList {
                 .map(|children| children.iter().any(|c| contains(c.as_ref(), id)))
                 .unwrap_or(false)
         }
-        self.cues.iter().find(|c| contains(c.as_ref(), id)).map(|c| c.id())
+        self.cues
+            .iter()
+            .find(|c| contains(c.as_ref(), id))
+            .map(|c| c.id())
     }
 
     // -----------------------------------------------------------------------
@@ -916,14 +926,17 @@ impl CueList {
             .get("tc_triggers")
             .and_then(|v| v.as_array())
             .map(|arr| {
-                arr.iter().filter_map(|item| {
-                    let id: CueId = item.get("cue_id")
-                        .and_then(|v| v.as_str())
-                        .and_then(|s| s.parse().ok())?;
-                    let trigger: TcTrigger = serde_json::from_value(
-                        item.get("trigger")?.clone()).ok()?;
-                    Some((id, trigger))
-                }).collect()
+                arr.iter()
+                    .filter_map(|item| {
+                        let id: CueId = item
+                            .get("cue_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.parse().ok())?;
+                        let trigger: TcTrigger =
+                            serde_json::from_value(item.get("trigger")?.clone()).ok()?;
+                        Some((id, trigger))
+                    })
+                    .collect()
             })
             .unwrap_or_default();
 
@@ -931,14 +944,17 @@ impl CueList {
             .get("midi_triggers")
             .and_then(|v| v.as_array())
             .map(|arr| {
-                arr.iter().filter_map(|item| {
-                    let id: CueId = item.get("cue_id")
-                        .and_then(|v| v.as_str())
-                        .and_then(|s| s.parse().ok())?;
-                    let trigger: MidiTrigger = serde_json::from_value(
-                        item.get("trigger")?.clone()).ok()?;
-                    Some((id, trigger))
-                }).collect()
+                arr.iter()
+                    .filter_map(|item| {
+                        let id: CueId = item
+                            .get("cue_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.parse().ok())?;
+                        let trigger: MidiTrigger =
+                            serde_json::from_value(item.get("trigger")?.clone()).ok()?;
+                        Some((id, trigger))
+                    })
+                    .collect()
             })
             .unwrap_or_default();
 
@@ -946,13 +962,16 @@ impl CueList {
             .get("hotkey_triggers")
             .and_then(|v| v.as_array())
             .map(|arr| {
-                arr.iter().filter_map(|item| {
-                    let id: CueId = item.get("cue_id")
-                        .and_then(|v| v.as_str())
-                        .and_then(|s| s.parse().ok())?;
-                    let key = item.get("key")?.as_str()?.trim();
-                    (!key.is_empty()).then(|| (id, key.to_string()))
-                }).collect()
+                arr.iter()
+                    .filter_map(|item| {
+                        let id: CueId = item
+                            .get("cue_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.parse().ok())?;
+                        let key = item.get("key")?.as_str()?.trim();
+                        (!key.is_empty()).then(|| (id, key.to_string()))
+                    })
+                    .collect()
             })
             .unwrap_or_default();
 
@@ -988,7 +1007,10 @@ mod tests {
     }
 
     fn numbers(list: &CueList) -> Vec<Option<String>> {
-        list.cues.iter().map(|c| c.number().map(|s| s.to_string())).collect()
+        list.cues
+            .iter()
+            .map(|c| c.number().map(|s| s.to_string()))
+            .collect()
     }
 
     #[test]
@@ -1045,7 +1067,10 @@ mod tests {
 
         list.renumber_all();
 
-        assert_eq!(numbers(&list), vec![Some("1".into()), Some("2".into()), Some("3".into())]);
+        assert_eq!(
+            numbers(&list),
+            vec![Some("1".into()), Some("2".into()), Some("3".into())]
+        );
     }
 
     #[test]
@@ -1064,7 +1089,12 @@ mod tests {
 
         assert_eq!(
             numbers(&list),
-            vec![Some("Intro".into()), Some("10".into()), Some("20".into()), Some("Outro".into())],
+            vec![
+                Some("Intro".into()),
+                Some("10".into()),
+                Some("20".into()),
+                Some("Outro".into())
+            ],
             "only the selection is resequenced — its neighbours keep their numbers",
         );
     }
@@ -1191,10 +1221,15 @@ mod tests {
     #[test]
     fn remove_many_basic() {
         let mut list = CueList::new("Test");
-        let c1 = memo(); let id1 = c1.id();
-        let c2 = memo(); let id2 = c2.id();
-        let c3 = memo(); let id3 = c3.id();
-        list.push(c1); list.push(c2); list.push(c3);
+        let c1 = memo();
+        let id1 = c1.id();
+        let c2 = memo();
+        let id2 = c2.id();
+        let c3 = memo();
+        let id3 = c3.id();
+        list.push(c1);
+        list.push(c2);
+        list.push(c3);
         list.remove_many(&[id1, id3]).unwrap();
         assert_eq!(list.cues.len(), 1);
         assert_eq!(list.cues[0].id(), id2);
@@ -1203,10 +1238,15 @@ mod tests {
     #[test]
     fn remove_many_advances_playhead() {
         let mut list = CueList::new("Test");
-        let c1 = memo(); let id1 = c1.id();
-        let c2 = memo(); let id2 = c2.id();
-        let c3 = memo(); let id3 = c3.id();
-        list.push(c1); list.push(c2); list.push(c3);
+        let c1 = memo();
+        let id1 = c1.id();
+        let c2 = memo();
+        let id2 = c2.id();
+        let c3 = memo();
+        let id3 = c3.id();
+        list.push(c1);
+        list.push(c2);
+        list.push(c3);
         // Playhead starts at c1.
         list.remove_many(&[id1, id2]).unwrap();
         // Only c3 remains; playhead should advance to it.
@@ -1216,10 +1256,15 @@ mod tests {
     #[test]
     fn move_before_reorders_group() {
         let mut list = CueList::new("Test");
-        let c1 = memo(); let id1 = c1.id();
-        let c2 = memo(); let id2 = c2.id();
-        let c3 = memo(); let id3 = c3.id();
-        list.push(c1); list.push(c2); list.push(c3);
+        let c1 = memo();
+        let id1 = c1.id();
+        let c2 = memo();
+        let id2 = c2.id();
+        let c3 = memo();
+        let id3 = c3.id();
+        list.push(c1);
+        list.push(c2);
+        list.push(c3);
         // Move c2 and c3 before c1 → [c2, c3, c1]
         list.move_before(&[id2, id3], Some(id1)).unwrap();
         assert_eq!(list.cues[0].id(), id2);
@@ -1230,10 +1275,14 @@ mod tests {
     #[test]
     fn move_before_none_appends_to_end() {
         let mut list = CueList::new("Test");
-        let c1 = memo(); let id1 = c1.id();
+        let c1 = memo();
+        let id1 = c1.id();
         let c2 = memo();
-        let c3 = memo(); let id3 = c3.id();
-        list.push(c1); list.push(c2); list.push(c3);
+        let c3 = memo();
+        let id3 = c3.id();
+        list.push(c1);
+        list.push(c2);
+        list.push(c3);
         list.move_before(&[id1], None).unwrap();
         assert_eq!(list.cues.last().unwrap().id(), id1);
         assert_eq!(list.cues[1].id(), id3);
@@ -1341,7 +1390,13 @@ mod tests {
         let id = cue.id();
         list.push(cue);
         let pos = TcPosition::new(0, 0, secs, 0, TcRate::Fps2997Df);
-        list.tc_triggers.insert(id, TcTrigger { position: pos, real_time: false });
+        list.tc_triggers.insert(
+            id,
+            TcTrigger {
+                position: pos,
+                real_time: false,
+            },
+        );
         (list, id, pos.to_frame_number())
     }
 
@@ -1349,8 +1404,15 @@ mod tests {
     fn tc_trigger_fires_when_crossed_from_armed_start() {
         let (list, id, tf) = list_with_trigger_at(3);
         // Default guard is 0 (armed) — the regression: u64::MAX never fired.
-        assert!(list.tc_triggers_crossed(tf - 1).is_empty(), "must not fire before its frame");
-        assert_eq!(list.tc_triggers_crossed(tf), vec![id], "must fire on crossing");
+        assert!(
+            list.tc_triggers_crossed(tf - 1).is_empty(),
+            "must not fire before its frame"
+        );
+        assert_eq!(
+            list.tc_triggers_crossed(tf),
+            vec![id],
+            "must fire on crossing"
+        );
     }
 
     #[test]
@@ -1359,7 +1421,10 @@ mod tests {
         assert!(!list.tc_triggers_crossed(tf).is_empty());
         // Event loop advances the guard after firing.
         list.tc_last_triggered_frame = tf;
-        assert!(list.tc_triggers_crossed(tf + 10).is_empty(), "must not re-fire");
+        assert!(
+            list.tc_triggers_crossed(tf + 10).is_empty(),
+            "must not re-fire"
+        );
     }
 
     #[test]
@@ -1369,7 +1434,11 @@ mod tests {
         list.tc_last_triggered_frame = tf;
         // Jump back: the event loop lowers the guard to the rewound position.
         list.tc_last_triggered_frame = 0;
-        assert_eq!(list.tc_triggers_crossed(tf), vec![id], "must re-fire after rewind");
+        assert_eq!(
+            list.tc_triggers_crossed(tf),
+            vec![id],
+            "must re-fire after rewind"
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -1447,11 +1516,19 @@ mod tests {
         // Both trigger maps outlive their cue on removal (several remove paths
         // are really the first half of a move), so the file must not keep them.
         let (mut list, id) = list_with_midi_trigger(MidiTrigger::default());
-        list.tc_triggers.insert(id, TcTrigger {
-            position: crate::engine::timecode_types::TcPosition::new(
-                1, 0, 0, 0, crate::engine::timecode_types::TcRate::Fps25),
-            real_time: false,
-        });
+        list.tc_triggers.insert(
+            id,
+            TcTrigger {
+                position: crate::engine::timecode_types::TcPosition::new(
+                    1,
+                    0,
+                    0,
+                    0,
+                    crate::engine::timecode_types::TcRate::Fps25,
+                ),
+                real_time: false,
+            },
+        );
         list.remove(&id).unwrap();
 
         let json = list.to_json();

@@ -37,14 +37,13 @@ pub fn restore_recovery(
 
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
     // Recovery snapshots store absolute media paths, so no base dir.
-    let mut loaded = Workspace::from_json_str(&content, None, &registry)
-        .map_err(|e| e.to_string())?;
+    let mut loaded =
+        Workspace::from_json_str(&content, None, &registry).map_err(|e| e.to_string())?;
     drop(registry);
 
     // Re-target the original `.cued` file (if the show had been saved) and
     // mark dirty — the snapshot holds edits not yet written to that file.
-    let doc: serde_json::Value =
-        serde_json::from_str(&content).map_err(|e| e.to_string())?;
+    let doc: serde_json::Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
     let original = doc
         .get("recovery_original_path")
         .and_then(|v| v.as_str())

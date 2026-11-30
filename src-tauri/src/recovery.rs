@@ -79,5 +79,9 @@ pub fn info() -> Option<RecoveryInfo> {
         .and_then(|w| w.get("modified_at"))
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    Some(RecoveryInfo { name, original_path, modified_at })
+    Some(RecoveryInfo {
+        name,
+        original_path,
+        modified_at,
+    })
 }

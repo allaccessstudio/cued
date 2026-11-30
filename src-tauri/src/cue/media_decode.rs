@@ -60,7 +60,9 @@ impl SharedAudio {
     /// Length of the track.
     pub fn duration(&self) -> std::time::Duration {
         std::time::Duration::from_secs_f64(
-            self.samples.len() as f64 / self.channels.max(1) as f64 / self.sample_rate.max(1) as f64,
+            self.samples.len() as f64
+                / self.channels.max(1) as f64
+                / self.sample_rate.max(1) as f64,
         )
     }
 }
@@ -73,9 +75,11 @@ struct CacheEntry {
     modified: Option<std::time::SystemTime>,
 }
 
-fn decode_cache() -> &'static std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, CacheEntry>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, CacheEntry>>> =
-        std::sync::OnceLock::new();
+fn decode_cache(
+) -> &'static std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, CacheEntry>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, CacheEntry>>,
+    > = std::sync::OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
 
@@ -117,10 +121,20 @@ pub fn decode_audio_shared(path: &Path) -> Result<Option<SharedAudio>> {
         cache.retain(|_, e| e.samples.strong_count() > 0);
         cache.insert(
             key,
-            CacheEntry { samples: std::sync::Arc::downgrade(&samples), channels, sample_rate, len, modified },
+            CacheEntry {
+                samples: std::sync::Arc::downgrade(&samples),
+                channels,
+                sample_rate,
+                len,
+                modified,
+            },
         );
     }
-    Ok(Some(SharedAudio { samples, channels, sample_rate }))
+    Ok(Some(SharedAudio {
+        samples,
+        channels,
+        sample_rate,
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +176,10 @@ fn decode_with_symphonia(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
                     .format(
                         &hint2,
                         mss2,
-                        &FormatOptions { enable_gapless: false, ..Default::default() },
+                        &FormatOptions {
+                            enable_gapless: false,
+                            ..Default::default()
+                        },
                         &MetadataOptions::default(),
                     )
                     .with_context(|| format!("Unsupported media format: {}", path.display()))?
@@ -312,8 +329,8 @@ fn decode_via_mpv(path: &Path) -> Result<Option<(Vec<f32>, u16, u32)>> {
     // Shared and never unloaded: see `MpvLib::shared`.
     let mpv = MpvLib::shared().context("libmpv not available for audio fallback")?;
 
-    let tmp_path = std::env::temp_dir()
-        .join(format!("cued_audio_{}.wav", uuid::Uuid::new_v4().simple()));
+    let tmp_path =
+        std::env::temp_dir().join(format!("cued_audio_{}.wav", uuid::Uuid::new_v4().simple()));
 
     let decode_result: Result<()> = (|| {
         unsafe {

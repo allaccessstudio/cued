@@ -136,7 +136,10 @@ impl Transport {
 
             // Fade Cues: hand them their targets' voices — and start the cue a
             // crossfade dissolves into, which the UI must see as triggered.
-            let crossfade_started = if cue_list.get(&cue_id).is_some_and(|c| c.fade_specification().is_some()) {
+            let crossfade_started = if cue_list
+                .get(&cue_id)
+                .is_some_and(|c| c.fade_specification().is_some())
+            {
                 super::crossfade::on_fade_go(cue_list, &self.context, cue_id)
             } else {
                 Vec::new()
@@ -148,11 +151,15 @@ impl Transport {
             let devamp_spec = cue_list.get(&cue_id).and_then(|c| c.devamp_specification());
             if let Some((stop_at_end, target_ids)) = devamp_spec {
                 for target_id in &target_ids {
-                    let Some(target) = cue_list.get_recursive(target_id) else { continue };
+                    let Some(target) = cue_list.get_recursive(target_id) else {
+                        continue;
+                    };
                     if target.is_visual() {
                         // Video: devamp the mpv slice plan and the paired audio
                         // voice together so picture and sound release in step.
-                        let Some(voice) = target.playing_voice_id() else { continue };
+                        let Some(voice) = target.playing_voice_id() else {
+                            continue;
+                        };
                         self.context.output_engine.devamp_voice(voice, stop_at_end);
                         if let Some(aid) = self.context.output_engine.video_audio_voice(voice) {
                             let _ = self.context.audio_engine.devamp_voice(aid, stop_at_end);
@@ -179,7 +186,9 @@ impl Transport {
                         .map(|c| c.id())
                         .collect()
                 } else {
-                    target_ids.iter().copied()
+                    target_ids
+                        .iter()
+                        .copied()
                         .filter(|&tid| tid != cue_id)
                         .collect()
                 };
@@ -199,11 +208,15 @@ impl Transport {
             // act on other cues, so the transport — which owns the cue list and the
             // playhead — carries them out. Like the stop action above, this runs
             // before Auto-Follow is evaluated.
-            let control_spec = cue_list.get(&cue_id).and_then(|c| c.control_specification());
+            let control_spec = cue_list
+                .get(&cue_id)
+                .and_then(|c| c.control_specification());
             let mut commanded: Vec<CueId> = Vec::new();
             // A Target cue's new target is read up front: the loop below holds
             // the target cue mutably, so the commanding cue can't be read there.
-            let retarget = cue_list.get(&cue_id).and_then(|c| c.retarget_specification());
+            let retarget = cue_list
+                .get(&cue_id)
+                .and_then(|c| c.retarget_specification());
             if let Some((action, target_ids)) = control_spec {
                 // Never let a Command cue address itself: a Start targeting itself
                 // would recurse, and the rest are meaningless on an instant cue.
@@ -216,7 +229,9 @@ impl Transport {
                         }
                         continue;
                     }
-                    let Some(target) = cue_list.get_mut_recursive(&target_id) else { continue };
+                    let Some(target) = cue_list.get_mut_recursive(&target_id) else {
+                        continue;
+                    };
                     match action {
                         ControlAction::Start => {
                             let _ = target.go(&self.context);
@@ -260,7 +275,14 @@ impl Transport {
                 .cues
                 .iter()
                 .find(|c| c.id() == cue_id)
-                .map(|c| (c.continue_mode(), c.post_wait(), c.state() == CueState::Running, c.holds_playhead()))
+                .map(|c| {
+                    (
+                        c.continue_mode(),
+                        c.post_wait(),
+                        c.state() == CueState::Running,
+                        c.holds_playhead(),
+                    )
+                })
                 .ok_or_else(|| anyhow!("Cue not found after go: {:?}", cue_id))?;
 
             // Sequential groups retain the outer Playhead while running so that

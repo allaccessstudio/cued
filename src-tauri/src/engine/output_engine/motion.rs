@@ -62,7 +62,12 @@ pub struct LayerMotion {
 
 impl LayerMotion {
     /// No offset: the layer exactly as its cue geometry draws it.
-    pub const IDENTITY: Self = Self { tx: 0.0, ty: 0.0, rotation_deg: 0.0, scale: 1.0 };
+    pub const IDENTITY: Self = Self {
+        tx: 0.0,
+        ty: 0.0,
+        rotation_deg: 0.0,
+        scale: 1.0,
+    };
 
     /// `true` when this motion leaves the layer untouched.
     pub fn is_identity(&self) -> bool {
@@ -193,7 +198,12 @@ pub(super) struct MotionRun {
 
 impl MotionRun {
     /// Start `program` for `owner` from `start` at `now`.
-    pub(super) fn new(owner: Uuid, program: MotionProgram, start: LayerMotion, now: Instant) -> Self {
+    pub(super) fn new(
+        owner: Uuid,
+        program: MotionProgram,
+        start: LayerMotion,
+        now: Instant,
+    ) -> Self {
         Self {
             owner,
             program,
@@ -236,7 +246,9 @@ impl MotionRun {
 
     fn elapsed(&self, now: Instant) -> Duration {
         let until = self.paused_at.unwrap_or(now);
-        until.saturating_duration_since(self.started_at).saturating_sub(self.paused_total)
+        until
+            .saturating_duration_since(self.started_at)
+            .saturating_sub(self.paused_total)
     }
 
     /// The layer's offset at `now` on an output of `aspect` (width / height),
@@ -246,8 +258,16 @@ impl MotionRun {
         match &self.program {
             MotionProgram::Curve(curve) => sample_curve(curve, self.start, t),
             MotionProgram::Path(path) => {
-                let aspect = if aspect.is_finite() && aspect > 0.0 { aspect } else { 16.0 / 9.0 };
-                if self.compiled.as_ref().is_some_and(|(a, _)| (*a - aspect).abs() > 1e-9) {
+                let aspect = if aspect.is_finite() && aspect > 0.0 {
+                    aspect
+                } else {
+                    16.0 / 9.0
+                };
+                if self
+                    .compiled
+                    .as_ref()
+                    .is_some_and(|(a, _)| (*a - aspect).abs() > 1e-9)
+                {
                     self.compiled = None;
                 }
                 let (_, compiled) = self
@@ -261,11 +281,19 @@ impl MotionRun {
 
 fn sample_curve(curve: &CurveMotion, start: LayerMotion, t: f64) -> (LayerMotion, bool) {
     let total = curve.duration.as_secs_f64();
-    let p = if total <= 0.0 { 1.0 } else { (t / total).clamp(0.0, 1.0) };
+    let p = if total <= 0.0 {
+        1.0
+    } else {
+        (t / total).clamp(0.0, 1.0)
+    };
     let lerp = |from: f64, to: Option<f64>| match to {
         None => from,
         Some(to) => {
-            let envelope = if to >= from { curve.rising } else { curve.falling };
+            let envelope = if to >= from {
+                curve.rising
+            } else {
+                curve.falling
+            };
             from + (to - from) * envelope.apply(p)
         }
     };
@@ -294,7 +322,10 @@ fn sample_path(
         (t.min(total), t >= total)
     };
     let p = if total <= 0.0 { 1.0 } else { pass_t / total };
-    let (sx, sy) = (path.x_param.metric_scale(aspect), path.y_param.metric_scale(aspect));
+    let (sx, sy) = (
+        path.x_param.metric_scale(aspect),
+        path.y_param.metric_scale(aspect),
+    );
     let merge = path.merge.clamp(0.0, 1.0);
 
     let point = if merge > 0.0 && p < merge {
@@ -302,7 +333,10 @@ fn sample_path(
         // point at `merge`, arriving with the path's own velocity.
         let from = [start.get(path.x_param) * sx, start.get(path.y_param) * sy];
         let (to, tangent) = compiled.at_distance(merge * compiled.length);
-        let arrive = [tangent[0] * compiled.length * merge, tangent[1] * compiled.length * merge];
+        let arrive = [
+            tangent[0] * compiled.length * merge,
+            tangent[1] * compiled.length * merge,
+        ];
         hermite(from, to, arrive, p / merge)
     } else {
         compiled.at_distance(p * compiled.length).0
@@ -344,15 +378,25 @@ struct CompiledPath {
 
 impl CompiledPath {
     fn new(path: &PathMotion, aspect: f64) -> Self {
-        let (sx, sy) = (path.x_param.metric_scale(aspect), path.y_param.metric_scale(aspect));
+        let (sx, sy) = (
+            path.x_param.metric_scale(aspect),
+            path.y_param.metric_scale(aspect),
+        );
         let mut points: Vec<[f64; 2]> = Vec::with_capacity(path.points.len());
         for p in &path.points {
             let metric = [p[0] * sx, p[1] * sy];
-            if points.last().is_none_or(|last| distance(*last, metric) > POINT_EPSILON) {
+            if points
+                .last()
+                .is_none_or(|last| distance(*last, metric) > POINT_EPSILON)
+            {
                 points.push(metric);
             }
         }
-        let vertices = if path.smooth && points.len() > 2 { catmull_rom(&points) } else { points };
+        let vertices = if path.smooth && points.len() > 2 {
+            catmull_rom(&points)
+        } else {
+            points
+        };
         Self::from_vertices(vertices)
     }
 
@@ -365,7 +409,11 @@ impl CompiledPath {
             }
             distances.push(length);
         }
-        Self { vertices, distances, length }
+        Self {
+            vertices,
+            distances,
+            length,
+        }
     }
 
     /// The point at `d` along the path, and the unit tangent there.  An empty
@@ -382,12 +430,23 @@ impl CompiledPath {
         }
         let d = d.clamp(0.0, self.length);
         // First vertex at or past `d`; the span ending there contains it.
-        let end = self.distances.partition_point(|&x| x < d).clamp(1, self.vertices.len() - 1);
+        let end = self
+            .distances
+            .partition_point(|&x| x < d)
+            .clamp(1, self.vertices.len() - 1);
         let (a, b) = (self.vertices[end - 1], self.vertices[end]);
         let span = self.distances[end] - self.distances[end - 1];
-        let u = if span > 0.0 { (d - self.distances[end - 1]) / span } else { 0.0 };
+        let u = if span > 0.0 {
+            (d - self.distances[end - 1]) / span
+        } else {
+            0.0
+        };
         let point = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
-        let tangent = if span > 0.0 { [(b[0] - a[0]) / span, (b[1] - a[1]) / span] } else { [0.0, 0.0] };
+        let tangent = if span > 0.0 {
+            [(b[0] - a[0]) / span, (b[1] - a[1]) / span]
+        } else {
+            [0.0, 0.0]
+        };
         (point, tangent)
     }
 }
@@ -412,8 +471,14 @@ fn catmull_rom(points: &[[f64; 2]]) -> Vec<[f64; 2]> {
 
     let mut out = Vec::with_capacity((n - 1) * SPLINE_SAMPLES_PER_SPAN + 1);
     for span in 0..n - 1 {
-        let [p0, p1, p2, p3] = [controls[span], controls[span + 1], controls[span + 2], controls[span + 3]];
-        let knot = |ti: f64, a: [f64; 2], b: [f64; 2]| ti + distance(a, b).max(POINT_EPSILON).sqrt();
+        let [p0, p1, p2, p3] = [
+            controls[span],
+            controls[span + 1],
+            controls[span + 2],
+            controls[span + 3],
+        ];
+        let knot =
+            |ti: f64, a: [f64; 2], b: [f64; 2]| ti + distance(a, b).max(POINT_EPSILON).sqrt();
         let t0 = 0.0;
         let t1 = knot(t0, p0, p1);
         let t2 = knot(t1, p1, p2);
@@ -450,23 +515,41 @@ pub(super) fn sample_matrix(motion: &LayerMotion, width: u32, height: u32) -> [f
     let m = sample_matrix_rows(motion, width, height);
     // Row-major → column-major.
     [
-        m[0][0] as f32, m[1][0] as f32, m[2][0] as f32,
-        m[0][1] as f32, m[1][1] as f32, m[2][1] as f32,
-        m[0][2] as f32, m[1][2] as f32, m[2][2] as f32,
+        m[0][0] as f32,
+        m[1][0] as f32,
+        m[2][0] as f32,
+        m[0][1] as f32,
+        m[1][1] as f32,
+        m[2][1] as f32,
+        m[0][2] as f32,
+        m[1][2] as f32,
+        m[2][2] as f32,
     ]
 }
 
 /// [`sample_matrix`] in row-major `f64`, for tests and composition.
 fn sample_matrix_rows(motion: &LayerMotion, width: u32, height: u32) -> [[f64; 3]; 3] {
     let (w, h) = (f64::from(width.max(1)), f64::from(height.max(1)));
-    let scale = if motion.scale.abs() < 1e-6 { 1e-6 } else { motion.scale };
+    let scale = if motion.scale.abs() < 1e-6 {
+        1e-6
+    } else {
+        motion.scale
+    };
     let (sin, cos) = motion.rotation_deg.to_radians().sin_cos();
     // Output UV → centred pixels → remove translation → undo clockwise
     // rotation → undo scale → layer UV.
     let to_px = [[w, 0.0, -0.5 * w], [0.0, h, -0.5 * h], [0.0, 0.0, 1.0]];
-    let untranslate = [[1.0, 0.0, -motion.tx * w], [0.0, 1.0, -motion.ty * h], [0.0, 0.0, 1.0]];
+    let untranslate = [
+        [1.0, 0.0, -motion.tx * w],
+        [0.0, 1.0, -motion.ty * h],
+        [0.0, 0.0, 1.0],
+    ];
     // Clockwise by θ (Y up) is (x cos + y sin, −x sin + y cos); its inverse:
-    let unrotate = [[cos / scale, -sin / scale, 0.0], [sin / scale, cos / scale, 0.0], [0.0, 0.0, 1.0]];
+    let unrotate = [
+        [cos / scale, -sin / scale, 0.0],
+        [sin / scale, cos / scale, 0.0],
+        [0.0, 0.0, 1.0],
+    ];
     let to_uv = [[1.0 / w, 0.0, 0.5], [0.0, 1.0 / h, 0.5], [0.0, 0.0, 1.0]];
     mul(to_uv, mul(unrotate, mul(untranslate, to_px)))
 }
@@ -566,8 +649,17 @@ mod tests {
 
     #[test]
     fn path_leaves_unmapped_properties_alone() {
-        let start = LayerMotion { tx: 0.0, ty: 0.0, rotation_deg: 30.0, scale: 2.0 };
-        let (m, _) = at(&MotionProgram::Path(path(&[[0.0, 0.0], [0.2, 0.0]])), start, 1.0);
+        let start = LayerMotion {
+            tx: 0.0,
+            ty: 0.0,
+            rotation_deg: 30.0,
+            scale: 2.0,
+        };
+        let (m, _) = at(
+            &MotionProgram::Path(path(&[[0.0, 0.0], [0.2, 0.0]])),
+            start,
+            1.0,
+        );
         assert_eq!((m.rotation_deg, m.scale), (30.0, 2.0));
     }
 
@@ -614,13 +706,19 @@ mod tests {
         assert!(on_line[1].abs() < 1e-12, "straight span stays on y = 0");
         // Mid first span (by vertex count: half of the first span's samples).
         let bowed = c.vertices[SPLINE_SAMPLES_PER_SPAN / 2];
-        assert!(bowed[1].abs() > 0.005, "smooth span bows off y = 0: {bowed:?}");
+        assert!(
+            bowed[1].abs() > 0.005,
+            "smooth span bows off y = 0: {bowed:?}"
+        );
         // No kink at the corner: across the same short stretch the straight
         // path turns the full 90° at once, the smooth one well under half that.
         let turn = |p: &CompiledPath| {
             let (_, before) = p.at_distance(p.length / 2.0 - 0.01);
             let (_, after) = p.at_distance(p.length / 2.0 + 0.01);
-            (before[0] * after[0] + before[1] * after[1]).clamp(-1.0, 1.0).acos().to_degrees()
+            (before[0] * after[0] + before[1] * after[1])
+                .clamp(-1.0, 1.0)
+                .acos()
+                .to_degrees()
         };
         assert!((turn(&s) - 90.0).abs() < 1e-6, "straight: {}°", turn(&s));
         assert!(turn(&c) < 45.0, "smooth: {}°", turn(&c));
@@ -653,7 +751,10 @@ mod tests {
         for (index, [x, y]) in expected {
             let v = compiled.vertices[index];
             let (vx, vy) = (v[0] / ASPECT, v[1]);
-            assert!(close(vx, x, 1e-12) && close(vy, y, 1e-12), "vertex {index}: ({vx}, {vy})");
+            assert!(
+                close(vx, x, 1e-12) && close(vy, y, 1e-12),
+                "vertex {index}: ({vx}, {vy})"
+            );
         }
     }
 
@@ -663,7 +764,10 @@ mod tests {
         p.smooth = true;
         let compiled = CompiledPath::new(&p, ASPECT);
         assert!(compiled.length.is_finite() && compiled.length > 0.0);
-        assert!(compiled.vertices.iter().all(|v| v[0].is_finite() && v[1].is_finite()));
+        assert!(compiled
+            .vertices
+            .iter()
+            .all(|v| v[0].is_finite() && v[1].is_finite()));
     }
 
     // ── Path: merge ─────────────────────────────────────────────────────────
@@ -675,7 +779,10 @@ mod tests {
         let program = MotionProgram::Path(p);
         let start = LayerMotion::IDENTITY;
         let (m, _) = at(&program, start, 0.0);
-        assert!(close(m.tx, 0.0, 1e-12) && close(m.ty, 0.0, 1e-12), "starts where the layer is");
+        assert!(
+            close(m.tx, 0.0, 1e-12) && close(m.ty, 0.0, 1e-12),
+            "starts where the layer is"
+        );
         // At 50 % of the time it is on the path at 50 % of its length.
         let (m, _) = at(&program, start, 1.5);
         assert!(close(m.tx, 0.0, 1e-9) && close(m.ty, 0.1, 1e-9), "{m:?}");
@@ -701,7 +808,11 @@ mod tests {
         let mut p = path(&[[-0.4, 0.2], [0.4, 0.2]]);
         p.merge = 0.5;
         let program = MotionProgram::Path(p);
-        let start = LayerMotion { tx: -0.1, ty: -0.2, ..LayerMotion::IDENTITY };
+        let start = LayerMotion {
+            tx: -0.1,
+            ty: -0.2,
+            ..LayerMotion::IDENTITY
+        };
         let dt = 1e-4;
         let speed = |t: f64| {
             let (a, _) = at(&program, start, t);
@@ -710,7 +821,10 @@ mod tests {
         };
         assert!(speed(0.0) < 0.01, "starts at rest");
         let path_speed = 0.8 * ASPECT / 3.0;
-        assert!(close(speed(1.5 - 2.0 * dt), path_speed, 0.01), "arrives at path speed");
+        assert!(
+            close(speed(1.5 - 2.0 * dt), path_speed, 0.01),
+            "arrives at path speed"
+        );
     }
 
     #[test]
@@ -728,12 +842,19 @@ mod tests {
         p.merge = 0.5;
         p.looping = true;
         let program = MotionProgram::Path(p);
-        let start = LayerMotion { tx: 0.05, ..LayerMotion::IDENTITY };
+        let start = LayerMotion {
+            tx: 0.05,
+            ..LayerMotion::IDENTITY
+        };
         for pass in 0..3 {
             let t = pass as f64 * 3.0;
             let (m, done) = at(&program, start, t);
             assert!(!done, "a looping path never finishes");
-            assert!(close(m.tx, 0.05, 1e-9), "pass {pass} starts at the layer: {}", m.tx);
+            assert!(
+                close(m.tx, 0.05, 1e-9),
+                "pass {pass} starts at the layer: {}",
+                m.tx
+            );
             let (m, _) = at(&program, start, t + 2.25);
             assert!(close(m.tx, 0.2, 1e-9), "pass {pass} follows the path");
         }
@@ -780,7 +901,12 @@ mod tests {
             rising: FadeCurve::Linear,
             falling: FadeCurve::Linear,
         };
-        let start = LayerMotion { tx: 0.1, ty: 0.2, rotation_deg: 0.0, scale: 1.5 };
+        let start = LayerMotion {
+            tx: 0.1,
+            ty: 0.2,
+            rotation_deg: 0.0,
+            scale: 1.5,
+        };
         let (m, done) = at(&MotionProgram::Curve(Box::new(curve.clone())), start, 1.0);
         assert!(!done);
         assert!(close(m.tx, 0.3, 1e-12) && close(m.rotation_deg, 45.0, 1e-9));
@@ -800,7 +926,10 @@ mod tests {
             rising: FadeCurve::Linear,
             falling: FadeCurve::SCurve,
         };
-        let start = LayerMotion { tx: 1.0, ..LayerMotion::IDENTITY };
+        let start = LayerMotion {
+            tx: 1.0,
+            ..LayerMotion::IDENTITY
+        };
         let (m, _) = at(&MotionProgram::Curve(Box::new(curve)), start, 0.25);
         // tx falls on the S-curve (0.15625 of the way), ty rises linearly.
         assert!(close(m.tx, 1.0 - 0.15625, 1e-9), "{}", m.tx);
@@ -817,12 +946,21 @@ mod tests {
             assert!(close(s[0], uv[0], 1e-12) && close(s[1], uv[1], 1e-12));
         }
         let gl = sample_matrix(&LayerMotion::IDENTITY, 1920, 1080);
-        assert!(gl.iter().zip(IDENTITY_MATRIX).all(|(a, b)| (a - b).abs() < 1e-6), "{gl:?}");
+        assert!(
+            gl.iter()
+                .zip(IDENTITY_MATRIX)
+                .all(|(a, b)| (a - b).abs() < 1e-6),
+            "{gl:?}"
+        );
     }
 
     #[test]
     fn translation_moves_the_layer_right_and_up() {
-        let motion = LayerMotion { tx: 0.25, ty: 0.1, ..LayerMotion::IDENTITY };
+        let motion = LayerMotion {
+            tx: 0.25,
+            ty: 0.1,
+            ..LayerMotion::IDENTITY
+        };
         let m = sample_matrix_rows(&motion, 1920, 1080);
         // The layer's centre is now drawn at (0.75, 0.6).
         let s = apply(m, [0.75, 0.6]);
@@ -832,7 +970,10 @@ mod tests {
     #[test]
     fn rotation_is_clockwise_and_keeps_the_aspect_ratio() {
         let (w, h) = (1920u32, 1080u32);
-        let motion = LayerMotion { rotation_deg: 90.0, ..LayerMotion::IDENTITY };
+        let motion = LayerMotion {
+            rotation_deg: 90.0,
+            ..LayerMotion::IDENTITY
+        };
         let m = sample_matrix_rows(&motion, w, h);
         // Clockwise 90°: the layer pixel 100 px above centre lands 100 px right.
         let out = [0.5 + 100.0 / f64::from(w), 0.5];
@@ -843,7 +984,10 @@ mod tests {
 
     #[test]
     fn scale_grows_about_the_centre() {
-        let motion = LayerMotion { scale: 2.0, ..LayerMotion::IDENTITY };
+        let motion = LayerMotion {
+            scale: 2.0,
+            ..LayerMotion::IDENTITY
+        };
         let m = sample_matrix_rows(&motion, 1920, 1080);
         let s = apply(m, [0.7, 0.3]);
         assert!(close(s[0], 0.6, 1e-12) && close(s[1], 0.4, 1e-12), "{s:?}");
@@ -851,15 +995,26 @@ mod tests {
 
     #[test]
     fn gl_matrix_is_column_major() {
-        let motion = LayerMotion { tx: 0.25, ..LayerMotion::IDENTITY };
+        let motion = LayerMotion {
+            tx: 0.25,
+            ..LayerMotion::IDENTITY
+        };
         let gl = sample_matrix(&motion, 1000, 1000);
         // Translation sits in the third column: elements 6 and 7.
-        assert!(close(f64::from(gl[6]), -0.25, 1e-6) && close(f64::from(gl[7]), 0.0, 1e-6), "{gl:?}");
+        assert!(
+            close(f64::from(gl[6]), -0.25, 1e-6) && close(f64::from(gl[7]), 0.0, 1e-6),
+            "{gl:?}"
+        );
     }
 
     #[test]
     fn zero_scale_does_not_produce_nan() {
-        let motion = LayerMotion { scale: 0.0, ..LayerMotion::IDENTITY };
-        assert!(sample_matrix(&motion, 1920, 1080).iter().all(|v| v.is_finite()));
+        let motion = LayerMotion {
+            scale: 0.0,
+            ..LayerMotion::IDENTITY
+        };
+        assert!(sample_matrix(&motion, 1920, 1080)
+            .iter()
+            .all(|v| v.is_finite()));
     }
 }

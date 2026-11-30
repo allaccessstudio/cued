@@ -32,9 +32,10 @@ fn encode(v: &Value, objects: &mut Vec<P>) -> P {
             let mut dict = Dictionary::new();
             for (k, val) in map {
                 if k == "__class__" {
-                    objects.push(P::Dictionary(Dictionary::from_iter([
-                        ("$classname".to_string(), P::String(val.as_str().unwrap().into())),
-                    ])));
+                    objects.push(P::Dictionary(Dictionary::from_iter([(
+                        "$classname".to_string(),
+                        P::String(val.as_str().unwrap().into()),
+                    )])));
                     dict.insert("$class".into(), P::Uid(Uid::new(objects.len() as u64 - 1)));
                 } else {
                     dict.insert(k.clone(), encode(val, objects));
@@ -101,9 +102,12 @@ fn cue_tree() -> Value {
 
 fn import() -> (Value, cued_lib::qlab_import::ImportReport, Workspace) {
     let inner = archive(&cue_tree(), |_| {});
-    let outer = archive(&json!({ "workspaceName": "Synthetic", "settings": {} }), |d| {
-        d.insert("cueLists".into(), P::Data(inner));
-    });
+    let outer = archive(
+        &json!({ "workspaceName": "Synthetic", "settings": {} }),
+        |d| {
+            d.insert("cueLists".into(), P::Data(inner));
+        },
+    );
     let dir = std::env::temp_dir().join(format!("cued-qlab-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Synthetic.qlab5");
@@ -117,14 +121,23 @@ fn import() -> (Value, cued_lib::qlab_import::ImportReport, Workspace) {
 }
 
 fn cue<'a>(doc: &'a Value, id: &str) -> &'a Value {
-    doc["cue_lists"][0]["cues"].as_array().unwrap().iter().find(|c| c["id"] == json!(id)).unwrap()
+    doc["cue_lists"][0]["cues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == json!(id))
+        .unwrap()
 }
 
 #[test]
 fn every_cue_loads_into_a_real_workspace() {
     let (_, report, ws) = import();
     assert_eq!(report.cue_count, 7);
-    assert_eq!(ws.cue_lists[0].cues.len(), 7, "the loader must not skip an imported cue");
+    assert_eq!(
+        ws.cue_lists[0].cues.len(),
+        7,
+        "the loader must not skip an imported cue"
+    );
 }
 
 #[test]
@@ -133,7 +146,11 @@ fn the_target_cue_resolves_its_assigned_number() {
     let list = &ws.cue_lists[0];
     let target = list.get(&TARGET.parse().unwrap()).unwrap();
     let (ids, _) = target.retarget_specification().expect("a Target cue");
-    assert_eq!(ids, vec![WAIT_B.parse::<uuid::Uuid>().unwrap()], "\"2\" resolves to cue B when the workspace loads");
+    assert_eq!(
+        ids,
+        vec![WAIT_B.parse::<uuid::Uuid>().unwrap()],
+        "\"2\" resolves to cue B when the workspace loads"
+    );
 }
 
 #[test]
@@ -144,12 +161,29 @@ fn light_commands_become_a_patch_and_targets() {
     let light = cue(&doc, LIGHT);
     assert_eq!(light["cue_type"], json!("light"));
     assert_eq!(light["fade"]["duration_ms"], json!(3000));
-    let front_id = ws.fixtures.iter().find(|f| f.label == "Front").unwrap().id.to_string();
-    let front: Vec<&Value> = light["targets"].as_array().unwrap().iter()
-        .filter(|t| t["fixture_id"] == json!(front_id)).collect();
+    let front_id = ws
+        .fixtures
+        .iter()
+        .find(|f| f.label == "Front")
+        .unwrap()
+        .id
+        .to_string();
+    let front: Vec<&Value> = light["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["fixture_id"] == json!(front_id))
+        .collect();
     assert_eq!(front.len(), 1);
-    assert_eq!(front[0]["value"], json!(0.4), "the last command wins over `all = out`");
-    assert!(doc["universe_outputs"].as_array().unwrap().is_empty(), "nothing is sent until an output is enabled");
+    assert_eq!(
+        front[0]["value"],
+        json!(0.4),
+        "the last command wins over `all = out`"
+    );
+    assert!(
+        doc["universe_outputs"].as_array().unwrap().is_empty(),
+        "nothing is sent until an output is enabled"
+    );
 }
 
 #[test]
@@ -171,6 +205,9 @@ fn msc_and_fade_shapes_survive_the_load() {
     assert_eq!(msc["messages"][0]["msc_q_number"], json!("12"));
     let fade = list.get(&FADE.parse().unwrap()).unwrap().serialize();
     assert_eq!(fade["fade_shapes"]["up"]["kind"], json!("linear"));
-    assert_eq!(fade["fade_shapes"]["up"]["points"], json!([{ "t": 0.5, "v": 0.2 }]));
+    assert_eq!(
+        fade["fade_shapes"]["up"]["points"],
+        json!([{ "t": 0.5, "v": 0.2 }])
+    );
     assert_eq!(fade["fade_shapes"]["mirrored"], json!(false));
 }

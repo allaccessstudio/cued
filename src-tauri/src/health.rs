@@ -37,7 +37,13 @@ pub struct HealthAlert {
 
 impl HealthAlert {
     pub fn new(key: impl Into<String>, level: HealthLevel, message: impl Into<String>) -> Self {
-        Self { key: key.into(), level, message: message.into(), action: None, action_label: None }
+        Self {
+            key: key.into(),
+            level,
+            message: message.into(),
+            action: None,
+            action_label: None,
+        }
     }
 
     pub fn with_action(mut self, action: impl Into<String>, label: impl Into<String>) -> Self {
@@ -78,5 +84,8 @@ pub fn clear(key: &str) {
 
 /// All currently-active alerts.
 pub fn snapshot() -> Vec<HealthAlert> {
-    registry().lock().map(|m| m.values().cloned().collect()).unwrap_or_default()
+    registry()
+        .lock()
+        .map(|m| m.values().cloned().collect())
+        .unwrap_or_default()
 }

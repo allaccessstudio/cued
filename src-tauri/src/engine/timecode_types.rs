@@ -38,11 +38,11 @@ impl TcRate {
     /// Nominal frames per second (integer for DF, actual for the rest).
     pub const fn fps(self) -> u32 {
         match self {
-            TcRate::Fps24    => 24,
-            TcRate::Fps25    => 25,
-            TcRate::Fps2997  => 30,
+            TcRate::Fps24 => 24,
+            TcRate::Fps25 => 25,
+            TcRate::Fps2997 => 30,
             TcRate::Fps2997Df => 30,
-            TcRate::Fps30    => 30,
+            TcRate::Fps30 => 30,
         }
     }
 
@@ -54,28 +54,32 @@ impl TcRate {
     /// Real-time duration of one frame in microseconds, for wall-clock math.
     pub const fn frame_us(self) -> u64 {
         match self {
-            TcRate::Fps24    => 41_667,          // 1/24 s
-            TcRate::Fps25    => 40_000,          // 1/25 s
-            TcRate::Fps2997  => 33_367,          // ≈1/29.97 s
+            TcRate::Fps24 => 41_667,   // 1/24 s
+            TcRate::Fps25 => 40_000,   // 1/25 s
+            TcRate::Fps2997 => 33_367, // ≈1/29.97 s
             TcRate::Fps2997Df => 33_367,
-            TcRate::Fps30    => 33_333,          // 1/30 s
+            TcRate::Fps30 => 33_333, // 1/30 s
         }
     }
 
     /// All display variants in UI order.
     pub const ALL: &'static [TcRate] = &[
-        TcRate::Fps24, TcRate::Fps25, TcRate::Fps2997, TcRate::Fps2997Df, TcRate::Fps30,
+        TcRate::Fps24,
+        TcRate::Fps25,
+        TcRate::Fps2997,
+        TcRate::Fps2997Df,
+        TcRate::Fps30,
     ];
 }
 
 impl fmt::Display for TcRate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TcRate::Fps24     => write!(f, "24"),
-            TcRate::Fps25     => write!(f, "25"),
-            TcRate::Fps2997   => write!(f, "29.97"),
+            TcRate::Fps24 => write!(f, "24"),
+            TcRate::Fps25 => write!(f, "25"),
+            TcRate::Fps2997 => write!(f, "29.97"),
             TcRate::Fps2997Df => write!(f, "29.97df"),
-            TcRate::Fps30     => write!(f, "30"),
+            TcRate::Fps30 => write!(f, "30"),
         }
     }
 }
@@ -92,19 +96,25 @@ impl fmt::Display for TcRate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct TcPosition {
     #[serde(rename = "h")]
-    pub hours:   u8,
+    pub hours: u8,
     #[serde(rename = "m")]
     pub minutes: u8,
     #[serde(rename = "s")]
     pub seconds: u8,
     #[serde(rename = "f")]
-    pub frames:  u8,
-    pub rate:    TcRate,
+    pub frames: u8,
+    pub rate: TcRate,
 }
 
 impl TcPosition {
     pub fn new(hours: u8, minutes: u8, seconds: u8, frames: u8, rate: TcRate) -> Self {
-        Self { hours, minutes, seconds, frames, rate }
+        Self {
+            hours,
+            minutes,
+            seconds,
+            frames,
+            rate,
+        }
     }
 
     /// Convert to an absolute frame number (monotone, accounts for DF gaps).
@@ -141,8 +151,8 @@ impl TcPosition {
             //   - minutes 1..9: 1798 frames each (frames 00 and 01 dropped)
             //   - total: 1800 + 9*1798 = 17_982  (D)
             const D: u64 = 17_982;
-            let d      = frame / D;       // which 10-min block
-            let rem_10 = frame % D;       // position within that block
+            let d = frame / D; // which 10-min block
+            let rem_10 = frame % D; // position within that block
 
             let (mm, fr_in_min) = if rem_10 < 1800 {
                 // First minute of the block — no frame drops.
@@ -151,32 +161,32 @@ impl TcPosition {
                 // Minutes 1..9: frames 00 and 01 are skipped, so the nominal
                 // frame offset within the minute starts at 2.
                 let adj = rem_10 - 1800;
-                let mm  = adj / 1798 + 1;
-                let fr  = adj % 1798 + 2;  // re-insert the two dropped frames
+                let mm = adj / 1798 + 1;
+                let fr = adj % 1798 + 2; // re-insert the two dropped frames
                 (mm, fr)
             };
 
-            let total_m   = d * 10 + mm;
-            let total_h   = total_m / 60;
+            let total_m = d * 10 + mm;
+            let total_h = total_m / 60;
             let total_m_r = total_m % 60;
-            let s  = fr_in_min / 30;
+            let s = fr_in_min / 30;
             let fr = fr_in_min % 30;
             (total_h, total_m_r, s, fr)
         } else {
-            let fr      = frame % fps;
+            let fr = frame % fps;
             let s_total = frame / fps;
-            let s       = s_total % 60;
+            let s = s_total % 60;
             let m_total = s_total / 60;
-            let m       = m_total % 60;
-            let h       = m_total / 60;
+            let m = m_total % 60;
+            let h = m_total / 60;
             (h, m, s, fr)
         };
 
         Self {
-            hours:   (h % 24) as u8,
+            hours: (h % 24) as u8,
             minutes: m as u8,
             seconds: s as u8,
-            frames:  f as u8,
+            frames: f as u8,
             rate,
         }
     }
@@ -196,8 +206,11 @@ impl TcPosition {
 impl fmt::Display for TcPosition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let sep = if self.rate.is_drop_frame() { ';' } else { ':' };
-        write!(f, "{:02}:{:02}:{:02}{}{:02}",
-               self.hours, self.minutes, self.seconds, sep, self.frames)
+        write!(
+            f,
+            "{:02}:{:02}:{:02}{}{:02}",
+            self.hours, self.minutes, self.seconds, sep, self.frames
+        )
     }
 }
 
@@ -213,10 +226,10 @@ impl std::str::FromStr for TcPosition {
         }
         let parse = |p: &str| p.parse::<u8>().map_err(|e| e.to_string());
         Ok(Self {
-            hours:   parse(parts[0])?,
+            hours: parse(parts[0])?,
             minutes: parse(parts[1])?,
             seconds: parse(parts[2])?,
-            frames:  parse(parts[3])?,
+            frames: parse(parts[3])?,
             rate: if df { TcRate::Fps2997Df } else { TcRate::Fps30 },
         })
     }
@@ -292,7 +305,9 @@ pub struct CueListTcConfig {
 }
 
 impl CueListTcConfig {
-    fn default_freewheel_ms() -> u32 { 500 }
+    fn default_freewheel_ms() -> u32 {
+        500
+    }
 }
 
 impl Default for CueListTcConfig {
@@ -358,18 +373,24 @@ mod tests {
         // 00:00:59:29 is the last frame before the minute boundary.
         let before = TcPosition::new(0, 0, 59, 29, TcRate::Fps2997Df);
         // 00:01:00:02 comes right after (00 and 01 are skipped).
-        let after  = TcPosition::new(0, 1, 0,  2, TcRate::Fps2997Df);
-        assert_eq!(after.to_frame_number(), before.to_frame_number() + 1,
-            "DF: frame 0 and 1 skipped at 1-minute boundary");
+        let after = TcPosition::new(0, 1, 0, 2, TcRate::Fps2997Df);
+        assert_eq!(
+            after.to_frame_number(),
+            before.to_frame_number() + 1,
+            "DF: frame 0 and 1 skipped at 1-minute boundary"
+        );
     }
 
     #[test]
     fn df_does_not_skip_at_multiple_of_10_minutes() {
         // 00:09:59:29 → 00:10:00:00 : no skip.
         let before = TcPosition::new(0, 9, 59, 29, TcRate::Fps2997Df);
-        let after  = TcPosition::new(0, 10, 0,  0, TcRate::Fps2997Df);
-        assert_eq!(after.to_frame_number(), before.to_frame_number() + 1,
-            "DF: no skip at 10-minute boundary");
+        let after = TcPosition::new(0, 10, 0, 0, TcRate::Fps2997Df);
+        assert_eq!(
+            after.to_frame_number(),
+            before.to_frame_number() + 1,
+            "DF: no skip at 10-minute boundary"
+        );
     }
 
     #[test]
@@ -384,18 +405,26 @@ mod tests {
         // Every frame in the first minute should round-trip cleanly.
         for frame in 0u64..1800 {
             let pos = TcPosition::from_frame_number(frame, TcRate::Fps2997Df);
-            assert_eq!(pos.to_frame_number(), frame,
-                "DF roundtrip failed at frame {frame} → {pos}");
+            assert_eq!(
+                pos.to_frame_number(),
+                frame,
+                "DF roundtrip failed at frame {frame} → {pos}"
+            );
         }
     }
 
     #[test]
     fn df_roundtrip_across_minute_boundaries() {
         // Sample frames spanning several minute boundaries.
-        for frame in [1798u64, 1799, 1800, 1801, 3596, 3597, 3598, 5394, 17_982, 35_964, 107_892] {
+        for frame in [
+            1798u64, 1799, 1800, 1801, 3596, 3597, 3598, 5394, 17_982, 35_964, 107_892,
+        ] {
             let pos = TcPosition::from_frame_number(frame, TcRate::Fps2997Df);
-            assert_eq!(pos.to_frame_number(), frame,
-                "DF roundtrip failed at frame {frame}");
+            assert_eq!(
+                pos.to_frame_number(),
+                frame,
+                "DF roundtrip failed at frame {frame}"
+            );
         }
     }
 

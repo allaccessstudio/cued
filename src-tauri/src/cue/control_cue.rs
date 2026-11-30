@@ -168,21 +168,49 @@ impl ControlCue {
 }
 
 impl Cue for ControlCue {
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { self.action.cue_type() }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        self.action.cue_type()
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
-    fn load(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn load(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn go(&mut self, _context: &CueContext) -> Result<()> {
         // The action itself is executed by the transport, which owns the cue
@@ -198,8 +226,12 @@ impl Cue for ControlCue {
         Ok(())
     }
 
-    fn pause(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
-    fn resume(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn pause(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
+    fn resume(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn hard_stop(&mut self, context: &CueContext) -> Result<()> {
         self.stop(context)
@@ -211,21 +243,39 @@ impl Cue for ControlCue {
         Ok(())
     }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
-
-    fn duration(&self) -> Option<Duration> { None }
-
-    fn elapsed(&self) -> Duration {
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
     }
 
-    fn action_elapsed(&self) -> Duration { self.elapsed() }
+    fn duration(&self) -> Option<Duration> {
+        None
+    }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn elapsed(&self) -> Duration {
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
+    }
+
+    fn action_elapsed(&self) -> Duration {
+        self.elapsed()
+    }
+
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     fn control_specification(&self) -> Option<(ControlAction, Vec<CueId>)> {
         if self.target_cue_ids.is_empty() {
@@ -240,8 +290,12 @@ impl Cue for ControlCue {
     }
 
     fn retarget_specification(&self) -> Option<(Vec<CueId>, Vec<String>)> {
-        (self.action == ControlAction::Target)
-            .then(|| (self.new_target_cue_ids.clone(), self.new_target_cue_numbers.clone()))
+        (self.action == ControlAction::Target).then(|| {
+            (
+                self.new_target_cue_ids.clone(),
+                self.new_target_cue_numbers.clone(),
+            )
+        })
     }
 
     fn set_cue_targets(&mut self, ids: Vec<CueId>, numbers: Vec<String>) -> bool {
@@ -261,8 +315,14 @@ impl Cue for ControlCue {
                     "Target Cue has no new target — its target will be left without one",
                 )];
             }
-            if self.new_target_cue_ids.iter().any(|id| !ctx.all_cue_ids.contains(id)) {
-                return vec![CueIssue::warning("Target Cue's new target not found (cue deleted)")];
+            if self
+                .new_target_cue_ids
+                .iter()
+                .any(|id| !ctx.all_cue_ids.contains(id))
+            {
+                return vec![CueIssue::warning(
+                    "Target Cue's new target not found (cue deleted)",
+                )];
             }
         }
         if self.target_cue_ids.is_empty() {
@@ -275,7 +335,10 @@ impl Cue for ControlCue {
             .iter()
             .filter(|id| !ctx.all_cue_ids.contains(id))
             .map(|_| {
-                CueIssue::warning(format!("{} target not found (cue deleted)", self.action.label()))
+                CueIssue::warning(format!(
+                    "{} target not found (cue deleted)",
+                    self.action.label()
+                ))
             })
             .collect()
     }
@@ -391,7 +454,10 @@ impl CueFactory for ControlCueFactory {
             }
         }
         if let Some(arr) = value.get("target_cue_ids").and_then(|v| v.as_array()) {
-            cue.target_cue_ids = arr.iter().filter_map(|v| v.as_str()?.parse().ok()).collect();
+            cue.target_cue_ids = arr
+                .iter()
+                .filter_map(|v| v.as_str()?.parse().ok())
+                .collect();
         }
         if let Some(arr) = value.get("target_cue_numbers").and_then(|v| v.as_array()) {
             cue.target_cue_numbers = arr
@@ -400,9 +466,15 @@ impl CueFactory for ControlCueFactory {
                 .collect();
         }
         if let Some(arr) = value.get("new_target_cue_ids").and_then(|v| v.as_array()) {
-            cue.new_target_cue_ids = arr.iter().filter_map(|v| v.as_str()?.parse().ok()).collect();
+            cue.new_target_cue_ids = arr
+                .iter()
+                .filter_map(|v| v.as_str()?.parse().ok())
+                .collect();
         }
-        if let Some(arr) = value.get("new_target_cue_numbers").and_then(|v| v.as_array()) {
+        if let Some(arr) = value
+            .get("new_target_cue_numbers")
+            .and_then(|v| v.as_array())
+        {
             cue.new_target_cue_numbers = arr
                 .iter()
                 .filter_map(|v| v.as_str().map(|s| s.to_string()))
@@ -471,7 +543,11 @@ mod tests {
         // Deliberately unlike Stop, where empty means "all cues".
         let cue = ControlCue::new(ControlAction::Reset);
         assert!(cue.control_specification().is_none());
-        assert_eq!(cue.validate(&empty_ctx()).len(), 1, "and it says so in preflight");
+        assert_eq!(
+            cue.validate(&empty_ctx()).len(),
+            1,
+            "and it says so in preflight"
+        );
     }
 
     #[test]
@@ -515,7 +591,9 @@ mod tests {
     #[test]
     fn the_serialised_type_wins_over_the_factory_it_is_routed_to() {
         let json = ControlCue::new(ControlAction::Goto).serialize();
-        let rebuilt = ControlCueFactory(ControlAction::Start).from_json(json).unwrap();
+        let rebuilt = ControlCueFactory(ControlAction::Start)
+            .from_json(json)
+            .unwrap();
         assert_eq!(rebuilt.cue_type(), CueType::Goto);
     }
 

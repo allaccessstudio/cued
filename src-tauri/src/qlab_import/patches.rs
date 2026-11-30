@@ -38,13 +38,19 @@ impl Patches {
     }
 
     fn read_network(&mut self, settings: &Value) {
-        let Some(list) = settings.pointer("/Network/networkPatches").and_then(Value::as_array)
+        let Some(list) = settings
+            .pointer("/Network/networkPatches")
+            .and_then(Value::as_array)
         else {
             return;
         };
         for patch in list {
-            let Some(data) = patch.get("data") else { continue };
-            let Some(qlab_id) = data.get("uniqueID").and_then(Value::as_str) else { continue };
+            let Some(data) = patch.get("data") else {
+                continue;
+            };
+            let Some(qlab_id) = data.get("uniqueID").and_then(Value::as_str) else {
+                continue;
+            };
             let client = data
                 .get("clientStates")
                 .and_then(Value::as_array)
@@ -72,12 +78,17 @@ impl Patches {
     }
 
     fn read_midi(&mut self, settings: &Value) {
-        let Some(list) = settings.pointer("/MIDI/midiPatches").and_then(Value::as_array) else {
+        let Some(list) = settings
+            .pointer("/MIDI/midiPatches")
+            .and_then(Value::as_array)
+        else {
             return;
         };
         for patch in list {
             let data = patch.get("data").unwrap_or(patch);
-            let Some(qlab_id) = data.get("uniqueID").and_then(Value::as_str) else { continue };
+            let Some(qlab_id) = data.get("uniqueID").and_then(Value::as_str) else {
+                continue;
+            };
             let name = data
                 .get("destinationName")
                 .or_else(|| data.get("name"))
@@ -86,22 +97,29 @@ impl Patches {
             if self.midi_first.is_none() && !name.is_empty() {
                 self.midi_first = Some(name.to_string());
             }
-            self.midi_by_qlab_id.insert(qlab_id.to_string(), name.to_string());
+            self.midi_by_qlab_id
+                .insert(qlab_id.to_string(), name.to_string());
         }
     }
 
     fn read_camera(&mut self, settings: &Value) {
-        let Some(list) = settings.pointer("/Camera/cameraPatches").and_then(Value::as_array) else {
+        let Some(list) = settings
+            .pointer("/Camera/cameraPatches")
+            .and_then(Value::as_array)
+        else {
             return;
         };
         for patch in list {
-            let Some(qlab_id) = patch.get("uniqueID").and_then(Value::as_str) else { continue };
+            let Some(qlab_id) = patch.get("uniqueID").and_then(Value::as_str) else {
+                continue;
+            };
             let name = patch
                 .pointer("/serializedDescription/name")
                 .or_else(|| patch.get("name"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            self.camera_by_qlab_id.insert(qlab_id.to_string(), name.to_string());
+            self.camera_by_qlab_id
+                .insert(qlab_id.to_string(), name.to_string());
         }
     }
 
@@ -111,7 +129,12 @@ impl Patches {
         if let Some(id) = qlab_id.and_then(|id| self.osc_by_qlab_id.get(id)) {
             return id.clone();
         }
-        match self.osc.first().and_then(|p| p.get("id")).and_then(Value::as_str) {
+        match self
+            .osc
+            .first()
+            .and_then(|p| p.get("id"))
+            .and_then(Value::as_str)
+        {
             Some(only) => only.to_string(),
             None => NIL_UUID.to_string(),
         }
@@ -173,7 +196,11 @@ mod tests {
         let patches = Patches::from_settings(&settings());
         assert_eq!(patches.osc.len(), 1);
         assert_eq!(patches.osc[0]["port"], json!(53000));
-        assert_eq!(patches.osc[0]["ip"], json!("127.0.0.1"), "loopback spelled out");
+        assert_eq!(
+            patches.osc[0]["ip"],
+            json!("127.0.0.1"),
+            "loopback spelled out"
+        );
         assert_eq!(
             patches.osc_patch(Some("EEFA94D4-A2D7-4E60-B4B1-AF785383F70A")),
             "eefa94d4-a2d7-4e60-b4b1-af785383f70a"
@@ -183,7 +210,10 @@ mod tests {
     #[test]
     fn an_unknown_patch_falls_back_to_the_only_one() {
         let patches = Patches::from_settings(&settings());
-        assert_eq!(patches.osc_patch(None), patches.osc[0]["id"].as_str().unwrap());
+        assert_eq!(
+            patches.osc_patch(None),
+            patches.osc[0]["id"].as_str().unwrap()
+        );
     }
 
     #[test]

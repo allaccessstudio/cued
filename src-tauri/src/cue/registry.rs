@@ -80,7 +80,7 @@ impl Default for CueRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cue::{memo_cue::MemoCue, audio_cue::AudioCueFactory, memo_cue::MemoCueFactory};
+    use crate::cue::{audio_cue::AudioCueFactory, memo_cue::MemoCue, memo_cue::MemoCueFactory};
 
     #[test]
     fn register_and_create_memo() {
@@ -124,7 +124,9 @@ mod tests {
     fn register_and_create_audio() {
         let mut registry = CueRegistry::new();
         registry.register(CueType::Audio, Box::new(AudioCueFactory));
-        let cue = registry.create(&CueType::Audio).expect("should create audio cue");
+        let cue = registry
+            .create(&CueType::Audio)
+            .expect("should create audio cue");
         assert_eq!(cue.cue_type(), CueType::Audio);
     }
 }

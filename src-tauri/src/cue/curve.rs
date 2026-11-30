@@ -29,7 +29,10 @@ pub struct CurvePoint {
 
 impl CurvePoint {
     pub fn new(t: f64, v: f64) -> Self {
-        Self { t: t.clamp(0.0, 1.0), v: v.clamp(0.0, 1.0) }
+        Self {
+            t: t.clamp(0.0, 1.0),
+            v: v.clamp(0.0, 1.0),
+        }
     }
 }
 
@@ -91,14 +94,22 @@ pub struct CurveShape {
 
 impl Default for CurveShape {
     fn default() -> Self {
-        Self { kind: CurveKind::SCurve, intensity: 0.0, points: Vec::new(), bends: Vec::new() }
+        Self {
+            kind: CurveKind::SCurve,
+            intensity: 0.0,
+            points: Vec::new(),
+            bends: Vec::new(),
+        }
     }
 }
 
 impl CurveShape {
     /// A shape with no control points, of the given kind.
     pub fn of_kind(kind: CurveKind) -> Self {
-        Self { kind, ..Self::default() }
+        Self {
+            kind,
+            ..Self::default()
+        }
     }
 
     /// Progress towards the target at normalised time `t`.
@@ -159,7 +170,11 @@ impl CurveShape {
 
     /// The bow of segment `index`, or none when the list is short.
     fn bend_for(&self, index: usize) -> f64 {
-        self.bends.get(index).copied().unwrap_or(0.0).clamp(-1.0, 1.0)
+        self.bends
+            .get(index)
+            .copied()
+            .unwrap_or(0.0)
+            .clamp(-1.0, 1.0)
     }
 
     /// Whether any segment is bowed away from what its kind would draw.
@@ -253,7 +268,11 @@ impl Default for FadeShapes {
     fn default() -> Self {
         // Locked by default: that is the behaviour every existing show has,
         // since a single curve used to drive both directions.
-        Self { up: CurveShape::default(), down: CurveShape::default(), mirrored: true }
+        Self {
+            up: CurveShape::default(),
+            down: CurveShape::default(),
+            mirrored: true,
+        }
     }
 }
 
@@ -269,7 +288,11 @@ impl FadeShapes {
 
     /// The shape that applies for the direction the value is travelling.
     pub fn for_direction(&self, rising: bool) -> &CurveShape {
-        if rising || self.mirrored { &self.up } else { &self.down }
+        if rising || self.mirrored {
+            &self.up
+        } else {
+            &self.down
+        }
     }
 
     /// Progress at `t` for a fade travelling in the given direction.
@@ -392,9 +415,18 @@ mod tests {
         let mut shapes = FadeShapes::of_kind(CurveKind::Linear);
         shapes.mirrored = false;
         shapes.down = CurveShape::of_kind(CurveKind::SCurve);
-        assert!(close(shapes.sample(0.25, true), 0.25), "rising stays linear");
-        assert!(!close(shapes.sample(0.25, false), 0.25), "falling follows its own shape");
-        assert!(close(shapes.sample(0.25, false), CurveShape::of_kind(CurveKind::SCurve).sample(0.25)));
+        assert!(
+            close(shapes.sample(0.25, true), 0.25),
+            "rising stays linear"
+        );
+        assert!(
+            !close(shapes.sample(0.25, false), 0.25),
+            "falling follows its own shape"
+        );
+        assert!(close(
+            shapes.sample(0.25, false),
+            CurveShape::of_kind(CurveKind::SCurve).sample(0.25)
+        ));
     }
 
     #[test]
@@ -415,7 +447,12 @@ mod tests {
         for step in 0..=100 {
             let t = step as f64 / 100.0;
             let error = (table.eval(t) - shape.sample(t)).abs();
-            assert!(error < 0.01, "t={t}: table {} vs shape {}", table.eval(t), shape.sample(t));
+            assert!(
+                error < 0.01,
+                "t={t}: table {} vs shape {}",
+                table.eval(t),
+                shape.sample(t)
+            );
         }
     }
 
@@ -431,8 +468,14 @@ mod tests {
         use crate::engine::ring_command::FadeCurve;
         // Exact evaluation for the common cases; only a drawn curve pays for
         // sampling.
-        assert!(matches!(CurveShape::of_kind(CurveKind::SCurve).to_engine(), FadeCurve::SCurve));
-        assert!(matches!(CurveShape::of_kind(CurveKind::Linear).to_engine(), FadeCurve::Linear));
+        assert!(matches!(
+            CurveShape::of_kind(CurveKind::SCurve).to_engine(),
+            FadeCurve::SCurve
+        ));
+        assert!(matches!(
+            CurveShape::of_kind(CurveKind::Linear).to_engine(),
+            FadeCurve::Linear
+        ));
         assert!(matches!(
             CurveShape::of_kind(CurveKind::Exponential).to_engine(),
             FadeCurve::Exponential
@@ -517,7 +560,10 @@ mod tests {
             let mut shape = CurveShape::of_kind(CurveKind::Linear);
             shape.bends = vec![bend];
             let got = shape.sample(local);
-            assert!((got - target).abs() < 0.02, "wanted {target} at {local}, got {got}");
+            assert!(
+                (got - target).abs() < 0.02,
+                "wanted {target} at {local}, got {got}"
+            );
         }
     }
 
@@ -533,7 +579,10 @@ mod tests {
         let mut shape = CurveShape::of_kind(CurveKind::Linear);
         assert!(matches!(shape.to_engine(), FadeCurve::Linear));
         shape.bends = vec![0.5];
-        assert!(matches!(shape.to_engine(), FadeCurve::Table(_)), "a bow must be baked");
+        assert!(
+            matches!(shape.to_engine(), FadeCurve::Table(_)),
+            "a bow must be baked"
+        );
     }
 
     #[test]
@@ -563,7 +612,13 @@ mod tests {
         // corner, and reaches for Alt when they want a bow.
         let mut shape = CurveShape::of_kind(CurveKind::Linear);
         shape.points = vec![CurvePoint::new(0.5, 0.25)];
-        assert!(close(shape.sample(0.25), 0.125), "first segment is straight");
-        assert!(close(shape.sample(0.75), 0.625), "second segment is straight");
+        assert!(
+            close(shape.sample(0.25), 0.125),
+            "first segment is straight"
+        );
+        assert!(
+            close(shape.sample(0.75), 0.625),
+            "second segment is straight"
+        );
     }
 }

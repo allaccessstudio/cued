@@ -60,7 +60,7 @@ pub const MPV_END_FILE_REASON_ERROR: i32 = 4;
 #[repr(C)]
 pub struct MpvRenderParam {
     pub type_: i32,
-    pub data:  *mut c_void,
+    pub data: *mut c_void,
 }
 
 unsafe impl Send for MpvRenderParam {}
@@ -81,11 +81,11 @@ unsafe impl Send for MpvOpenglInitParams {}
 #[repr(C)]
 pub struct MpvOpenglFbo {
     /// OpenGL framebuffer object name; 0 = the default framebuffer.
-    pub fbo:             i32,
+    pub fbo: i32,
     /// Surface width in pixels.
-    pub w:               i32,
+    pub w: i32,
     /// Surface height in pixels.
-    pub h:               i32,
+    pub h: i32,
     /// GL internal format of the FBO colour attachment; 0 = GL_RGBA (mpv default).
     pub internal_format: i32,
 }
@@ -94,15 +94,15 @@ pub struct MpvOpenglFbo {
 
 /// `MPV_RENDER_PARAM_API_TYPE` — the `data` pointer points to the null-terminated
 /// string `"opengl"` (`MPV_RENDER_API_TYPE_OPENGL`).
-pub const MPV_RENDER_PARAM_API_TYPE:           i32 = 1;
+pub const MPV_RENDER_PARAM_API_TYPE: i32 = 1;
 /// `MPV_RENDER_PARAM_OPENGL_INIT_PARAMS` — data = `*mut MpvOpenglInitParams`.
 pub const MPV_RENDER_PARAM_OPENGL_INIT_PARAMS: i32 = 2;
 /// `MPV_RENDER_PARAM_OPENGL_FBO` — data = `*mut MpvOpenglFbo`.
-pub const MPV_RENDER_PARAM_OPENGL_FBO:         i32 = 3;
+pub const MPV_RENDER_PARAM_OPENGL_FBO: i32 = 3;
 /// `MPV_RENDER_PARAM_FLIP_Y` — data = `*mut i32`; non-zero flips the output.
-pub const MPV_RENDER_PARAM_FLIP_Y:             i32 = 4;
+pub const MPV_RENDER_PARAM_FLIP_Y: i32 = 4;
 /// `MPV_RENDER_PARAM_ADVANCED_CONTROL` — data = `*mut i32`; enables advanced scheduling.
-pub const MPV_RENDER_PARAM_ADVANCED_CONTROL:   i32 = 10;
+pub const MPV_RENDER_PARAM_ADVANCED_CONTROL: i32 = 10;
 /// `MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME` — data = `*mut i32`; 0 disables the
 /// default where `mpv_render_context_render()` blocks until the frame's target
 /// display time. Must be 0 when several render contexts share one render
@@ -209,29 +209,31 @@ pub struct MpvNodeList {
 /// valid.  It **must** be declared last so it is dropped after the (trivially
 /// copy) fn-pointer fields.
 pub struct MpvLib {
-    pub mpv_create:               unsafe extern "C" fn() -> *mut c_void,
-    pub mpv_initialize:           unsafe extern "C" fn(*mut c_void) -> i32,
-    pub mpv_terminate_destroy:    unsafe extern "C" fn(*mut c_void),
-    pub mpv_set_option_string:    unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32,
-    pub mpv_set_option:           unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32,
-    pub mpv_set_property_string:  unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32,
-    pub mpv_set_property:         unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32,
-    pub mpv_get_property:         unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32,
-    pub mpv_command:              unsafe extern "C" fn(*mut c_void, *const *const c_char) -> i32,
+    pub mpv_create: unsafe extern "C" fn() -> *mut c_void,
+    pub mpv_initialize: unsafe extern "C" fn(*mut c_void) -> i32,
+    pub mpv_terminate_destroy: unsafe extern "C" fn(*mut c_void),
+    pub mpv_set_option_string:
+        unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32,
+    pub mpv_set_option: unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32,
+    pub mpv_set_property_string:
+        unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32,
+    pub mpv_set_property: unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32,
+    pub mpv_get_property: unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32,
+    pub mpv_command: unsafe extern "C" fn(*mut c_void, *const *const c_char) -> i32,
     /// `(major << 16) | minor` of the loaded libmpv's client API.
-    pub mpv_client_api_version:   unsafe extern "C" fn() -> std::ffi::c_ulong,
-    pub mpv_command_string:       unsafe extern "C" fn(*mut c_void, *const c_char) -> i32,
+    pub mpv_client_api_version: unsafe extern "C" fn() -> std::ffi::c_ulong,
+    pub mpv_command_string: unsafe extern "C" fn(*mut c_void, *const c_char) -> i32,
     /// Run a command described by an `mpv_node` (array = positional, map = named).
     /// Required for commands like `osd-overlay` whose argument order is not
     /// guaranteed and which must be invoked with named arguments.
-    pub mpv_command_node:         unsafe extern "C" fn(*mut c_void, *const MpvNode, *mut MpvNode) -> i32,
+    pub mpv_command_node: unsafe extern "C" fn(*mut c_void, *const MpvNode, *mut MpvNode) -> i32,
     /// Free memory mpv allocated inside an `mpv_node` returned by the API
     /// (e.g. the result out-parameter of `mpv_command_node`).
-    pub mpv_free_node_contents:   unsafe extern "C" fn(*mut MpvNode),
-    pub mpv_wait_event:           unsafe extern "C" fn(*mut c_void, f64) -> *mut MpvEvent,
-    pub mpv_wakeup:               unsafe extern "C" fn(*mut c_void),
-    pub mpv_observe_property:     unsafe extern "C" fn(*mut c_void, u64, *const c_char, i32) -> i32,
-    pub mpv_error_string:         unsafe extern "C" fn(i32) -> *const c_char,
+    pub mpv_free_node_contents: unsafe extern "C" fn(*mut MpvNode),
+    pub mpv_wait_event: unsafe extern "C" fn(*mut c_void, f64) -> *mut MpvEvent,
+    pub mpv_wakeup: unsafe extern "C" fn(*mut c_void),
+    pub mpv_observe_property: unsafe extern "C" fn(*mut c_void, u64, *const c_char, i32) -> i32,
+    pub mpv_error_string: unsafe extern "C" fn(i32) -> *const c_char,
     pub mpv_request_log_messages: unsafe extern "C" fn(*mut c_void, *const c_char) -> i32,
     /// Free a pointer returned by mpv (e.g. strings from `mpv_get_property` with
     /// `MPV_FORMAT_STRING`).
@@ -240,22 +242,21 @@ pub struct MpvLib {
     // ------------------------------------------------------------------
     // Render API (mpv/render.h)
     // ------------------------------------------------------------------
-
     /// Create a render context for the Render API.
     ///
     /// `res` is an out-parameter; `mpv` is the raw `mpv_handle*` (our `MpvCtx.0`);
     /// `params` is a null-terminated `MpvRenderParam` array.
     pub mpv_render_context_create: unsafe extern "C" fn(
-        res:    *mut *mut c_void,
-        mpv:    *mut c_void,
+        res: *mut *mut c_void,
+        mpv: *mut c_void,
         params: *const MpvRenderParam,
     ) -> i32,
 
     /// Register an update callback that fires whenever mpv has a new frame ready.
     /// The callback is called from an mpv-internal thread.
     pub mpv_render_context_set_update_callback: unsafe extern "C" fn(
-        ctx:          *mut c_void,
-        callback:     Option<unsafe extern "C" fn(*mut c_void)>,
+        ctx: *mut c_void,
+        callback: Option<unsafe extern "C" fn(*mut c_void)>,
         callback_ctx: *mut c_void,
     ),
 
@@ -391,10 +392,23 @@ impl MpvLib {
         let cmd = c"loadfile";
         let run = |form: u8| -> i32 {
             if form == WITH_INDEX {
-                let argv = [cmd.as_ptr(), url.as_ptr(), flags.as_ptr(), index.as_ptr(), options.as_ptr(), std::ptr::null()];
+                let argv = [
+                    cmd.as_ptr(),
+                    url.as_ptr(),
+                    flags.as_ptr(),
+                    index.as_ptr(),
+                    options.as_ptr(),
+                    std::ptr::null(),
+                ];
                 (self.mpv_command)(ctx, argv.as_ptr())
             } else {
-                let argv = [cmd.as_ptr(), url.as_ptr(), flags.as_ptr(), options.as_ptr(), std::ptr::null()];
+                let argv = [
+                    cmd.as_ptr(),
+                    url.as_ptr(),
+                    flags.as_ptr(),
+                    options.as_ptr(),
+                    std::ptr::null(),
+                ];
                 (self.mpv_command)(ctx, argv.as_ptr())
             }
         };
@@ -403,11 +417,19 @@ impl MpvLib {
         if form == 0 {
             // Compared as `c_ulong` (32-bit on Windows, 64-bit elsewhere).
             let api = (self.mpv_client_api_version)();
-            form = if api >= ((2 << 16) | 3) { WITH_INDEX } else { WITHOUT_INDEX };
+            form = if api >= ((2 << 16) | 3) {
+                WITH_INDEX
+            } else {
+                WITHOUT_INDEX
+            };
         }
         let ret = run(form);
         if ret == MPV_ERROR_INVALID_PARAMETER {
-            let other = if form == WITH_INDEX { WITHOUT_INDEX } else { WITH_INDEX };
+            let other = if form == WITH_INDEX {
+                WITHOUT_INDEX
+            } else {
+                WITH_INDEX
+            };
             let retry = run(other);
             if retry >= 0 {
                 FORM.store(other, Ordering::Relaxed);
@@ -450,25 +472,25 @@ impl MpvLib {
         }
 
         Ok(Self {
-            mpv_create:               sym!("mpv_create":               unsafe extern "C" fn() -> *mut c_void),
-            mpv_initialize:           sym!("mpv_initialize":           unsafe extern "C" fn(*mut c_void) -> i32),
-            mpv_terminate_destroy:    sym!("mpv_terminate_destroy":    unsafe extern "C" fn(*mut c_void)),
-            mpv_set_option_string:    sym!("mpv_set_option_string":    unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32),
-            mpv_set_option:           sym!("mpv_set_option":           unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32),
-            mpv_set_property_string:  sym!("mpv_set_property_string":  unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32),
-            mpv_set_property:         sym!("mpv_set_property":         unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32),
-            mpv_get_property:         sym!("mpv_get_property":         unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32),
-            mpv_command:              sym!("mpv_command":              unsafe extern "C" fn(*mut c_void, *const *const c_char) -> i32),
-            mpv_client_api_version:   sym!("mpv_client_api_version":   unsafe extern "C" fn() -> std::ffi::c_ulong),
-            mpv_command_string:       sym!("mpv_command_string":       unsafe extern "C" fn(*mut c_void, *const c_char) -> i32),
-            mpv_command_node:         sym!("mpv_command_node":         unsafe extern "C" fn(*mut c_void, *const MpvNode, *mut MpvNode) -> i32),
-            mpv_free_node_contents:   sym!("mpv_free_node_contents":   unsafe extern "C" fn(*mut MpvNode)),
-            mpv_wait_event:           sym!("mpv_wait_event":           unsafe extern "C" fn(*mut c_void, f64) -> *mut MpvEvent),
-            mpv_wakeup:               sym!("mpv_wakeup":               unsafe extern "C" fn(*mut c_void)),
-            mpv_observe_property:     sym!("mpv_observe_property":     unsafe extern "C" fn(*mut c_void, u64, *const c_char, i32) -> i32),
-            mpv_error_string:         sym!("mpv_error_string":         unsafe extern "C" fn(i32) -> *const c_char),
+            mpv_create: sym!("mpv_create":               unsafe extern "C" fn() -> *mut c_void),
+            mpv_initialize: sym!("mpv_initialize":           unsafe extern "C" fn(*mut c_void) -> i32),
+            mpv_terminate_destroy: sym!("mpv_terminate_destroy":    unsafe extern "C" fn(*mut c_void)),
+            mpv_set_option_string: sym!("mpv_set_option_string":    unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32),
+            mpv_set_option: sym!("mpv_set_option":           unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32),
+            mpv_set_property_string: sym!("mpv_set_property_string":  unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32),
+            mpv_set_property: sym!("mpv_set_property":         unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32),
+            mpv_get_property: sym!("mpv_get_property":         unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32),
+            mpv_command: sym!("mpv_command":              unsafe extern "C" fn(*mut c_void, *const *const c_char) -> i32),
+            mpv_client_api_version: sym!("mpv_client_api_version":   unsafe extern "C" fn() -> std::ffi::c_ulong),
+            mpv_command_string: sym!("mpv_command_string":       unsafe extern "C" fn(*mut c_void, *const c_char) -> i32),
+            mpv_command_node: sym!("mpv_command_node":         unsafe extern "C" fn(*mut c_void, *const MpvNode, *mut MpvNode) -> i32),
+            mpv_free_node_contents: sym!("mpv_free_node_contents":   unsafe extern "C" fn(*mut MpvNode)),
+            mpv_wait_event: sym!("mpv_wait_event":           unsafe extern "C" fn(*mut c_void, f64) -> *mut MpvEvent),
+            mpv_wakeup: sym!("mpv_wakeup":               unsafe extern "C" fn(*mut c_void)),
+            mpv_observe_property: sym!("mpv_observe_property":     unsafe extern "C" fn(*mut c_void, u64, *const c_char, i32) -> i32),
+            mpv_error_string: sym!("mpv_error_string":         unsafe extern "C" fn(i32) -> *const c_char),
             mpv_request_log_messages: sym!("mpv_request_log_messages": unsafe extern "C" fn(*mut c_void, *const c_char) -> i32),
-            mpv_free:                 sym!("mpv_free":                 unsafe extern "C" fn(*mut c_void)),
+            mpv_free: sym!("mpv_free":                 unsafe extern "C" fn(*mut c_void)),
 
             // Render API
             mpv_render_context_create: sym!("mpv_render_context_create":

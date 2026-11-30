@@ -140,7 +140,11 @@ mod tests {
     use super::*;
 
     fn iface(name: &str, ip: &str, lo: bool) -> NetworkInterfaceInfo {
-        NetworkInterfaceInfo { name: name.into(), ip: ip.into(), is_loopback: lo }
+        NetworkInterfaceInfo {
+            name: name.into(),
+            ip: ip.into(),
+            is_loopback: lo,
+        }
     }
 
     fn config(name: Option<&str>, ip: Option<&str>) -> NetworkInterfaceConfig {
@@ -154,7 +158,10 @@ mod tests {
     fn automatic_resolves_to_none() {
         let interfaces = [iface("Ethernet", "192.168.1.10", false)];
         assert_eq!(resolve(&config(None, None), &interfaces), None);
-        assert_eq!(resolve(&config(None, Some("192.168.1.10")), &interfaces), None);
+        assert_eq!(
+            resolve(&config(None, Some("192.168.1.10")), &interfaces),
+            None
+        );
     }
 
     #[test]
@@ -176,7 +183,10 @@ mod tests {
     #[test]
     fn missing_interface_resolves_to_none() {
         let interfaces = [iface("Wi-Fi", "10.0.0.5", false)];
-        assert_eq!(resolve(&config(Some("Ethernet"), Some("192.168.1.10")), &interfaces), None);
+        assert_eq!(
+            resolve(&config(Some("Ethernet"), Some("192.168.1.10")), &interfaces),
+            None
+        );
         assert_eq!(resolve(&config(Some("Ethernet"), None), &interfaces), None);
     }
 
@@ -196,6 +206,9 @@ mod tests {
     fn udp_send_socket_binds_automatic() {
         // No selection applied in tests — must bind an ephemeral any-interface socket.
         let socket = udp_send_socket().expect("bind failed");
-        assert_eq!(socket.local_addr().unwrap().ip(), IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+        assert_eq!(
+            socket.local_addr().unwrap().ip(),
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+        );
     }
 }

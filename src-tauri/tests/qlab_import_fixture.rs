@@ -28,7 +28,10 @@ fn a_real_workspace_imports_and_loads_every_cue() {
     let registry = common::full_registry();
     let workspace = Workspace::from_json_str(&json, path.parent(), &registry).expect("load");
     let loaded: usize = workspace.cue_lists.iter().map(|l| count(&l.cues)).sum();
-    assert_eq!(loaded, report.cue_count, "the loader must not skip an imported cue");
+    assert_eq!(
+        loaded, report.cue_count,
+        "the loader must not skip an imported cue"
+    );
 }
 
 #[test]
@@ -47,11 +50,17 @@ fn every_picture_plays_on_a_declared_output() {
 
     let mut pictures = 0;
     walk(&document["cue_lists"], &mut |cue| {
-        if matches!(cue["cue_type"].as_str(), Some("video" | "image" | "camera" | "text")) {
+        if matches!(
+            cue["cue_type"].as_str(),
+            Some("video" | "image" | "camera" | "text")
+        ) {
             pictures += 1;
             match cue["output_id"].as_str() {
                 None => {}
-                Some(id) => assert!(declared.contains(&id.to_string()), "cue on an undeclared output {id}"),
+                Some(id) => assert!(
+                    declared.contains(&id.to_string()),
+                    "cue on an undeclared output {id}"
+                ),
             }
         }
     });
@@ -59,7 +68,9 @@ fn every_picture_plays_on_a_declared_output() {
 }
 
 fn count(cues: &[Box<dyn cued_lib::cue::traits::Cue>]) -> usize {
-    cues.iter().map(|c| 1 + c.child_cues().map(count).unwrap_or(0)).sum()
+    cues.iter()
+        .map(|c| 1 + c.child_cues().map(count).unwrap_or(0))
+        .sum()
 }
 
 fn walk(value: &serde_json::Value, visit: &mut dyn FnMut(&serde_json::Value)) {

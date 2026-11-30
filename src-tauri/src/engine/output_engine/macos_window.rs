@@ -140,7 +140,9 @@ impl NativeWindow {
 
     /// Name the window after its output.
     pub(in crate::engine::output_engine) fn set_title(&self, title: &str) {
-        let Ok(title) = std::ffi::CString::new(title) else { return };
+        let Ok(title) = std::ffi::CString::new(title) else {
+            return;
+        };
         on_main(&self.state, move |_, window| unsafe {
             let ns_title: *mut AnyObject =
                 msg_send![class!(NSString), stringWithUTF8String: title.as_ptr()];
@@ -245,7 +247,12 @@ impl NativeWindow {
             .ok_or_else(|| anyhow!("NSWindow contentView was nil"))?;
         let rwh = RawWindowHandle::AppKit(AppKitWindowHandle::new(ns_view));
         let rdh = RawDisplayHandle::AppKit(AppKitDisplayHandle::new());
-        Ok(SendableHandles { rwh, rdh, width, height })
+        Ok(SendableHandles {
+            rwh,
+            rdh,
+            width,
+            height,
+        })
     }
 }
 
@@ -364,7 +371,8 @@ fn build_window(state: &Arc<MacState>, cascade: f64) -> (usize, u32, u32) {
         // Physical pixel size — critical for Retina displays.  CGL/glutin work in
         // physical pixels, so passing logical size would render content in only the
         // bottom-left fraction of the framebuffer.
-        let phys: NSSize = msg_send![view, convertSizeToBacking: NSSize::new(INITIAL_WIDTH, INITIAL_HEIGHT)];
+        let phys: NSSize =
+            msg_send![view, convertSizeToBacking: NSSize::new(INITIAL_WIDTH, INITIAL_HEIGHT)];
         let phys_w = (phys.width as u32).max(1);
         let phys_h = (phys.height as u32).max(1);
 
@@ -455,10 +463,11 @@ fn register_dblclick_monitor() {
             if click_count == 2 {
                 let event_window: *mut AnyObject = msg_send![event, window];
                 let event_window = event_window as usize;
-                let hit = WINDOWS
-                    .lock()
-                    .ok()
-                    .and_then(|all| all.iter().find(|(ptr, _)| *ptr == event_window).map(|(_, s)| Arc::clone(s)));
+                let hit = WINDOWS.lock().ok().and_then(|all| {
+                    all.iter()
+                        .find(|(ptr, _)| *ptr == event_window)
+                        .map(|(_, s)| Arc::clone(s))
+                });
                 if let Some(state) = hit {
                     toggle_fullscreen(&state);
                 }

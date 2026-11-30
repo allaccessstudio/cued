@@ -70,7 +70,7 @@ pub fn run(
     // Used to detect inner-sequence progress and emit cue-list-refresh.
     let mut prev_group_state: HashMap<CueId, (Option<CueId>, bool)> = HashMap::new();
     // Cue sets tracked for OSC feedback (compared each tick to detect changes).
-    let mut prev_running_cues: Vec<CueId>  = Vec::new();
+    let mut prev_running_cues: Vec<CueId> = Vec::new();
     let mut prev_playhead_cue: Option<CueId> = None;
     // Fingerprint of the full cue list (number+name). Sending on change.
     let mut prev_cue_list_hash: u64 = 0;
@@ -153,9 +153,11 @@ fn media_elapsed_ms(
 ) -> u64 {
     if cue.uses_sliced_playback() {
         let media_pos = if cue.is_visual() {
-            cue.playing_voice_id().and_then(|v| output_engine.voice_position_ms(v))
+            cue.playing_voice_id()
+                .and_then(|v| output_engine.voice_position_ms(v))
         } else {
-            cue.playing_voice_id().and_then(|v| audio_engine.voice_position_ms(v))
+            cue.playing_voice_id()
+                .and_then(|v| audio_engine.voice_position_ms(v))
         };
         if let Some(pos) = media_pos {
             return pos;
@@ -207,11 +209,16 @@ fn collect_time_snapshots(
                 cue.id(),
                 cue.elapsed().as_millis() as u64,
                 action_elapsed,
-                cue.duration().map(|d| (d.as_millis() as u64).saturating_sub(action_elapsed)),
+                cue.duration()
+                    .map(|d| (d.as_millis() as u64).saturating_sub(action_elapsed)),
             ));
         }
         if let Some(children) = cue.child_cues() {
-            result.extend(collect_time_snapshots(children, audio_engine, output_engine));
+            result.extend(collect_time_snapshots(
+                children,
+                audio_engine,
+                output_engine,
+            ));
         }
     }
     result
@@ -268,18 +275,18 @@ fn tick(
     output_engine: &Arc<OutputEngine>,
     dmx_engine: &Arc<DmxEngine>,
     workspace: &Arc<Mutex<Workspace>>,
-    tc_rx:           Option<&crossbeam_channel::Receiver<TcEvent>>,
-    midi_listener:   &Arc<Mutex<Option<Arc<crate::engine::midi_trigger::MidiTriggerListener>>>>,
-    prev_tc_frame:   &mut Option<u64>,
+    tc_rx: Option<&crossbeam_channel::Receiver<TcEvent>>,
+    midi_listener: &Arc<Mutex<Option<Arc<crate::engine::midi_trigger::MidiTriggerListener>>>>,
+    prev_tc_frame: &mut Option<u64>,
     auto_follow_pending: &mut HashMap<CueId, (Instant, uuid::Uuid)>,
-    prev_group_state:    &mut HashMap<CueId, (Option<CueId>, bool)>,
-    prev_running_cues:   &mut Vec<CueId>,
-    prev_playhead_cue:   &mut Option<CueId>,
-    prev_cue_list_hash:  &mut u64,
-    last_cb_count:       &mut u64,
-    cb_last_advance:     &mut Instant,
-    audio_frozen:        &mut bool,
-    auto_paused:         &mut std::collections::HashSet<CueId>,
+    prev_group_state: &mut HashMap<CueId, (Option<CueId>, bool)>,
+    prev_running_cues: &mut Vec<CueId>,
+    prev_playhead_cue: &mut Option<CueId>,
+    prev_cue_list_hash: &mut u64,
+    last_cb_count: &mut u64,
+    cb_last_advance: &mut Instant,
+    audio_frozen: &mut bool,
+    auto_paused: &mut std::collections::HashSet<CueId>,
 ) {
     // ------------------------------------------------------------------
     // 0. Drain incoming timecode events and fire TC-triggered cues.
@@ -312,29 +319,40 @@ fn tick(
             *prev_tc_frame = Some(abs_frame);
 
             // Emit the current position for the UI status widget.
-            let _ = handle.emit("timecode", serde_json::json!({
-                "h": pos.hours, "m": pos.minutes, "s": pos.seconds, "f": pos.frames,
-                "rate": pos.rate.to_string(),
-            }));
+            let _ = handle.emit(
+                "timecode",
+                serde_json::json!({
+                    "h": pos.hours, "m": pos.minutes, "s": pos.seconds, "f": pos.frames,
+                    "rate": pos.rate.to_string(),
+                }),
+            );
 
             if advanced || jumped_back {
                 if let Ok(mut ws) = workspace.try_lock() {
                     for cl in &mut ws.cue_lists {
-                        if !cl.tc_config.enabled { continue; }
+                        if !cl.tc_config.enabled {
+                            continue;
+                        }
 
                         // Re-arm on jump back: lower the covered mark to the
                         // rewound position so triggers ahead of it fire again.
-                        if jumped_back { cl.tc_last_triggered_frame = abs_frame; }
+                        if jumped_back {
+                            cl.tc_last_triggered_frame = abs_frame;
+                        }
 
                         // Fire every cue whose trigger sits in (last_triggered_frame, abs_frame].
                         let crossed = cl.tc_triggers_crossed(abs_frame);
-                        if crossed.is_empty() { continue; }
+                        if crossed.is_empty() {
+                            continue;
+                        }
                         cl.tc_last_triggered_frame = abs_frame;
 
                         for cue_id in crossed {
                             // Verify the cue exists, then queue it for the real GO
                             // path below (the engine context isn't assembled here).
-                            if cl.get_mut_recursive(&cue_id).is_none() { continue };
+                            if cl.get_mut_recursive(&cue_id).is_none() {
+                                continue;
+                            };
                             tc_fire.push((cl.id, cue_id));
                         }
                     }
@@ -400,7 +418,11 @@ fn tick(
                 master_peak_r = master_peak_r.max(peak_r);
                 has_master = true;
             }
-            AudioStatus::PatchLevels { slot, peak_l, peak_r } => {
+            AudioStatus::PatchLevels {
+                slot,
+                peak_l,
+                peak_r,
+            } => {
                 if let Some(p) = patch_peaks.get_mut(slot as usize) {
                     p.0 = p.0.max(peak_l);
                     p.1 = p.1.max(peak_r);
@@ -432,7 +454,10 @@ fn tick(
                 completed_voice_ids.push(voice_id);
                 withdrawn_voice_ids.push(voice_id);
             }
-            OutputStatus::Duration { voice_id, duration_ms } => {
+            OutputStatus::Duration {
+                voice_id,
+                duration_ms,
+            } => {
                 video_duration_updates.push((voice_id, Duration::from_millis(duration_ms)));
                 emit_workspace_modified = true;
             }
@@ -469,25 +494,37 @@ fn tick(
         Err(_) => return,
     };
 
-    let stop_fade_ms      = ws.preferences.audio.default_fade_out_ms;
-    let ws_patches        = ws.output_patches.clone();
-    let ws_default_patch  = ws.default_output_patch_id;
+    let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
+    let ws_patches = ws.output_patches.clone();
+    let ws_default_patch = ws.default_output_patch_id;
     // Keep the engine's projector-alignment mirror in sync with the loaded
     // workspace (no-op unless it actually changed — covers open/new/recovery
     // without hooking every load path).
     output_engine.sync_outputs_config(&ws.outputs_config());
-    let ws_osc_patches    = ws.osc_patches.clone();
-    let ws_fixtures       = ws.fixtures.clone();
+    let ws_osc_patches = ws.osc_patches.clone();
+    let ws_fixtures = ws.fixtures.clone();
     let ws_fixture_groups = ws.fixture_groups.clone();
-    let ws_input_patches  = ws.input_patches.clone();
-    let ws_buffer_size    = ws.preferences.audio.audio_buffer_size;
-    let active_list_id    = ws.active_cue_list_id;
+    let ws_input_patches = ws.input_patches.clone();
+    let ws_buffer_size = ws.preferences.audio.audio_buffer_size;
+    let active_list_id = ws.active_cue_list_id;
 
     if ws.cue_lists.is_empty() {
         return;
     }
 
-    let tick_ctx = make_context(audio_engine, output_engine, dmx_engine, stop_fade_ms, ws_patches.clone(), ws_default_patch, ws_osc_patches.clone(), ws_fixtures.clone(), ws_fixture_groups.clone(), ws_input_patches.clone(), ws_buffer_size);
+    let tick_ctx = make_context(
+        audio_engine,
+        output_engine,
+        dmx_engine,
+        stop_fade_ms,
+        ws_patches.clone(),
+        ws_default_patch,
+        ws_osc_patches.clone(),
+        ws_fixtures.clone(),
+        ws_fixture_groups.clone(),
+        ws_input_patches.clone(),
+        ws_buffer_size,
+    );
 
     // ------------------------------------------------------------------
     // 3b. Audio-freeze guard.  When the output stream stops producing
@@ -504,12 +541,13 @@ fn tick(
     }
     let frozen_now = cb_last_advance.elapsed() >= Duration::from_millis(AUDIO_FREEZE_MS);
 
-    let mut just_paused:  Vec<CueId> = Vec::new();
+    let mut just_paused: Vec<CueId> = Vec::new();
     let mut just_resumed: Vec<CueId> = Vec::new();
     if frozen_now && !*audio_frozen {
         for cl in ws.cue_lists.iter_mut() {
             for cue in cl.cues.iter_mut() {
-                if cue.state() == CueState::Running && cue.playing_voice_id().is_some()
+                if cue.state() == CueState::Running
+                    && cue.playing_voice_id().is_some()
                     && cue.pause(&tick_ctx).is_ok()
                 {
                     auto_paused.insert(cue.id());
@@ -564,15 +602,16 @@ fn tick(
 
     // Aggregate results across all lists for event emission.
     let mut all_newly_completed: Vec<(CueId, ContinueMode, Duration)> = Vec::new();
-    let mut all_time_snapshots:  Vec<(CueId, u64, u64, Option<u64>)>  = Vec::new();
-    let mut all_go_triggered:    Vec<CueId>                            = Vec::new();
-    let mut all_crossfade_started: Vec<CueId>                          = Vec::new();
-    let mut all_go_stopped:      Vec<CueId>                            = Vec::new();
-    let mut all_seq_group_playheads: Vec<Option<CueId>>                = Vec::new();
-    let mut group_child_changed  = false;
+    let mut all_time_snapshots: Vec<(CueId, u64, u64, Option<u64>)> = Vec::new();
+    let mut all_go_triggered: Vec<CueId> = Vec::new();
+    let mut all_crossfade_started: Vec<CueId> = Vec::new();
+    let mut all_go_stopped: Vec<CueId> = Vec::new();
+    let mut all_seq_group_playheads: Vec<Option<CueId>> = Vec::new();
+    let mut group_child_changed = false;
 
     // Lists whose auto-continue chain needs a GO this tick.
-    let mut should_go_lists: std::collections::HashSet<uuid::Uuid> = std::collections::HashSet::new();
+    let mut should_go_lists: std::collections::HashSet<uuid::Uuid> =
+        std::collections::HashSet::new();
 
     // Resolve pending auto-follow delays and collect which lists need a GO.
     let now = Instant::now();
@@ -613,7 +652,12 @@ fn tick(
         let mut fade_stopped_ids: Vec<CueId> = Vec::new();
         let fade_stop_targets: Vec<CueId> = ws
             .cue_list_by_id_mut(list_id)
-            .map(|cl| cl.cues.iter_mut().flat_map(|c| c.take_fade_stop_targets()).collect())
+            .map(|cl| {
+                cl.cues
+                    .iter_mut()
+                    .flat_map(|c| c.take_fade_stop_targets())
+                    .collect()
+            })
             .unwrap_or_default();
         if !fade_stop_targets.is_empty() {
             if let Some(cl) = ws.cue_list_by_id_mut(list_id) {
@@ -634,7 +678,9 @@ fn tick(
         //     the transport handles the manual-GO case synchronously.
         let release_ph = ws.cue_list_by_id(list_id).and_then(|cl| {
             cl.playhead_cue_id.filter(|ph| {
-                cl.cues.iter().any(|c| c.id() == *ph && c.released_playhead())
+                cl.cues
+                    .iter()
+                    .any(|c| c.id() == *ph && c.released_playhead())
             })
         });
         if release_ph.is_some() {
@@ -663,14 +709,21 @@ fn tick(
                     .playing_voice_id()
                     .map(|vid| completed_voice_ids.contains(&vid))
                     .unwrap_or(false);
-                let time_done = cue.duration().map(|d| cue.action_elapsed() >= d).unwrap_or(false);
+                let time_done = cue
+                    .duration()
+                    .map(|d| cue.action_elapsed() >= d)
+                    .unwrap_or(false);
                 let group_done = cue.is_complete();
                 if voice_done || time_done || group_done {
                     let id = cue.id();
                     let withdrawn = cue
                         .playing_voice_id()
                         .is_some_and(|vid| withdrawn_voice_ids.contains(&vid));
-                    let cm = if withdrawn { ContinueMode::DoNotContinue } else { cue.continue_mode() };
+                    let cm = if withdrawn {
+                        ContinueMode::DoNotContinue
+                    } else {
+                        cue.continue_mode()
+                    };
                     let pw = cue.post_wait();
                     if cue.holds_playhead() && current_playhead == Some(id) {
                         advance_playhead_ids.push(id);
@@ -709,7 +762,11 @@ fn tick(
 
         // 7. Time snapshots.
         if let Some(cl) = ws.cue_list_by_id(list_id) {
-            all_time_snapshots.extend(collect_time_snapshots(&cl.cues, audio_engine, output_engine));
+            all_time_snapshots.extend(collect_time_snapshots(
+                &cl.cues,
+                audio_engine,
+                output_engine,
+            ));
         }
 
         // 8. Auto-Continue / Auto-Follow detection.
@@ -785,8 +842,17 @@ fn tick(
     for &list_id in &should_go_lists {
         if let Some(cl) = ws.cue_list_by_id_mut(list_id) {
             let context = make_context(
-                audio_engine, output_engine, dmx_engine, stop_fade_ms,
-                ws_patches.clone(), ws_default_patch, ws_osc_patches.clone(), ws_fixtures.clone(), ws_fixture_groups.clone(), ws_input_patches.clone(), ws_buffer_size,
+                audio_engine,
+                output_engine,
+                dmx_engine,
+                stop_fade_ms,
+                ws_patches.clone(),
+                ws_default_patch,
+                ws_osc_patches.clone(),
+                ws_fixtures.clone(),
+                ws_fixture_groups.clone(),
+                ws_input_patches.clone(),
+                ws_buffer_size,
             );
             let mut transport = Transport::new(context);
             if let Ok(result) = transport.go(cl) {
@@ -802,8 +868,17 @@ fn tick(
     for (list_id, cue_id) in &tc_fire {
         if let Some(cl) = ws.cue_list_by_id_mut(*list_id) {
             let context = make_context(
-                audio_engine, output_engine, dmx_engine, stop_fade_ms,
-                ws_patches.clone(), ws_default_patch, ws_osc_patches.clone(), ws_fixtures.clone(), ws_fixture_groups.clone(), ws_input_patches.clone(), ws_buffer_size,
+                audio_engine,
+                output_engine,
+                dmx_engine,
+                stop_fade_ms,
+                ws_patches.clone(),
+                ws_default_patch,
+                ws_osc_patches.clone(),
+                ws_fixtures.clone(),
+                ws_fixture_groups.clone(),
+                ws_input_patches.clone(),
+                ws_buffer_size,
             );
             let mut transport = Transport::new(context);
             if let Ok(result) = transport.go_by_id(cl, cue_id) {
@@ -853,16 +928,26 @@ fn tick(
             let running_ids: Vec<CueId> = running_now.iter().map(|(id, _, _, _)| *id).collect();
             let running_p: Option<Vec<(String, String)>> = if running_ids != *prev_running_cues {
                 *prev_running_cues = running_ids;
-                Some(running_now.into_iter().map(|(_, n, name, _)| (n, name)).collect())
+                Some(
+                    running_now
+                        .into_iter()
+                        .map(|(_, n, name, _)| (n, name))
+                        .collect(),
+                )
             } else {
                 None
             };
 
             let playhead_p: Option<(String, String)> = {
                 let id = playhead_now.as_ref().map(|(id, _, _)| *id);
-                if id != *prev_playhead_cue || crate::engine::osc_feedback::is_playhead_requested() {
+                if id != *prev_playhead_cue || crate::engine::osc_feedback::is_playhead_requested()
+                {
                     *prev_playhead_cue = id;
-                    Some(playhead_now.map(|(_, n, name)| (n, name)).unwrap_or_default())
+                    Some(
+                        playhead_now
+                            .map(|(_, n, name)| (n, name))
+                            .unwrap_or_default(),
+                    )
                 } else {
                     None
                 }
@@ -870,15 +955,14 @@ fn tick(
 
             let all_cues = all_cues_flat(&active_cl.cues);
             let cue_list_hash = fingerprint_cue_list(&all_cues);
-            let cue_list_p: Option<Vec<(String, String)>> =
-                if cue_list_hash != *prev_cue_list_hash
-                    || crate::engine::osc_feedback::is_cue_list_requested()
-                {
-                    *prev_cue_list_hash = cue_list_hash;
-                    Some(all_cues)
-                } else {
-                    None
-                };
+            let cue_list_p: Option<Vec<(String, String)>> = if cue_list_hash != *prev_cue_list_hash
+                || crate::engine::osc_feedback::is_cue_list_requested()
+            {
+                *prev_cue_list_hash = cue_list_hash;
+                Some(all_cues)
+            } else {
+                None
+            };
 
             (running_p, progress_p, playhead_p, cue_list_p)
         } else {
@@ -886,10 +970,10 @@ fn tick(
         };
 
     // Rename for clarity in the rest of the function.
-    let newly_completed   = all_newly_completed;
-    let time_snapshots    = all_time_snapshots;
-    let go_triggered      = all_go_triggered;
-    let go_stopped        = all_go_stopped;
+    let newly_completed = all_newly_completed;
+    let time_snapshots = all_time_snapshots;
+    let go_triggered = all_go_triggered;
+    let go_stopped = all_go_stopped;
 
     drop(ws);
 
@@ -923,21 +1007,30 @@ fn tick(
 
     // Audio-freeze pause / resume (device-loss timeline guard).
     for cue_id in &just_paused {
-        let _ = handle.emit("cue-state-changed", serde_json::json!({
-            "cue_id": cue_id, "old_state": "running", "new_state": "paused",
-        }));
+        let _ = handle.emit(
+            "cue-state-changed",
+            serde_json::json!({
+                "cue_id": cue_id, "old_state": "running", "new_state": "paused",
+            }),
+        );
     }
     for cue_id in &just_resumed {
-        let _ = handle.emit("cue-state-changed", serde_json::json!({
-            "cue_id": cue_id, "old_state": "paused", "new_state": "running",
-        }));
+        let _ = handle.emit(
+            "cue-state-changed",
+            serde_json::json!({
+                "cue_id": cue_id, "old_state": "paused", "new_state": "running",
+            }),
+        );
     }
 
     // Cues a crossfade started once its Fade's pre-wait was over.
     for cue_id in &all_crossfade_started {
-        let _ = handle.emit("cue-state-changed", serde_json::json!({
-            "cue_id": cue_id, "old_state": "standby", "new_state": "running",
-        }));
+        let _ = handle.emit(
+            "cue-state-changed",
+            serde_json::json!({
+                "cue_id": cue_id, "old_state": "standby", "new_state": "running",
+            }),
+        );
     }
 
     // Emit playhead-moved for each sequential-group completion advance.
@@ -1014,19 +1107,28 @@ fn timer_refresh_loop(workspace: Arc<Mutex<Workspace>>, output_engine: Arc<Outpu
         std::thread::sleep(Duration::from_millis(TIMER_TICK_MS));
 
         // Non-blocking lock — skip this frame if a command handler holds the lock.
-        let Ok(ws) = workspace.try_lock() else { continue; };
+        let Ok(ws) = workspace.try_lock() else {
+            continue;
+        };
 
-        let show     = ws.preferences.display.show_output_timer;
+        let show = ws.preferences.display.show_output_timer;
         let floating = ws.preferences.display.timer_floating;
-        let countdn  = ws.preferences.display.timer_count_down;
-        let show_ms  = ws.preferences.display.timer_show_ms;
+        let countdn = ws.preferences.display.timer_count_down;
+        let show_ms = ws.preferences.display.timer_show_ms;
 
         // Preview mode overrides live cue time — show placeholder regardless of
         // whether a cue is playing or the show_output_timer setting.
-        let preview   = output_engine.get_timer_preview();
-        let live_text = ws.active_cue_list()
+        let preview = output_engine.get_timer_preview();
+        let live_text = ws
+            .active_cue_list()
             .and_then(|cl| first_running_timer_text(&cl.cues, countdn, show_ms));
-        let text = if preview.is_some() { preview } else if show { live_text.clone() } else { None };
+        let text = if preview.is_some() {
+            preview
+        } else if show {
+            live_text.clone()
+        } else {
+            None
+        };
         drop(ws); // release workspace lock before calling into mpv
 
         if show && floating {
@@ -1051,7 +1153,9 @@ fn first_running_timer_text(
     for cue in cues {
         if cue.state() == CueState::Running {
             let ms = if count_down {
-                let remaining = cue.duration()?.as_millis()
+                let remaining = cue
+                    .duration()?
+                    .as_millis()
                     .saturating_sub(cue.action_elapsed().as_millis());
                 remaining as u64
             } else {
@@ -1095,7 +1199,12 @@ fn all_running_cues_info(
     cues: &[Box<dyn crate::cue::traits::Cue>],
     audio_engine: &Arc<AudioEngine>,
     output_engine: &Arc<OutputEngine>,
-) -> Vec<(CueId, String, String, crate::engine::osc_feedback::ProgressSlot)> {
+) -> Vec<(
+    CueId,
+    String,
+    String,
+    crate::engine::osc_feedback::ProgressSlot,
+)> {
     let mut out = Vec::new();
     collect_running(cues, audio_engine, output_engine, &mut out);
     out
@@ -1105,7 +1214,12 @@ fn collect_running(
     cues: &[Box<dyn crate::cue::traits::Cue>],
     audio_engine: &Arc<AudioEngine>,
     output_engine: &Arc<OutputEngine>,
-    out: &mut Vec<(CueId, String, String, crate::engine::osc_feedback::ProgressSlot)>,
+    out: &mut Vec<(
+        CueId,
+        String,
+        String,
+        crate::engine::osc_feedback::ProgressSlot,
+    )>,
 ) {
     for cue in cues {
         if cue.state() == CueState::Running {
@@ -1135,15 +1249,9 @@ fn all_cues_flat(cues: &[Box<dyn crate::cue::traits::Cue>]) -> Vec<(String, Stri
     out
 }
 
-fn collect_all_flat(
-    cues: &[Box<dyn crate::cue::traits::Cue>],
-    out: &mut Vec<(String, String)>,
-) {
+fn collect_all_flat(cues: &[Box<dyn crate::cue::traits::Cue>], out: &mut Vec<(String, String)>) {
     for cue in cues {
-        out.push((
-            cue.number().unwrap_or("").to_owned(),
-            cue.name().to_owned(),
-        ));
+        out.push((cue.number().unwrap_or("").to_owned(), cue.name().to_owned()));
         if let Some(children) = cue.child_cues() {
             collect_all_flat(children, out);
         }
@@ -1160,8 +1268,8 @@ fn fingerprint_cue_list(cues: &[(String, String)]) -> u64 {
 
 fn format_timer(ms: u64, show_ms: bool) -> String {
     let total_secs = ms / 1000;
-    let mins  = total_secs / 60;
-    let secs  = total_secs % 60;
+    let mins = total_secs / 60;
+    let secs = total_secs % 60;
     if show_ms {
         let millis = ms % 1000;
         format!("{mins:02}:{secs:02}.{millis:03}")
@@ -1199,8 +1307,7 @@ mod tests {
     fn unknown_duration_falls_back_to_file_position() {
         // Vamp / infinite loop: no total duration — the gauge follows the
         // position within one file pass; remaining/duration report -1.
-        let (progress, elapsed, remaining, duration) =
-            progress_values(75_000, None, Some(60_000));
+        let (progress, elapsed, remaining, duration) = progress_values(75_000, None, Some(60_000));
         assert!((progress - 0.25).abs() < 1e-3, "75s % 60s = 15s / 60s");
         assert!((elapsed - 75.0).abs() < 1e-3);
         assert_eq!(remaining, -1.0);

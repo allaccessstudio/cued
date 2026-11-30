@@ -46,13 +46,13 @@ const SYNC_WORD: u16 = 0xBFFC;
 
 /// Encode a [`TcPosition`] into a 80-bit LTC frame (as a `[u8; 10]`).
 fn encode_frame_bits(pos: TcPosition) -> [u8; 10] {
-    let df  = pos.rate.is_drop_frame() as u8;
+    let df = pos.rate.is_drop_frame() as u8;
 
     // LTC stores each field as two BCD digits (tens / units), not a binary byte.
-    let fr  = pos.frames;
+    let fr = pos.frames;
     let sec = pos.seconds;
     let min = pos.minutes;
-    let hr  = pos.hours;
+    let hr = pos.hours;
 
     // Pack 80 bits into 10 bytes, LSB first within each byte.
     let mut w = [0u8; 10];
@@ -86,20 +86,22 @@ fn encode_frame_bits(pos: TcPosition) -> [u8; 10] {
 /// Returns the polarity at the end of the frame (for chaining frames).
 pub fn encode_frame(pos: TcPosition, out: &mut [f32], mut polarity: bool) -> bool {
     let spf = out.len();
-    if spf == 0 { return polarity; }
+    if spf == 0 {
+        return polarity;
+    }
 
     let bits = encode_frame_bits(pos);
     let bits_per_frame = 80usize;
     let samples_per_bit = spf as f64 / bits_per_frame as f64;
 
     for bit_idx in 0..bits_per_frame {
-        let byte  = bits[bit_idx / 8];
-        let bit   = (byte >> (bit_idx % 8)) & 1;
+        let byte = bits[bit_idx / 8];
+        let bit = (byte >> (bit_idx % 8)) & 1;
 
         // Sample range for this bit.
         let s_start = (bit_idx as f64 * samples_per_bit).round() as usize;
-        let s_end   = ((bit_idx + 1) as f64 * samples_per_bit).round() as usize;
-        let s_end   = s_end.min(spf);
+        let s_end = ((bit_idx + 1) as f64 * samples_per_bit).round() as usize;
+        let s_end = s_end.min(spf);
 
         // Always transition at the start of a bit.
         polarity = !polarity;
@@ -107,7 +109,9 @@ pub fn encode_frame(pos: TcPosition, out: &mut [f32], mut polarity: bool) -> boo
 
         for (i, sample) in out[s_start..s_end].iter_mut().enumerate() {
             // '1' bit: mid-bit transition.
-            if bit == 1 && s_start + i == half { polarity = !polarity; }
+            if bit == 1 && s_start + i == half {
+                polarity = !polarity;
+            }
             *sample = if polarity { 0.5_f32 } else { -0.5_f32 };
         }
     }
@@ -116,9 +120,9 @@ pub fn encode_frame(pos: TcPosition, out: &mut [f32], mut polarity: bool) -> boo
 
 /// Stateful encoder: produces a continuous LTC stream frame by frame.
 pub struct LtcEncoder {
-    current:  TcPosition,
+    current: TcPosition,
     polarity: bool,
-    spf:      usize, // samples per frame (= sample_rate / fps)
+    spf: usize, // samples per frame (= sample_rate / fps)
 }
 
 impl LtcEncoder {
@@ -126,7 +130,11 @@ impl LtcEncoder {
     pub fn new(pos: TcPosition, sample_rate: u32) -> Self {
         let fps = pos.rate.fps();
         let spf = (sample_rate / fps).max(1) as usize;
-        Self { current: pos, polarity: false, spf }
+        Self {
+            current: pos,
+            polarity: false,
+            spf,
+        }
     }
 
     /// Fill `out` with the next LTC frame.  The internal position advances.
@@ -137,8 +145,12 @@ impl LtcEncoder {
         self.current = TcPosition::from_frame_number(next, self.current.rate);
     }
 
-    pub fn current_pos(&self) -> TcPosition { self.current }
-    pub fn samples_per_frame(&self) -> usize { self.spf }
+    pub fn current_pos(&self) -> TcPosition {
+        self.current
+    }
+    pub fn samples_per_frame(&self) -> usize {
+        self.spf
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -157,20 +169,20 @@ impl LtcEncoder {
 /// 3. Reconstruct biphase-mark bits.
 /// 4. Once 80 bits are accumulated and the sync word matches, parse the frame.
 pub struct LtcDecoder {
-    sample_rate:    u32,
+    sample_rate: u32,
     /// Running estimate of a half-bit-cell in samples.
-    half_cell:      f64,
-    last_cross:     Option<usize>, // sample index of last threshold crossing
-    last_level:     f32,
+    half_cell: f64,
+    last_cross: Option<usize>, // sample index of last threshold crossing
+    last_level: f32,
     /// `true` after the first half of a '1' bit, awaiting its second half.
-    pending_half:   bool,
+    pending_half: bool,
     /// Sliding window of decoded bits (newest at the back), capped so memory is
     /// bounded.  A frame is aligned when the sync word lands on the last 16 bits.
-    bits:           VecDeque<u8>,
+    bits: VecDeque<u8>,
     /// Current sample index (wraps; only relative distances matter).
-    sample_idx:     usize,
+    sample_idx: usize,
     /// Threshold for crossing detection (LTC is bipolar around zero).
-    threshold:      f32,
+    threshold: f32,
 }
 
 impl LtcDecoder {
@@ -202,7 +214,7 @@ impl LtcDecoder {
 
     fn process_sample(&mut self, sample: f32) -> Option<TcPosition> {
         let crossed = (self.last_level < self.threshold && sample >= self.threshold)
-                   || (self.last_level >= self.threshold && sample < self.threshold);
+            || (self.last_level >= self.threshold && sample < self.threshold);
         self.last_level = sample;
 
         if !crossed {
@@ -278,26 +290,32 @@ impl LtcDecoder {
 
         let frame_u = nib(0);
         let frame_t = b(8) | (b(9) << 1);
-        let df      = b(10) != 0;
-        let sec_u   = nib(16);
-        let sec_t   = b(24) | (b(25) << 1) | (b(26) << 2);
-        let min_u   = nib(32);
-        let min_t   = b(40) | (b(41) << 1) | (b(42) << 2);
-        let hr_u    = nib(48);
-        let hr_t    = b(56) | (b(57) << 1);
+        let df = b(10) != 0;
+        let sec_u = nib(16);
+        let sec_t = b(24) | (b(25) << 1) | (b(26) << 2);
+        let min_u = nib(32);
+        let min_t = b(40) | (b(41) << 1) | (b(42) << 2);
+        let hr_u = nib(48);
+        let hr_t = b(56) | (b(57) << 1);
 
-        let fr  = (frame_t * 10) + frame_u;
-        let sec = (sec_t   * 10) + sec_u;
-        let min = (min_t   * 10) + min_u;
-        let hr  = (hr_t    * 10) + hr_u;
+        let fr = (frame_t * 10) + frame_u;
+        let sec = (sec_t * 10) + sec_u;
+        let min = (min_t * 10) + min_u;
+        let hr = (hr_t * 10) + hr_u;
 
         // Determine rate from the bit-clock estimate.
         let fps_est = (self.sample_rate as f64 / (self.half_cell * 2.0 * 80.0)).round() as u32;
         let rate = match fps_est {
-            0..=24  => TcRate::Fps24,
+            0..=24 => TcRate::Fps24,
             25..=26 => TcRate::Fps25,
-            27..=30 => if df { TcRate::Fps2997Df } else { TcRate::Fps30 },
-            _       => TcRate::Fps30,
+            27..=30 => {
+                if df {
+                    TcRate::Fps2997Df
+                } else {
+                    TcRate::Fps30
+                }
+            }
+            _ => TcRate::Fps30,
         };
 
         Some(TcPosition::new(hr, min, sec, fr, rate))
@@ -335,10 +353,10 @@ mod tests {
         // At minimum the frame bits must decode to the right values.
         // We test the encode→bits→decode path directly.
         let bits = encode_frame_bits(pos);
-        assert_eq!(bits[0] & 0x0F, pos.frames  & 0x0F, "frame units");
+        assert_eq!(bits[0] & 0x0F, pos.frames & 0x0F, "frame units");
         assert_eq!(bits[2] & 0x0F, pos.seconds & 0x0F, "seconds units");
         assert_eq!(bits[4] & 0x0F, pos.minutes & 0x0F, "minutes units");
-        assert_eq!(bits[6] & 0x0F, pos.hours   & 0x0F, "hours units");
+        assert_eq!(bits[6] & 0x0F, pos.hours & 0x0F, "hours units");
         // Sync word check.
         let sw = bits[8] as u16 | ((bits[9] as u16) << 8);
         assert_eq!(sw, SYNC_WORD, "sync word");
@@ -370,20 +388,35 @@ mod tests {
         let mut dec = LtcDecoder::new(SR, rate.fps());
         let positions = dec.push(&buf);
 
-        assert!(positions.len() >= 10, "decoder must lock and decode most frames, got {}", positions.len());
+        assert!(
+            positions.len() >= 10,
+            "decoder must lock and decode most frames, got {}",
+            positions.len()
+        );
 
         let start_fn = start.to_frame_number();
         let nums: Vec<u64> = positions.iter().map(|p| p.to_frame_number()).collect();
         for n in &nums {
-            assert!(*n >= start_fn && *n < start_fn + 16, "decoded {n} out of range");
+            assert!(
+                *n >= start_fn && *n < start_fn + 16,
+                "decoded {n} out of range"
+            );
         }
         // Decoded frames are strictly consecutive (the final 1-2 frames may lack
         // a trailing edge to finalise, so we don't require the very last one).
         for w in nums.windows(2) {
             assert_eq!(w[1], w[0] + 1, "frames must increment by exactly 1");
         }
-        assert!(*nums.last().unwrap() >= start_fn + 14, "must track through nearly the whole stream, last={}", nums.last().unwrap() - start_fn);
-        assert_eq!(positions[0].rate, TcRate::Fps30, "rate detected from bit clock");
+        assert!(
+            *nums.last().unwrap() >= start_fn + 14,
+            "must track through nearly the whole stream, last={}",
+            nums.last().unwrap() - start_fn
+        );
+        assert_eq!(
+            positions[0].rate,
+            TcRate::Fps30,
+            "rate detected from bit clock"
+        );
     }
 
     #[test]

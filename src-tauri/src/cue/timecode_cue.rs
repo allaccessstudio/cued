@@ -132,17 +132,14 @@ impl TimecodeCue {
         // Compute duration from start→end if both are set.
         self.cached_duration = self.end_frame.map(|end| {
             let start_f = self.start_frame.to_frame_number();
-            let end_f   = end.to_frame_number();
-            let frames  = end_f.saturating_sub(start_f);
+            let end_f = end.to_frame_number();
+            let frames = end_f.saturating_sub(start_f);
             Duration::from_micros(frames * self.rate.frame_us())
         });
 
         match self.tc_type {
             TcOutputType::Mtc => {
-                self.active_gen = MtcGenerator::start(
-                    self.start_frame,
-                    self.midi_port.clone(),
-                );
+                self.active_gen = MtcGenerator::start(self.start_frame, self.midi_port.clone());
                 if self.active_gen.is_none() {
                     log::warn!("TimecodeCue '{}': no MIDI output port available", self.name);
                 }
@@ -168,10 +165,17 @@ impl TimecodeCue {
                     Ok((feed_id, prod)) => {
                         let mut start = self.start_frame;
                         start.rate = self.rate;
-                        self.active_ltc_gen =
-                            Some(LtcGenerator::start(start, sample_rate, prod));
+                        self.active_ltc_gen = Some(LtcGenerator::start(start, sample_rate, prod));
                         match context.audio_engine.play_mic_voice(
-                            feed_id, 0, 0, out_l, out_r, 1.0, 0.0, 0, EngineFadeCurve::Linear,
+                            feed_id,
+                            0,
+                            0,
+                            out_l,
+                            out_r,
+                            1.0,
+                            0.0,
+                            0,
+                            EngineFadeCurve::Linear,
                         ) {
                             Ok(vid) => self.active_ltc_voice = Some(vid),
                             Err(e) => {
@@ -193,29 +197,63 @@ impl TimecodeCue {
 }
 
 impl Default for TimecodeCue {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Cue for TimecodeCue {
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Timecode }
-    fn output_patch_id(&self) -> Option<Uuid> { self.output_patch_id }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Timecode
+    }
+    fn output_patch_id(&self) -> Option<Uuid> {
+        self.output_patch_id
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
-    fn load(&mut self, _ctx: &CueContext) -> Result<()> { Ok(()) }
+    fn load(&mut self, _ctx: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn go(&mut self, context: &CueContext) -> Result<()> {
-        if self.state == CueState::Running { return Ok(()); }
+        if self.state == CueState::Running {
+            return Ok(());
+        }
         self.auto_continue_fired = false;
         self.state = CueState::Running;
         self.started_at = Some(Instant::now());
@@ -237,7 +275,9 @@ impl Cue for TimecodeCue {
         self.active_ltc_gen = None;
         // A control signal: cut cleanly (no fade tail of garbled timecode).
         if let Some(vid) = self.active_ltc_voice.take() {
-            context.audio_engine.stop_voice(vid, 0, EngineFadeCurve::Linear)?;
+            context
+                .audio_engine
+                .stop_voice(vid, 0, EngineFadeCurve::Linear)?;
         }
         self.in_pre_wait = false;
         self.state = CueState::Standby;
@@ -257,7 +297,9 @@ impl Cue for TimecodeCue {
         Ok(())
     }
 
-    fn resume(&mut self, _ctx: &CueContext) -> Result<()> { Ok(()) }
+    fn resume(&mut self, _ctx: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn reset(&mut self) -> Result<()> {
         self.active_gen = None;
@@ -278,30 +320,56 @@ impl Cue for TimecodeCue {
         Ok(())
     }
 
-    fn is_action_started(&self) -> bool { !self.in_pre_wait }
+    fn is_action_started(&self) -> bool {
+        !self.in_pre_wait
+    }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     /// `None` if no end frame configured; otherwise the wall-clock duration.
-    fn duration(&self) -> Option<Duration> { self.cached_duration }
+    fn duration(&self) -> Option<Duration> {
+        self.cached_duration
+    }
 
     fn elapsed(&self) -> Duration {
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     fn action_elapsed(&self) -> Duration {
-        self.action_started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.action_started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
-    fn is_auto_continue_fired(&self) -> bool { self.auto_continue_fired }
-    fn mark_auto_continue_fired(&mut self) { self.auto_continue_fired = true; }
-    fn clear_auto_continue_fired(&mut self) { self.auto_continue_fired = false; }
+    fn is_auto_continue_fired(&self) -> bool {
+        self.auto_continue_fired
+    }
+    fn mark_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = true;
+    }
+    fn clear_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = false;
+    }
 
     fn runtime_state(&self) -> crate::cue::traits::RuntimeState {
         crate::cue::traits::RuntimeState {
@@ -353,7 +421,9 @@ impl Cue for TimecodeCue {
 pub struct TimecodeCueFactory;
 
 impl CueFactory for TimecodeCueFactory {
-    fn create(&self) -> Box<dyn Cue> { Box::new(TimecodeCue::new()) }
+    fn create(&self) -> Box<dyn Cue> {
+        Box::new(TimecodeCue::new())
+    }
 
     fn from_json(&self, value: Value) -> Result<Box<dyn Cue>> {
         let mut c = TimecodeCue::new();
@@ -376,13 +446,19 @@ impl CueFactory for TimecodeCueFactory {
             c.post_wait = Duration::from_millis(ms);
         }
         if let Some(v) = value.get("continue_mode") {
-            if let Ok(m) = serde_json::from_value(v.clone()) { c.continue_mode = m; }
+            if let Ok(m) = serde_json::from_value(v.clone()) {
+                c.continue_mode = m;
+            }
         }
         if let Some(v) = value.get("color") {
-            if let Ok(col) = serde_json::from_value(v.clone()) { c.color = col; }
+            if let Ok(col) = serde_json::from_value(v.clone()) {
+                c.color = col;
+            }
         }
         if let Some(v) = value.get("tc_type") {
-            if let Ok(t) = serde_json::from_value(v.clone()) { c.tc_type = t; }
+            if let Ok(t) = serde_json::from_value(v.clone()) {
+                c.tc_type = t;
+            }
         }
         if let Some(s) = value.get("midi_port").and_then(|v| v.as_str()) {
             c.midi_port = Some(s.to_string());
@@ -391,10 +467,14 @@ impl CueFactory for TimecodeCueFactory {
             c.output_patch_id = s.parse().ok();
         }
         if let Some(v) = value.get("rate") {
-            if let Ok(r) = serde_json::from_value(v.clone()) { c.rate = r; }
+            if let Ok(r) = serde_json::from_value(v.clone()) {
+                c.rate = r;
+            }
         }
         if let Some(v) = value.get("start_frame") {
-            if let Ok(p) = serde_json::from_value(v.clone()) { c.start_frame = p; }
+            if let Ok(p) = serde_json::from_value(v.clone()) {
+                c.start_frame = p;
+            }
         }
         if let Some(v) = value.get("end_frame") {
             c.end_frame = serde_json::from_value(v.clone()).ok();
@@ -421,7 +501,7 @@ mod tests {
         c.set_number(Some("99".to_string()));
         c.rate = TcRate::Fps25;
         c.start_frame = TcPosition::new(1, 0, 0, 0, TcRate::Fps25);
-        c.end_frame   = Some(TcPosition::new(1, 0, 30, 0, TcRate::Fps25));
+        c.end_frame = Some(TcPosition::new(1, 0, 30, 0, TcRate::Fps25));
 
         let json = c.serialize();
         let r = TimecodeCueFactory.from_json(json).unwrap();
@@ -432,10 +512,10 @@ mod tests {
     #[test]
     fn duration_from_start_end_frame() {
         let start = TcPosition::new(0, 0, 0, 0, TcRate::Fps25);
-        let end   = TcPosition::new(0, 0, 10, 0, TcRate::Fps25); // 10 s
+        let end = TcPosition::new(0, 0, 10, 0, TcRate::Fps25); // 10 s
         let mut c = TimecodeCue::new();
         c.start_frame = start;
-        c.end_frame   = Some(end);
+        c.end_frame = Some(end);
         // Simulate start_action being called (it sets cached_duration).
         let frames = end.to_frame_number() - start.to_frame_number(); // 250
         let dur = Duration::from_micros(frames * TcRate::Fps25.frame_us());

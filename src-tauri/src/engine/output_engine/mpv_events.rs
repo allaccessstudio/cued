@@ -10,13 +10,20 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::engine::mpv_sys::{MpvEventLogMessage, MpvLib, MPV_EVENT_LOG_MESSAGE, MPV_EVENT_SHUTDOWN};
+use crate::engine::mpv_sys::{
+    MpvEventLogMessage, MpvLib, MPV_EVENT_LOG_MESSAGE, MPV_EVENT_SHUTDOWN,
+};
 
 use super::types::MpvCtx;
 
 /// Drain the overlay context's events until `stop` is raised (the output is
 /// being destroyed — its teardown wakes this wait) or mpv shuts down.
-pub(super) fn overlay_event_loop(lib: Arc<MpvLib>, ctx: Arc<MpvCtx>, label: String, stop: Arc<AtomicBool>) {
+pub(super) fn overlay_event_loop(
+    lib: Arc<MpvLib>,
+    ctx: Arc<MpvCtx>,
+    label: String,
+    stop: Arc<AtomicBool>,
+) {
     loop {
         let event = unsafe { (lib.mpv_wait_event)(ctx.0, 1.0) };
         if stop.load(Ordering::Acquire) {

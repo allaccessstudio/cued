@@ -4,9 +4,7 @@ use tauri::{Emitter, State};
 use uuid::Uuid;
 
 use crate::{
-    cue::osc_types::OscMessage,
-    engine::osc_patch::OscPatch,
-    preferences::OscReceiveConfig,
+    cue::osc_types::OscMessage, engine::osc_patch::OscPatch, preferences::OscReceiveConfig,
     state::AppState,
 };
 
@@ -91,11 +89,7 @@ pub fn get_osc_config() -> OscReceiveConfig {
 /// without firing a GO.  Returns `"OK: sent N bytes to ip:port"` on success or
 /// an error description on failure.
 #[tauri::command]
-pub fn send_osc_test(
-    patch_id: String,
-    message: OscMessage,
-    state: State<'_, AppState>,
-) -> String {
+pub fn send_osc_test(patch_id: String, message: OscMessage, state: State<'_, AppState>) -> String {
     let id: Uuid = match patch_id.parse() {
         Ok(u) => u,
         Err(e) => return format!("Error: invalid patch_id — {e}"),
@@ -121,7 +115,10 @@ pub fn send_osc_test(
 
     match crate::engine::net_interface::udp_send_socket() {
         Ok(socket) => match socket.send_to(&bytes, &target) {
-            Ok(n) => format!("OK: sent {n} bytes → {target}  ({} args)", message.args.len()),
+            Ok(n) => format!(
+                "OK: sent {n} bytes → {target}  ({} args)",
+                message.args.len()
+            ),
             Err(e) => format!("Error: send_to {target} failed — {e}"),
         },
         Err(e) => format!("Error: socket bind failed — {e}"),
@@ -130,10 +127,7 @@ pub fn send_osc_test(
 
 /// Save a new OSC receive configuration and hot-apply it to the running server.
 #[tauri::command]
-pub fn set_osc_config(
-    config: OscReceiveConfig,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub fn set_osc_config(config: OscReceiveConfig, state: State<'_, AppState>) -> Result<(), String> {
     crate::engine::osc_feedback::apply(
         config.feedback_enabled,
         config.feedback_host.clone(),

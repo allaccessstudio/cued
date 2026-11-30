@@ -101,8 +101,12 @@ impl Cue for MemoCue {
         self.color = color;
     }
 
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
 
     fn state(&self) -> CueState {
         self.state
@@ -305,7 +309,10 @@ mod tests {
         let json = rebuilt.serialize();
 
         assert_eq!(json["name"], "Act 1");
-        assert_eq!(json["memo_text"], "[Unconverted QLab ScriptCue] Fire confetti");
+        assert_eq!(
+            json["memo_text"],
+            "[Unconverted QLab ScriptCue] Fire confetti"
+        );
         assert_eq!(json["cue_type"], "memo");
         assert_eq!(
             rebuilt.memo_text(),

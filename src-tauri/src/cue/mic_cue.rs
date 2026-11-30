@@ -145,9 +145,9 @@ impl MicCue {
             .map(|f| (f.duration_ms as u32, Self::engine_curve(f.curve)))
             .unwrap_or((0, EngineFadeCurve::Linear));
 
-        let vid = context
-            .audio_engine
-            .play_mic_voice(feed_id, in_l, in_r, out_l, out_r, gain, self.pan, fade_ms, curve)?;
+        let vid = context.audio_engine.play_mic_voice(
+            feed_id, in_l, in_r, out_l, out_r, gain, self.pan, fade_ms, curve,
+        )?;
         self.active_voice_id = Some(vid);
         self.action_started_at = Some(Instant::now());
         self.in_pre_wait = false;
@@ -163,20 +163,48 @@ impl Default for MicCue {
 }
 
 impl Cue for MicCue {
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Mic }
-    fn output_patch_id(&self) -> Option<Uuid> { self.output_patch_id }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Mic
+    }
+    fn output_patch_id(&self) -> Option<Uuid> {
+        self.output_patch_id
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
     /// Nothing to pre-load — a Mic Cue captures live input at GO.
     fn load(&mut self, _context: &CueContext) -> Result<()> {
@@ -224,7 +252,9 @@ impl Cue for MicCue {
     fn hard_stop(&mut self, context: &CueContext) -> Result<()> {
         self.in_pre_wait = false;
         if let Some(vid) = self.active_voice_id.take() {
-            context.audio_engine.stop_voice(vid, 0, EngineFadeCurve::Linear)?;
+            context
+                .audio_engine
+                .stop_voice(vid, 0, EngineFadeCurve::Linear)?;
         }
         self.state = CueState::Standby;
         self.started_at = None;
@@ -274,14 +304,28 @@ impl Cue for MicCue {
         !self.in_pre_wait
     }
 
-    fn is_auto_continue_fired(&self) -> bool { self.auto_continue_fired }
-    fn mark_auto_continue_fired(&mut self) { self.auto_continue_fired = true; }
-    fn clear_auto_continue_fired(&mut self) { self.auto_continue_fired = false; }
+    fn is_auto_continue_fired(&self) -> bool {
+        self.auto_continue_fired
+    }
+    fn mark_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = true;
+    }
+    fn clear_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = false;
+    }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     /// A Mic Cue runs until stopped — no fixed duration.
     fn duration(&self) -> Option<Duration> {
@@ -289,15 +333,23 @@ impl Cue for MicCue {
     }
 
     fn elapsed(&self) -> Duration {
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     fn action_elapsed(&self) -> Duration {
-        self.action_started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.action_started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     fn playing_voice_id(&self) -> Option<CueId> {
         self.active_voice_id
@@ -403,7 +455,10 @@ impl CueFactory for MicCueFactory {
             cue.input_patch_id = s.parse().ok();
         }
         if let Some(arr) = value.get("input_channels").and_then(|v| v.as_array()) {
-            cue.input_channels = arr.iter().filter_map(|v| v.as_u64().map(|n| n as u16)).collect();
+            cue.input_channels = arr
+                .iter()
+                .filter_map(|v| v.as_u64().map(|n| n as u16))
+                .collect();
         }
         if let Some(s) = value.get("output_patch_id").and_then(|v| v.as_str()) {
             cue.output_patch_id = s.parse().ok();
@@ -415,16 +470,24 @@ impl CueFactory for MicCueFactory {
             cue.pan = pan as f32;
         }
         if let Some(ms) = value.get("fade_in_ms").and_then(|v| v.as_u64()) {
-            let curve = value.get("fade_in_curve")
+            let curve = value
+                .get("fade_in_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.fade_in = Some(FadeSpec { duration_ms: ms, curve });
+            cue.fade_in = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(ms) = value.get("fade_out_ms").and_then(|v| v.as_u64()) {
-            let curve = value.get("fade_out_curve")
+            let curve = value
+                .get("fade_out_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.fade_out = Some(FadeSpec { duration_ms: ms, curve });
+            cue.fade_out = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(b) = value.get("is_disabled").and_then(|v| v.as_bool()) {
             cue.is_disabled = b;
@@ -477,9 +540,19 @@ mod tests {
         let mut rebuilt = MicCue::new();
         rebuilt.restore_runtime_state(snap);
 
-        assert_eq!(rebuilt.state(), CueState::Running, "stays Running after edit");
-        assert_eq!(rebuilt.playing_voice_id(), expected_voice, "keeps its voice → stoppable");
-        let live = rebuilt.live_audio_params().expect("running voice exposes live params");
+        assert_eq!(
+            rebuilt.state(),
+            CueState::Running,
+            "stays Running after edit"
+        );
+        assert_eq!(
+            rebuilt.playing_voice_id(),
+            expected_voice,
+            "keeps its voice → stoppable"
+        );
+        let live = rebuilt
+            .live_audio_params()
+            .expect("running voice exposes live params");
         assert_eq!(live.voice_id, expected_voice.unwrap());
     }
 }

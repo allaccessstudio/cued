@@ -75,7 +75,9 @@ pub const MIN_PIPEWIRE_LIB: (u32, u32, u32) = (0, 3, 53);
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn pipewire_lib_supported(version: &str) -> bool {
     let mut parts = version.trim().split('.').map(|p| {
-        let digits = p.find(|c: char| !c.is_ascii_digit()).map_or(p, |end| &p[..end]);
+        let digits = p
+            .find(|c: char| !c.is_ascii_digit())
+            .map_or(p, |end| &p[..end]);
         digits.parse::<u32>().ok()
     });
     let mut next = || parts.next().flatten();
@@ -216,7 +218,11 @@ pub fn input_device(id: Option<&str>) -> Result<Resolved> {
 fn resolve(id: Option<&str>, input: bool) -> Result<Resolved> {
     let (active_host, active) = system_host();
     let (kind, target) = route(id, active);
-    let host = if kind == active { active_host } else { host_of(kind)? };
+    let host = if kind == active {
+        active_host
+    } else {
+        host_of(kind)?
+    };
     let what = if input { "input" } else { "output" };
     let device = match target {
         DeviceTarget::Default => if input {
@@ -279,7 +285,11 @@ mod linux {
             return None;
         }
         // SAFETY: non-null, NUL-terminated, 'static (see above).
-        Some(unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned())
+        Some(
+            unsafe { CStr::from_ptr(ptr) }
+                .to_string_lossy()
+                .into_owned(),
+        )
     }
 
     // ── `pw_stream_get_time_n` shim ──────────────────────────────────────
@@ -318,7 +328,11 @@ mod linux {
     /// # Safety
     /// Same contract as libpipewire's `pw_stream_get_time_n`.
     #[no_mangle]
-    pub unsafe extern "C" fn pw_stream_get_time_n(stream: *mut c_void, time: *mut c_void, size: usize) -> c_int {
+    pub unsafe extern "C" fn pw_stream_get_time_n(
+        stream: *mut c_void,
+        time: *mut c_void,
+        size: usize,
+    ) -> c_int {
         let f = GET_TIME_N.load(Ordering::Acquire);
         if f.is_null() {
             return -libc::ENOSYS;
@@ -342,7 +356,9 @@ mod linux {
         }
         static WARNED: AtomicBool = AtomicBool::new(false);
         if !ok && !WARNED.swap(true, Ordering::Relaxed) {
-            log::warn!("libpipewire {version:?} is too old for the native PipeWire host: using ALSA");
+            log::warn!(
+                "libpipewire {version:?} is too old for the native PipeWire host: using ALSA"
+            );
         }
         ok
     }
@@ -391,7 +407,10 @@ mod tests {
         assert_eq!(choose_linux_host(true, Some("alsa")), HostKind::Alsa);
         assert_eq!(choose_linux_host(true, Some(" ALSA ")), HostKind::Alsa);
         // Anything else leaves the automatic choice alone.
-        assert_eq!(choose_linux_host(true, Some("pipewire")), HostKind::PipeWire);
+        assert_eq!(
+            choose_linux_host(true, Some("pipewire")),
+            HostKind::PipeWire
+        );
         assert_eq!(choose_linux_host(true, Some("")), HostKind::PipeWire);
         // Forcing PipeWire cannot conjure a daemon.
         assert_eq!(choose_linux_host(false, Some("pipewire")), HostKind::Alsa);
@@ -399,7 +418,14 @@ mod tests {
 
     #[test]
     fn native_host_needs_libpipewire_0_3_53() {
-        for ok in ["0.3.53", "0.3.65", "1.0.5", "1.4.2", "0.4", "1.2.7-1ubuntu1"] {
+        for ok in [
+            "0.3.53",
+            "0.3.65",
+            "1.0.5",
+            "1.4.2",
+            "0.4",
+            "1.2.7-1ubuntu1",
+        ] {
             assert!(pipewire_lib_supported(ok), "{ok} should be supported");
         }
         // Ubuntu 22.04 ships 0.3.48: no `pw_buffer.requested` yet.
@@ -421,37 +447,66 @@ mod tests {
         let id = "pw:alsa_output.usb-BEHRINGER_UMC404HD_192k-00.pro-output-0";
         assert_eq!(
             route(Some(id), HostKind::PipeWire),
-            (HostKind::PipeWire, DeviceTarget::Id("alsa_output.usb-BEHRINGER_UMC404HD_192k-00.pro-output-0")),
+            (
+                HostKind::PipeWire,
+                DeviceTarget::Id("alsa_output.usb-BEHRINGER_UMC404HD_192k-00.pro-output-0")
+            ),
         );
-        assert_eq!(route(Some("pw:"), HostKind::PipeWire), (HostKind::PipeWire, DeviceTarget::Default));
+        assert_eq!(
+            route(Some("pw:"), HostKind::PipeWire),
+            (HostKind::PipeWire, DeviceTarget::Default)
+        );
     }
 
     #[test]
     fn pipewire_host_maps_default_pcms_to_the_session_default() {
         // "default" is the System Default entry; "pipewire" a pre-native ALSA id.
         for id in ["default", "pipewire"] {
-            assert_eq!(route(Some(id), HostKind::PipeWire), (HostKind::PipeWire, DeviceTarget::Default));
+            assert_eq!(
+                route(Some(id), HostKind::PipeWire),
+                (HostKind::PipeWire, DeviceTarget::Default)
+            );
         }
     }
 
     #[test]
     fn pipewire_host_hands_raw_alsa_ids_to_alsa() {
         let id = "hw:CARD=UMC404HD,DEV=0";
-        assert_eq!(route(Some(id), HostKind::PipeWire), (HostKind::Alsa, DeviceTarget::Id(id)));
+        assert_eq!(
+            route(Some(id), HostKind::PipeWire),
+            (HostKind::Alsa, DeviceTarget::Id(id))
+        );
     }
 
     #[test]
     fn alsa_fallback_opens_nodes_on_the_default_pcm() {
-        assert_eq!(route(Some("pw:alsa_output.pci-0000_00_1f.3"), HostKind::Alsa), (HostKind::Alsa, DeviceTarget::Default));
-        assert_eq!(route(Some("default"), HostKind::Alsa), (HostKind::Alsa, DeviceTarget::Default));
-        assert_eq!(route(Some("hw:0,0"), HostKind::Alsa), (HostKind::Alsa, DeviceTarget::Id("hw:0,0")));
+        assert_eq!(
+            route(Some("pw:alsa_output.pci-0000_00_1f.3"), HostKind::Alsa),
+            (HostKind::Alsa, DeviceTarget::Default)
+        );
+        assert_eq!(
+            route(Some("default"), HostKind::Alsa),
+            (HostKind::Alsa, DeviceTarget::Default)
+        );
+        assert_eq!(
+            route(Some("hw:0,0"), HostKind::Alsa),
+            (HostKind::Alsa, DeviceTarget::Id("hw:0,0"))
+        );
     }
 
     #[test]
     fn system_host_ids_pass_through_untouched() {
         // WASAPI endpoint ids and CoreAudio UIDs are opaque; "default" is not special.
-        for id in ["{0.0.0.00000000}.{guid}", "BuiltInSpeakerDevice", "default", "pw:x"] {
-            assert_eq!(route(Some(id), HostKind::System), (HostKind::System, DeviceTarget::Id(id)));
+        for id in [
+            "{0.0.0.00000000}.{guid}",
+            "BuiltInSpeakerDevice",
+            "default",
+            "pw:x",
+        ] {
+            assert_eq!(
+                route(Some(id), HostKind::System),
+                (HostKind::System, DeviceTarget::Id(id))
+            );
         }
     }
 
@@ -460,11 +515,20 @@ mod tests {
         let node = Some("pw:alsa_output.usb-BEHRINGER_UMC404HD_192k-00.pro-output-0");
         assert!(pins_pipewire_node(HostKind::PipeWire, node));
         // The session default follows WirePlumber's choice: nothing to lose.
-        for id in [None, Some(""), Some("default"), Some("pipewire"), Some("pw:")] {
+        for id in [
+            None,
+            Some(""),
+            Some("default"),
+            Some("pipewire"),
+            Some("pw:"),
+        ] {
             assert!(!pins_pipewire_node(HostKind::PipeWire, id), "{id:?}");
         }
         // A raw PCM opens through ALSA, which reports its loss itself.
-        assert!(!pins_pipewire_node(HostKind::PipeWire, Some("hw:CARD=PCH,DEV=0")));
+        assert!(!pins_pipewire_node(
+            HostKind::PipeWire,
+            Some("hw:CARD=PCH,DEV=0")
+        ));
         // Without the native host a `pw:` id plays on the ALSA default.
         assert!(!pins_pipewire_node(HostKind::Alsa, node));
         assert!(!pins_pipewire_node(HostKind::System, node));
@@ -483,7 +547,10 @@ mod tests {
         let node = "alsa_output.pci-0000_00_1f.3.analog-stereo";
         let stored = cued_device_id(HostKind::PipeWire, node);
         assert_eq!(stored, format!("pw:{node}"));
-        assert_eq!(route(Some(&stored), HostKind::PipeWire), (HostKind::PipeWire, DeviceTarget::Id(node)));
+        assert_eq!(
+            route(Some(&stored), HostKind::PipeWire),
+            (HostKind::PipeWire, DeviceTarget::Id(node))
+        );
     }
 
     #[test]
@@ -491,14 +558,23 @@ mod tests {
         for node in PW_DEFAULT_NODES {
             let stored = cued_device_id(HostKind::PipeWire, node);
             assert_eq!(stored, "default");
-            assert_eq!(route(Some(&stored), HostKind::PipeWire), (HostKind::PipeWire, DeviceTarget::Default));
+            assert_eq!(
+                route(Some(&stored), HostKind::PipeWire),
+                (HostKind::PipeWire, DeviceTarget::Default)
+            );
         }
     }
 
     #[test]
     fn alsa_and_system_ids_store_verbatim() {
-        assert_eq!(cued_device_id(HostKind::Alsa, "hw:CARD=PCH,DEV=0"), "hw:CARD=PCH,DEV=0");
-        assert_eq!(cued_device_id(HostKind::System, "{0.0.0.00000000}"), "{0.0.0.00000000}");
+        assert_eq!(
+            cued_device_id(HostKind::Alsa, "hw:CARD=PCH,DEV=0"),
+            "hw:CARD=PCH,DEV=0"
+        );
+        assert_eq!(
+            cued_device_id(HostKind::System, "{0.0.0.00000000}"),
+            "{0.0.0.00000000}"
+        );
     }
 
     #[test]

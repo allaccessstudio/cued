@@ -12,7 +12,8 @@ use crate::cue::light_cue::ParamTarget;
 use crate::engine::dmx_engine::{ChannelWidth, DmxSnapshot};
 use crate::engine::dmx_sink::UniverseOutput;
 use crate::engine::fixture::{
-    builtin_fixture_types, find_conflicts, FixtureConflict, FixtureGroup, FixtureType, PatchedFixture,
+    builtin_fixture_types, find_conflicts, FixtureConflict, FixtureGroup, FixtureType,
+    PatchedFixture,
 };
 use crate::engine::DmxEngine;
 use crate::state::AppState;
@@ -30,7 +31,10 @@ pub fn snapshot_dto(engine: &DmxEngine) -> Vec<DmxUniverseSnapshot> {
     let mut out: Vec<DmxUniverseSnapshot> = engine
         .snapshot()
         .into_iter()
-        .map(|(universe, data)| DmxUniverseSnapshot { universe, channels: data.to_vec() })
+        .map(|(universe, data)| DmxUniverseSnapshot {
+            universe,
+            channels: data.to_vec(),
+        })
         .collect();
     out.sort_by_key(|s| s.universe);
     out
@@ -189,11 +193,17 @@ pub fn dmx_test_fixture(
 ) -> Result<(), String> {
     let id: Uuid = fixture_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let ws = state.workspace.lock().map_err(|e| e.to_string())?;
-    let fixture = ws.fixtures.iter().find(|f| f.id == id).ok_or("Fixture not found")?;
+    let fixture = ws
+        .fixtures
+        .iter()
+        .find(|f| f.id == id)
+        .ok_or("Fixture not found")?;
     for (i, param) in fixture.fixture_type.parameters.iter().enumerate() {
         if let Some((universe, channel, width)) = fixture.resolve_channel(i) {
             let value = if on { param.kind.identify_value() } else { 0.0 };
-            state.dmx_engine.set_channel(universe, channel, width, value);
+            state
+                .dmx_engine
+                .set_channel(universe, channel, width, value);
         }
     }
     Ok(())
@@ -204,8 +214,15 @@ pub fn dmx_test_fixture(
 // ---------------------------------------------------------------------------
 
 /// Read one channel's normalised value `[0, 1]` from a universe snapshot.
-fn read_norm_from_snapshot(snap: &DmxSnapshot, universe: u16, channel: u16, width: ChannelWidth) -> f64 {
-    let Some(buf) = snap.get(&universe) else { return 0.0 };
+fn read_norm_from_snapshot(
+    snap: &DmxSnapshot,
+    universe: u16,
+    channel: u16,
+    width: ChannelWidth,
+) -> f64 {
+    let Some(buf) = snap.get(&universe) else {
+        return 0.0;
+    };
     let i = channel as usize;
     match width {
         ChannelWidth::Bit8 => *buf.get(i).unwrap_or(&0) as f64 / 255.0,
@@ -228,9 +245,15 @@ pub fn dmx_set_fixture_param(
 ) -> Result<(), String> {
     let id: Uuid = fixture_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let ws = state.workspace.lock().map_err(|e| e.to_string())?;
-    let fixture = ws.fixtures.iter().find(|f| f.id == id).ok_or("Fixture not found")?;
+    let fixture = ws
+        .fixtures
+        .iter()
+        .find(|f| f.id == id)
+        .ok_or("Fixture not found")?;
     if let Some((universe, channel, width)) = fixture.resolve_channel(param_index) {
-        state.dmx_engine.set_channel(universe, channel, width, value);
+        state
+            .dmx_engine
+            .set_channel(universe, channel, width, value);
     }
     Ok(())
 }
@@ -290,10 +313,7 @@ pub fn add_fixture_group(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
 ) -> Result<FixtureGroup, String> {
-    let ids: Vec<Uuid> = fixture_ids
-        .iter()
-        .filter_map(|s| s.parse().ok())
-        .collect();
+    let ids: Vec<Uuid> = fixture_ids.iter().filter_map(|s| s.parse().ok()).collect();
     let group = FixtureGroup::new(label, ids);
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     ws.fixture_groups.push(group.clone());

@@ -33,10 +33,16 @@ pub struct CueIssue {
 
 impl CueIssue {
     pub fn error(message: impl Into<String>) -> Self {
-        Self { severity: Severity::Error, message: message.into() }
+        Self {
+            severity: Severity::Error,
+            message: message.into(),
+        }
     }
     pub fn warning(message: impl Into<String>) -> Self {
-        Self { severity: Severity::Warning, message: message.into() }
+        Self {
+            severity: Severity::Warning,
+            message: message.into(),
+        }
     }
 }
 
@@ -93,18 +99,24 @@ mod tests {
 
     #[test]
     fn a_cue_on_the_main_output_is_never_flagged() {
-        assert!(context_with_outputs(&[]).missing_output_issue(None).is_none());
+        assert!(context_with_outputs(&[])
+            .missing_output_issue(None)
+            .is_none());
     }
 
     #[test]
     fn a_cue_on_an_existing_output_is_fine() {
         let id = Uuid::new_v4();
-        assert!(context_with_outputs(&[id]).missing_output_issue(Some(id)).is_none());
+        assert!(context_with_outputs(&[id])
+            .missing_output_issue(Some(id))
+            .is_none());
     }
 
     #[test]
     fn a_cue_on_a_deleted_output_is_an_error() {
-        let issue = context_with_outputs(&[]).missing_output_issue(Some(Uuid::new_v4())).unwrap();
+        let issue = context_with_outputs(&[])
+            .missing_output_issue(Some(Uuid::new_v4()))
+            .unwrap();
         assert_eq!(issue.severity, Severity::Error);
     }
 }

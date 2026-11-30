@@ -6,7 +6,10 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     engine::device_manager::DeviceInfo,
-    preferences::{AppPreferences, AudioPreferences, DisplayPreferences, GeneralPreferences, MachineAudioConfig},
+    preferences::{
+        AppPreferences, AudioPreferences, DisplayPreferences, GeneralPreferences,
+        MachineAudioConfig,
+    },
     state::AppState,
 };
 
@@ -30,10 +33,7 @@ pub fn get_available_backends() -> Vec<String> {
     #[cfg(target_os = "windows")]
     {
         #[allow(unused_mut)]
-        let mut backends = vec![
-            "wasapi_shared".to_string(),
-            "wasapi_exclusive".to_string(),
-        ];
+        let mut backends = vec!["wasapi_shared".to_string(), "wasapi_exclusive".to_string()];
         #[cfg(feature = "asio-support")]
         if asio_drivers_installed() {
             backends.push("asio".to_string());
@@ -113,7 +113,10 @@ pub fn update_machine_audio_config(
 
     // Record this as the operator's desired device (clears any auto-fallback +
     // its banner) and re-open the stream on it.
-    state.audio_engine.apply_user_config(&config).map_err(|e| e.to_string())?;
+    state
+        .audio_engine
+        .apply_user_config(&config)
+        .map_err(|e| e.to_string())?;
     crate::health::clear("audio-device");
 
     let new_buffer_size = config.buffer_size;
@@ -287,21 +290,23 @@ pub fn update_display_preferences(
     let (font, font_size, position, margin, show_floating) = {
         let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
         // Preserve output_screen (managed by set_output_screen).
-        ws.preferences.display.theme             = prefs.theme;
+        ws.preferences.display.theme = prefs.theme;
         ws.preferences.display.show_output_timer = prefs.show_output_timer;
-        ws.preferences.display.timer_floating    = prefs.timer_floating;
-        ws.preferences.display.timer_count_down    = prefs.timer_count_down;
-        ws.preferences.display.timer_show_ms       = prefs.timer_show_ms;
-        ws.preferences.display.timer_font          = prefs.timer_font;
-        ws.preferences.display.timer_font_size     = prefs.timer_font_size;
-        ws.preferences.display.timer_position      = prefs.timer_position;
-        ws.preferences.display.timer_margin        = prefs.timer_margin;
-        ws.preferences.display.cue_color_style     = prefs.cue_color_style;
-        ws.preferences.display.timer_output        = prefs.timer_output;
+        ws.preferences.display.timer_floating = prefs.timer_floating;
+        ws.preferences.display.timer_count_down = prefs.timer_count_down;
+        ws.preferences.display.timer_show_ms = prefs.timer_show_ms;
+        ws.preferences.display.timer_font = prefs.timer_font;
+        ws.preferences.display.timer_font_size = prefs.timer_font_size;
+        ws.preferences.display.timer_position = prefs.timer_position;
+        ws.preferences.display.timer_margin = prefs.timer_margin;
+        ws.preferences.display.cue_color_style = prefs.cue_color_style;
+        ws.preferences.display.timer_output = prefs.timer_output;
         ws.mark_modified();
         // The timer may have moved to another output: no need to wait for the
         // event loop's next sync.
-        state.output_engine.sync_outputs_config(&ws.outputs_config());
+        state
+            .output_engine
+            .sync_outputs_config(&ws.outputs_config());
         (
             ws.preferences.display.timer_font.clone(),
             ws.preferences.display.timer_font_size,
@@ -311,8 +316,12 @@ pub fn update_display_preferences(
         )
     };
 
-    state.output_engine.set_timer_style(&font, font_size, position, margin);
-    state.output_engine.set_floating_timer_visible(show_floating);
+    state
+        .output_engine
+        .set_timer_style(&font, font_size, position, margin);
+    state
+        .output_engine
+        .set_floating_timer_visible(show_floating);
     // Clear any active preview — live cue timer takes over from here.
     state.output_engine.set_timer_preview(None);
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
@@ -334,7 +343,9 @@ pub fn preview_output_timer(
     text: Option<String>,
     state: tauri::State<'_, crate::state::AppState>,
 ) -> Result<(), String> {
-    state.output_engine.set_timer_style(&font, font_size, position, margin);
+    state
+        .output_engine
+        .set_timer_style(&font, font_size, position, margin);
     state.output_engine.set_timer_preview(text);
     Ok(())
 }
@@ -354,8 +365,7 @@ pub fn list_system_fonts() -> Vec<String> {
     #[cfg(target_os = "windows")]
     {
         use windows_sys::Win32::Graphics::Gdi::{
-            CreateCompatibleDC, DeleteDC, EnumFontFamiliesExW,
-            LOGFONTW, TEXTMETRICW,
+            CreateCompatibleDC, DeleteDC, EnumFontFamiliesExW, LOGFONTW, TEXTMETRICW,
         };
 
         unsafe extern "system" fn enum_cb(
@@ -396,7 +406,11 @@ pub fn list_system_fonts() -> Vec<String> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let output = match std::process::Command::new("fc-list").arg(":").arg("family").output() {
+        let output = match std::process::Command::new("fc-list")
+            .arg(":")
+            .arg("family")
+            .output()
+        {
             Ok(o) if o.status.success() => o,
             _ => return Vec::new(),
         };
@@ -491,7 +505,11 @@ pub fn test_audio_device(
     // For WASAPI: open a temporary independent stream on the selected device.
     // Everything is done inside a thread so cpal's Stream (which contains raw
     // Win32 handles) never crosses a thread boundary.
-    let device_id_opt = if device_id.is_empty() { None } else { Some(device_id) };
+    let device_id_opt = if device_id.is_empty() {
+        None
+    } else {
+        Some(device_id)
+    };
     play_beep_on_device(device_id_opt);
     Ok(())
 }
@@ -514,8 +532,18 @@ fn play_beep_on_device(device_name: Option<String>) {
         use crate::engine::audio_host;
         let resolved = audio_host::output_device(device_name.as_deref())
             .or_else(|_| audio_host::output_device(None));
-        let Ok(audio_host::Resolved { host: _host, device, .. }) = resolved else { return };
-        let config = match device.default_output_config() { Ok(c) => c, Err(_) => return };
+        let Ok(audio_host::Resolved {
+            host: _host,
+            device,
+            ..
+        }) = resolved
+        else {
+            return;
+        };
+        let config = match device.default_output_config() {
+            Ok(c) => c,
+            Err(_) => return,
+        };
 
         let sample_rate = config.sample_rate();
         let channels = config.channels() as usize;
@@ -533,7 +561,9 @@ fn play_beep_on_device(device_name: Option<String>) {
             },
             |_| {},
             None,
-        ) else { return };
+        ) else {
+            return;
+        };
 
         if stream.play().is_ok() {
             std::thread::sleep(std::time::Duration::from_millis(600));
@@ -566,9 +596,15 @@ fn build_beep(sample_rate: u32, channels: usize) -> Vec<f32> {
     for i in 0..n_frames {
         let t = i as f32 / sample_rate as f32;
         let mut amp = (2.0 * PI * 440.0 * t).sin() * 0.4;
-        if i < fade { amp *= i as f32 / fade as f32; }
-        if i >= n_frames - fade { amp *= (n_frames - i) as f32 / fade as f32; }
-        for _ in 0..channels { buf.push(amp); }
+        if i < fade {
+            amp *= i as f32 / fade as f32;
+        }
+        if i >= n_frames - fade {
+            amp *= (n_frames - i) as f32 / fade as f32;
+        }
+        for _ in 0..channels {
+            buf.push(amp);
+        }
     }
     buf
 }

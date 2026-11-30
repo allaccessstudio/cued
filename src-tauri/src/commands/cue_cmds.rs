@@ -9,7 +9,8 @@ use uuid::Uuid;
 use crate::{
     cue::{
         decoded_audio::{
-            apply_decoded_audio, apply_decoded_audio_to_copy, assign_fresh_ids, collect_decoded_audio,
+            apply_decoded_audio, apply_decoded_audio_to_copy, assign_fresh_ids,
+            collect_decoded_audio,
         },
         traits::Cue,
         types::{ContinueMode, CueColor, CueState, CueType, GroupMode},
@@ -149,16 +150,18 @@ impl PatchTable<'_> {
             Some(id) => Some(name_of(id)),
             // No explicit patch: audio-producing cues use the default patch.
             None => match cue.cue_type() {
-                CueType::Audio | CueType::Video | CueType::Mic => {
-                    self.default_id.map(name_of)
-                }
+                CueType::Audio | CueType::Video | CueType::Mic => self.default_id.map(name_of),
                 _ => None,
             },
         }
     }
 }
 
-fn summarise(cue: &dyn Cue, workspace_dir: Option<&std::path::Path>, patches: &PatchTable) -> CueSummary {
+fn summarise(
+    cue: &dyn Cue,
+    workspace_dir: Option<&std::path::Path>,
+    patches: &PatchTable,
+) -> CueSummary {
     let warning_message = check_warning(cue);
     CueSummary {
         output_patch_name: patches.name_for(cue),
@@ -173,7 +176,9 @@ fn summarise(cue: &dyn Cue, workspace_dir: Option<&std::path::Path>, patches: &P
         pre_wait_ms: cue.pre_wait().as_millis() as u64,
         post_wait_ms: cue.post_wait().as_millis() as u64,
         duration_ms: cue.duration().map(|d| d.as_millis() as u64),
-        file_path: cue.media_file_path().map(|p| p.to_string_lossy().into_owned()),
+        file_path: cue
+            .media_file_path()
+            .map(|p| p.to_string_lossy().into_owned()),
         memo_text: cue.memo_text().map(str::to_string),
         is_loading: false,
         is_disabled: cue.is_disabled(),
@@ -183,7 +188,9 @@ fn summarise(cue: &dyn Cue, workspace_dir: Option<&std::path::Path>, patches: &P
         warning_message,
         file_duration_ms: cue.file_duration().map(|d| d.as_millis() as u64),
         children: cue.child_cues().map(|ch| {
-            ch.iter().map(|c| summarise(c.as_ref(), workspace_dir, patches)).collect()
+            ch.iter()
+                .map(|c| summarise(c.as_ref(), workspace_dir, patches))
+                .collect()
         }),
         group_mode: cue.group_mode(),
         playlist_loop: cue.playlist_loop(),
@@ -201,7 +208,11 @@ pub fn get_all_cues(state: State<'_, AppState>) -> Result<Vec<CueSummary>, Strin
     let ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let loading = state.loading_cues.lock().map_err(|e| e.to_string())?;
     let cue_list = ws.active_cue_list().ok_or("No active cue list")?;
-    let ws_dir = ws.file_path.as_ref().and_then(|p| p.parent()).map(|p| p.to_owned());
+    let ws_dir = ws
+        .file_path
+        .as_ref()
+        .and_then(|p| p.parent())
+        .map(|p| p.to_owned());
     let ws_dir_ref = ws_dir.as_deref();
     let patch_table = PatchTable {
         patches: &ws.output_patches,
@@ -303,7 +314,9 @@ pub fn move_cue(
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
-    cue_list.move_cue(&id, new_position).map_err(|e| e.to_string())?;
+    cue_list
+        .move_cue(&id, new_position)
+        .map_err(|e| e.to_string())?;
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())
 }
@@ -331,7 +344,9 @@ pub fn remove_cues(
             stop_if_live(cue, &state, stop_fade_ms);
         }
     }
-    cue_list.remove_many_anywhere(&ids).map_err(|e| e.to_string())?;
+    cue_list
+        .remove_many_anywhere(&ids)
+        .map_err(|e| e.to_string())?;
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())
 }
@@ -356,7 +371,9 @@ pub fn move_cues(
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
-    cue_list.move_before(&ids, before_id).map_err(|e| e.to_string())?;
+    cue_list
+        .move_before(&ids, before_id)
+        .map_err(|e| e.to_string())?;
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())
 }
@@ -489,7 +506,9 @@ pub fn duplicate_cues(
         let cue_list = ws.active_cue_list().ok_or("No active cue list")?;
         ids.iter()
             .map(|id| {
-                let cue = cue_list.get_recursive(id).ok_or_else(|| format!("Cue {id:?} not found"))?;
+                let cue = cue_list
+                    .get_recursive(id)
+                    .ok_or_else(|| format!("Cue {id:?} not found"))?;
                 let mut j = cue.serialize();
                 let new_to_old = assign_fresh_ids(&mut j);
                 Ok((*id, j, collect_decoded_audio(cue), new_to_old))
@@ -536,7 +555,14 @@ pub fn update_cue(
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
-    apply_cue_properties(&state, &registry, &mut ws, id, &properties, MergePolicy::AllKeys)?;
+    apply_cue_properties(
+        &state,
+        &registry,
+        &mut ws,
+        id,
+        &properties,
+        MergePolicy::AllKeys,
+    )?;
 
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())
@@ -600,18 +626,22 @@ pub(super) fn apply_cue_properties(
     // Serialise → merge → rebuild, working recursively so child cues inside
     // groups can also be updated from the inspector.
     let (json, preserved_audio, runtime) = {
-        let cue = cue_list
-            .get_mut_recursive(&id)
-            .ok_or("Cue not found")?;
+        let cue = cue_list.get_mut_recursive(&id).ok_or("Cue not found")?;
         let mut json = cue.serialize();
-        let old_file_path = json.get("file_path").and_then(|v| v.as_str()).map(|s| s.to_string());
+        let old_file_path = json
+            .get("file_path")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
 
         let merged = merge_properties(&mut json, properties, policy);
         if !merged && policy == MergePolicy::KnownKeysOnly {
             return Ok(false);
         }
 
-        let new_file_path = json.get("file_path").and_then(|v| v.as_str()).map(|s| s.to_string());
+        let new_file_path = json
+            .get("file_path")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
         let mut preserved_audio = collect_decoded_audio(cue);
         if old_file_path != new_file_path {
             preserved_audio.remove(&id);
@@ -625,7 +655,10 @@ pub(super) fn apply_cue_properties(
     new_cue.restore_runtime_state(runtime);
     // Only now that the rebuild succeeded may the old instance give up what
     // its run still needs (a Fade's targets and crossfade).
-    if let Some(extra) = cue_list.get_mut_recursive(&id).and_then(|old| old.take_runtime_extra()) {
+    if let Some(extra) = cue_list
+        .get_mut_recursive(&id)
+        .and_then(|old| old.take_runtime_extra())
+    {
         new_cue.restore_runtime_extra(extra);
     }
     // Push live level/pan changes to the cue's currently-playing voice so an
@@ -742,7 +775,9 @@ fn compute_waveform_bins(samples: &[f32], channels: usize, bins: usize) -> (Vec<
     let mut rms = Vec::with_capacity(bins);
     for i in 0..bins {
         let start = (i * total_frames) / bins;
-        let end = (((i + 1) * total_frames) / bins).max(start + 1).min(total_frames);
+        let end = (((i + 1) * total_frames) / bins)
+            .max(start + 1)
+            .min(total_frames);
         let mut peak = 0.0f32;
         let mut sum_sq = 0.0f64;
         let mut count = 0usize;
@@ -758,7 +793,11 @@ fn compute_waveform_bins(samples: &[f32], channels: usize, bins: usize) -> (Vec<
             }
         }
         peaks.push(peak);
-        rms.push(if count > 0 { (sum_sq / count as f64).sqrt() as f32 } else { 0.0 });
+        rms.push(if count > 0 {
+            (sum_sq / count as f64).sqrt() as f32
+        } else {
+            0.0
+        });
     }
     (peaks, rms)
 }
@@ -815,9 +854,15 @@ pub fn set_live_level(
 ) -> Result<(), String> {
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let ws = state.workspace.lock().map_err(|e| e.to_string())?;
-    let Some(cue_list) = ws.active_cue_list() else { return Ok(()) };
-    let Some(cue) = cue_list.get_recursive(&id) else { return Ok(()) };
-    let Some(params) = cue.live_audio_params() else { return Ok(()) };
+    let Some(cue_list) = ws.active_cue_list() else {
+        return Ok(());
+    };
+    let Some(cue) = cue_list.get_recursive(&id) else {
+        return Ok(());
+    };
+    let Some(params) = cue.live_audio_params() else {
+        return Ok(());
+    };
 
     // A Video Cue reports its visual voice; the sound is on the paired one.
     let voice = state
@@ -846,9 +891,15 @@ pub fn set_live_crosspoint(
 ) -> Result<(), String> {
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let ws = state.workspace.lock().map_err(|e| e.to_string())?;
-    let Some(cue_list) = ws.active_cue_list() else { return Ok(()) };
-    let Some(cue) = cue_list.get_recursive(&id) else { return Ok(()) };
-    let Some(params) = cue.live_audio_params() else { return Ok(()) };
+    let Some(cue_list) = ws.active_cue_list() else {
+        return Ok(());
+    };
+    let Some(cue) = cue_list.get_recursive(&id) else {
+        return Ok(());
+    };
+    let Some(params) = cue.live_audio_params() else {
+        return Ok(());
+    };
 
     // Resolve the column onto the patch channel, exactly as the GO path does.
     let patch_channels: Vec<u16> = cue
@@ -868,7 +919,12 @@ pub fn set_live_crosspoint(
         .unwrap_or(params.voice_id);
     state
         .audio_engine
-        .set_voice_crosspoint(voice, input, device, crate::cue::types::db_to_linear(gain_db) as f32)
+        .set_voice_crosspoint(
+            voice,
+            input,
+            device,
+            crate::cue::types::db_to_linear(gain_db) as f32,
+        )
         .map_err(|e| e.to_string())
 }
 
@@ -880,10 +936,7 @@ pub fn set_live_crosspoint(
 ///
 /// Errors if the audio has not been decoded yet or if the file is silent.
 #[tauri::command]
-pub fn get_normalize_db(
-    cue_id: String,
-    state: State<'_, AppState>,
-) -> Result<f64, String> {
+pub fn get_normalize_db(cue_id: String, state: State<'_, AppState>) -> Result<f64, String> {
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     let samples = {
@@ -928,7 +981,9 @@ pub(super) fn stop_if_live(cue: &mut dyn Cue, state: &AppState, stop_fade_ms: u3
 /// = video looping with Loop unchecked).  The cached duration is cleared
 /// too so a stale length never outlives the file it measured.
 fn set_file_path_resetting_clip(json: &mut serde_json::Value, file_path: &str) {
-    let Some(obj) = json.as_object_mut() else { return };
+    let Some(obj) = json.as_object_mut() else {
+        return;
+    };
     let changed = obj.get("file_path").and_then(|v| v.as_str()) != Some(file_path);
     obj.insert("file_path".to_string(), serde_json::json!(file_path));
     if changed {
@@ -1017,7 +1072,8 @@ pub fn set_audio_file(
             match decoded {
                 Ok(shared) => {
                     let duration = shared.duration();
-                    let (samples, channels, sample_rate) = (shared.samples, shared.channels, shared.sample_rate);
+                    let (samples, channels, sample_rate) =
+                        (shared.samples, shared.channels, shared.sample_rate);
                     // Brief lock: store the decoded data in whichever list contains the cue.
                     // We search all lists (not just the active one) because the user may
                     // have switched cue lists while the background decode was running.
@@ -1030,7 +1086,10 @@ pub fn set_audio_file(
                                     // running — don't let a stale result win.
                                     if super::cue_file_path_still(cue, &file_path_buf) {
                                         cue.accept_preloaded_audio(
-                                            samples, channels, sample_rate, duration,
+                                            samples,
+                                            channels,
+                                            sample_rate,
+                                            duration,
                                         );
                                     }
                                     break 'store;
@@ -1055,10 +1114,13 @@ pub fn set_audio_file(
                     // that will silently no-op at GO stays visible until fixed.
                     super::surface_decode_failure(id, &file_path_buf);
                     let _ = app_handle2.emit("workspace-modified", serde_json::json!({}));
-                    let _ = app_handle2.emit("cue-load-error", serde_json::json!({
-                        "cue_id": id.to_string(),
-                        "error": e.to_string(),
-                    }));
+                    let _ = app_handle2.emit(
+                        "cue-load-error",
+                        serde_json::json!({
+                            "cue_id": id.to_string(),
+                            "error": e.to_string(),
+                        }),
+                    );
                 }
             }
         })
@@ -1094,7 +1156,10 @@ pub fn preview_cue(
             .extract_decoded_audio()
             .ok_or("Audio not loaded yet — assign a file first")?;
         let json = cue.serialize();
-        let volume_db = json.get("volume_db").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let volume_db = json
+            .get("volume_db")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
         let pan = json.get("pan").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         (samples, channels, sample_rate, volume_db, pan)
         // workspace lock released here
@@ -1114,12 +1179,17 @@ pub fn preview_cue(
     if let Some(end) = end_ms {
         let end_frame = (end as f64 / 1000.0 * sample_rate as f64) as u64;
         // SAFETY: written once before play_voice(); no RT thread has the voice yet.
-        unsafe { *voice.inner.end_frame.get() = Some(end_frame); }
+        unsafe {
+            *voice.inner.end_frame.get() = Some(end_frame);
+        }
     }
     if let Some(start) = start_ms {
         let start_frame = (start as f64 / 1000.0 * sample_rate as f64) as u64;
         voice.frame_pos.store(start_frame, Ordering::Relaxed);
-        voice.inner.loop_start_frame.store(start_frame, Ordering::Relaxed);
+        voice
+            .inner
+            .loop_start_frame
+            .store(start_frame, Ordering::Relaxed);
     }
 
     let voice_id = state
@@ -1303,7 +1373,9 @@ pub fn identify_output_screen(
         "{{\\an5\\fs140\\bord6\\1c&H00FFFFFF&\\3c&H00000000&}}{screen_label}\\N{{\\fs42}}{}",
         engine.output_name(output),
     );
-    engine.identify_screen(output, screen_index, &ass).map_err(|e| e.to_string())?;
+    engine
+        .identify_screen(output, screen_index, &ass)
+        .map_err(|e| e.to_string())?;
 
     std::thread::Builder::new()
         .name("cued-identify-screen".into())
@@ -1557,7 +1629,9 @@ pub fn set_group_mode(
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
-    let cue = cue_list.get_mut_recursive(&id).ok_or("Group cue not found")?;
+    let cue = cue_list
+        .get_mut_recursive(&id)
+        .ok_or("Group cue not found")?;
     cue.set_group_mode(group_mode);
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())
@@ -1576,7 +1650,9 @@ pub fn set_playlist_loop(
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
-    let cue = cue_list.get_mut_recursive(&id).ok_or("Group cue not found")?;
+    let cue = cue_list
+        .get_mut_recursive(&id)
+        .ok_or("Group cue not found")?;
     cue.set_playlist_loop(loop_on);
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())
@@ -1704,9 +1780,7 @@ mod tests {
 
     #[test]
     fn waveform_bins_rms_never_exceeds_peak() {
-        let samples: Vec<f32> = (0..4800)
-            .map(|i| (i as f32 * 0.13).sin() * 0.8)
-            .collect();
+        let samples: Vec<f32> = (0..4800).map(|i| (i as f32 * 0.13).sin() * 0.8).collect();
         let (peaks, rms) = compute_waveform_bins(&samples, 2, 40);
         assert_eq!(peaks.len(), 40);
         assert_eq!(rms.len(), 40);
@@ -1726,7 +1800,10 @@ mod tests {
             assert!((p - 1.0).abs() < 0.01, "peak {p}");
         }
         for r in &rms {
-            assert!((r - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.01, "rms {r}");
+            assert!(
+                (r - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.01,
+                "rms {r}"
+            );
         }
     }
 

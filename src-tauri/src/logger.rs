@@ -85,13 +85,18 @@ impl Log for CuedLogger {
             message: record.args().to_string(),
         };
 
-        eprintln!("[{}] {:5} {}: {}", line.ts, line.level, line.target, line.message);
+        eprintln!(
+            "[{}] {:5} {}: {}",
+            line.ts, line.level, line.target, line.message
+        );
 
         if let Some(m) = FILE.get() {
             if let Ok(mut guard) = m.lock() {
                 if let Some(f) = guard.as_mut() {
                     let _ = writeln!(
-                        f, "{} {:5} {} {}", line.ts, line.level, line.target, line.message
+                        f,
+                        "{} {:5} {} {}",
+                        line.ts, line.level, line.target, line.message
                     );
                 }
             }
@@ -147,7 +152,11 @@ fn open_log_file() -> Option<File> {
             let _ = std::fs::rename(&path, dir.join("cued.log.1"));
         }
     }
-    OpenOptions::new().create(true).append(true).open(&path).ok()
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .ok()
 }
 
 /// The most recent `limit` log lines, oldest first.
@@ -206,13 +215,29 @@ mod tests {
 
     #[test]
     fn cued_records_follow_configured_level() {
-        assert!(record_allowed("cued_lib::cue", Level::Info, LevelFilter::Info));
-        assert!(!record_allowed("cued_lib::cue", Level::Debug, LevelFilter::Info));
+        assert!(record_allowed(
+            "cued_lib::cue",
+            Level::Info,
+            LevelFilter::Info
+        ));
+        assert!(!record_allowed(
+            "cued_lib::cue",
+            Level::Debug,
+            LevelFilter::Info
+        ));
     }
 
     #[test]
     fn other_deps_keep_warnings() {
-        assert!(record_allowed("wgpu_core::device", Level::Warn, LevelFilter::Info));
-        assert!(!record_allowed("wgpu_core::device", Level::Info, LevelFilter::Info));
+        assert!(record_allowed(
+            "wgpu_core::device",
+            Level::Warn,
+            LevelFilter::Info
+        ));
+        assert!(!record_allowed(
+            "wgpu_core::device",
+            Level::Info,
+            LevelFilter::Info
+        ));
     }
 }

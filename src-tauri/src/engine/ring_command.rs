@@ -111,7 +111,11 @@ pub enum AudioCommand {
     Play { voice_id: VoiceId },
     /// Stop a playing voice.  If `fade_ms` is non-zero, apply a soft fade-out
     /// with the given curve before silencing.
-    Stop { voice_id: VoiceId, fade_ms: u32, fade_curve: FadeCurve },
+    Stop {
+        voice_id: VoiceId,
+        fade_ms: u32,
+        fade_curve: FadeCurve,
+    },
     /// Pause a playing voice.
     Pause { voice_id: VoiceId },
     /// Resume a paused voice.
@@ -130,12 +134,20 @@ pub enum AudioCommand {
     /// Release the target voice's current slice loop (QLab Devamp): the pass
     /// in progress finishes, then playback continues into the next slice —
     /// or stops at the slice boundary when `stop_at_end` is set.
-    Devamp { voice_id: VoiceId, stop_at_end: bool },
+    Devamp {
+        voice_id: VoiceId,
+        stop_at_end: bool,
+    },
     /// Set one crosspoint of a voice's level matrix, for live matrix editing.
     /// Creates the matrix on first use — [`LevelMatrix`](crate::engine::voice::LevelMatrix)
     /// is a fixed array, so this allocates nothing in the callback.  One
     /// command per cell keeps this enum (and the ring buffer) small.
-    SetCrosspoint { voice_id: VoiceId, input: u8, output: u8, gain: f32 },
+    SetCrosspoint {
+        voice_id: VoiceId,
+        input: u8,
+        output: u8,
+        gain: f32,
+    },
     /// Drop a voice's level matrix, returning it to pan + Output Patch routing.
     ClearLevelMatrix { voice_id: VoiceId },
     /// Panic: immediately silence every voice in the pool, whatever its state.

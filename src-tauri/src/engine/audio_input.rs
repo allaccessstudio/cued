@@ -105,12 +105,18 @@ const RING_FRAMES: usize = 48_000 / 2;
 /// `device_id`: OS device identifier or a `pw:…` PipeWire synthetic ID
 /// (Linux only).  `None`/empty → system default.
 /// `buffer_size`: target period in frames (`0` = OS default).
-pub fn open_input(device_id: Option<&str>, buffer_size: u32) -> Result<(InputCapture, HeapCons<f32>)> {
+pub fn open_input(
+    device_id: Option<&str>,
+    buffer_size: u32,
+) -> Result<(InputCapture, HeapCons<f32>)> {
     // Linux: a `pw:` id opens that node on the native PipeWire host (ALSA
     // default when PipeWire is absent) — see `audio_host`.  `_host` stays
     // alive until the stream is built.
-    let super::audio_host::Resolved { host: _host, device, .. } =
-        super::audio_host::input_device(device_id.filter(|s| !s.is_empty()))?;
+    let super::audio_host::Resolved {
+        host: _host,
+        device,
+        ..
+    } = super::audio_host::input_device(device_id.filter(|s| !s.is_empty()))?;
 
     let default_config = device
         .default_input_config()
@@ -133,7 +139,7 @@ pub fn open_input(device_id: Option<&str>, buffer_size: u32) -> Result<(InputCap
     let capacity = (RING_FRAMES * channels as usize).max(4096);
     let (mut prod, cons) = HeapRb::<f32>::new(capacity).split();
 
-    let last_log  = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let last_log = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let err_fn = move |err: cpal::Error| {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -187,6 +193,11 @@ pub fn open_input(device_id: Option<&str>, buffer_size: u32) -> Result<(InputCap
         channels,
     );
 
-    let capture = InputCapture { device_id: device_id.unwrap_or_default().to_string(), channels, sample_rate, _stream: stream };
+    let capture = InputCapture {
+        device_id: device_id.unwrap_or_default().to_string(),
+        channels,
+        sample_rate,
+        _stream: stream,
+    };
     Ok((capture, cons))
 }

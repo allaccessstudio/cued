@@ -62,7 +62,10 @@ impl VideoOutputs {
                     .unwrap_or_else(uuid::Uuid::new_v4)
                     .to_string()
             });
-            let name = stage.get("name").and_then(Value::as_str).unwrap_or("QLab Stage");
+            let name = stage
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("QLab Stage");
             let size = stage
                 .get("width")
                 .and_then(Value::as_f64)
@@ -81,9 +84,14 @@ impl VideoOutputs {
             .filter(|d| surfaces.iter().any(|s| surface_id(s) == Some(*d)))
             .or_else(|| surfaces.first().and_then(surface_id));
         for surface in surfaces {
-            let Some(qlab_id) = surface_id(surface) else { continue };
+            let Some(qlab_id) = surface_id(surface) else {
+                continue;
+            };
             let id = (Some(qlab_id) != main).then(|| surface_output_id(qlab_id));
-            let name = surface.get("name").and_then(Value::as_str).unwrap_or("QLab Surface");
+            let name = surface
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("QLab Surface");
             self.add(qlab_id.to_string(), id, name);
         }
     }
@@ -106,7 +114,11 @@ impl VideoOutputs {
             .get("viewportID")
             .and_then(Value::as_str)
             .map(str::to_string)
-            .or_else(|| cue.get("surfaceID").and_then(Value::as_i64).map(|id| id.to_string()))?;
+            .or_else(|| {
+                cue.get("surfaceID")
+                    .and_then(Value::as_i64)
+                    .map(|id| id.to_string())
+            })?;
         self.by_qlab_key.get(&key).cloned().flatten()
     }
 
@@ -140,20 +152,28 @@ fn surface_id(surface: &Value) -> Option<i64> {
 /// The output id a QLab 4 surface becomes: its id in a fixed UUID pattern, so
 /// a re-import of the same show yields the same outputs.
 pub fn surface_output_id(surface_id: i64) -> String {
-    format!("00000000-0000-4000-8000-{:012x}", (surface_id as u64) & 0xFFFF_FFFF_FFFF)
+    format!(
+        "00000000-0000-4000-8000-{:012x}",
+        (surface_id as u64) & 0xFFFF_FFFF_FFFF
+    )
 }
 
 /// Cued refuses two outputs with the same name; QLab does not.
 fn unique_name(name: &str, taken: &[Value]) -> String {
     let used = |candidate: &str| {
         taken.iter().any(|o| {
-            o.get("name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(candidate))
+            o.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| n.eq_ignore_ascii_case(candidate))
         })
     };
     if !used(name) {
         return name.to_string();
     }
-    (2..).map(|n| format!("{name} {n}")).find(|c| !used(c)).unwrap_or_else(|| name.to_string())
+    (2..)
+        .map(|n| format!("{name} {n}"))
+        .find(|c| !used(c))
+        .unwrap_or_else(|| name.to_string())
 }
 
 #[cfg(test)]
@@ -169,9 +189,15 @@ mod tests {
         main["width"] = json!(1920);
         main["height"] = json!(1080);
         let outputs = qlab5(vec![main, big]);
-        assert_eq!(outputs.stage_size_of(&json!({ "viewportID": "VP-WALL" })), Some((3840.0, 1080.0)));
+        assert_eq!(
+            outputs.stage_size_of(&json!({ "viewportID": "VP-WALL" })),
+            Some((3840.0, 1080.0))
+        );
         // Unknown or absent stage: the main one.
-        assert_eq!(outputs.stage_size_of(&json!({ "viewportID": "gone" })), Some((1920.0, 1080.0)));
+        assert_eq!(
+            outputs.stage_size_of(&json!({ "viewportID": "gone" })),
+            Some((1920.0, 1080.0))
+        );
         assert_eq!(outputs.stage_size_of(&json!({})), Some((1920.0, 1080.0)));
         assert_eq!(VideoOutputs::default().stage_size_of(&json!({})), None);
     }
@@ -190,8 +216,11 @@ mod tests {
     #[test]
     fn a_single_stage_is_the_main_output() {
         // The real fixture: one stage, the cue names its viewport.
-        let outputs = qlab5(vec![stage("Stage 1", "880528AD-A7B0-4C74-B9EA-DF03A9233C24",
-                                       "9A890563-17D8-4827-B7EF-D8398DA33C72")]);
+        let outputs = qlab5(vec![stage(
+            "Stage 1",
+            "880528AD-A7B0-4C74-B9EA-DF03A9233C24",
+            "9A890563-17D8-4827-B7EF-D8398DA33C72",
+        )]);
         assert!(outputs.extras().is_empty());
         let cue = json!({ "viewportID": "9A890563-17D8-4827-B7EF-D8398DA33C72" });
         assert_eq!(outputs.output_of(&cue), None);
@@ -207,13 +236,20 @@ mod tests {
         let id = STAGE_2.to_lowercase();
         assert_eq!(outputs.extras()[0]["id"], id);
         assert!(outputs.extras()[0]["screen"].is_null(), "imported floating");
-        assert_eq!(outputs.output_of(&json!({ "viewportID": "VP-2" })), Some(id));
+        assert_eq!(
+            outputs.output_of(&json!({ "viewportID": "VP-2" })),
+            Some(id)
+        );
         assert_eq!(outputs.output_of(&json!({ "viewportID": "VP-1" })), None);
     }
 
     #[test]
     fn a_cue_on_an_unknown_stage_plays_on_the_main_output() {
-        let outputs = qlab5(vec![stage("Stage 1", "880528AD-A7B0-4C74-B9EA-DF03A9233C24", "VP-1")]);
+        let outputs = qlab5(vec![stage(
+            "Stage 1",
+            "880528AD-A7B0-4C74-B9EA-DF03A9233C24",
+            "VP-1",
+        )]);
         assert_eq!(outputs.output_of(&json!({ "viewportID": "gone" })), None);
         assert_eq!(outputs.output_of(&json!({})), None);
     }

@@ -49,11 +49,19 @@ pub fn resolve(bytes: &[u8]) -> Result<Value> {
     let budget = BASE_NODES
         .saturating_add(objects.len().saturating_mul(NODES_PER_OBJECT))
         .min(MAX_NODES);
-    let mut resolver = Resolver { objects, memo: HashMap::new(), truncations: 0, nodes: 0, budget };
+    let mut resolver = Resolver {
+        objects,
+        memo: HashMap::new(),
+        truncations: 0,
+        nodes: 0,
+        budget,
+    };
     // Index 1 is the archive root: index 0 is always the "$null" placeholder.
     let value = resolver.value(&Plist::Uid(Uid::new(1)), 0);
     if resolver.nodes > resolver.budget {
-        return Err(anyhow!("this file expands to too many objects to be a QLab workspace"));
+        return Err(anyhow!(
+            "this file expands to too many objects to be a QLab workspace"
+        ));
     }
     Ok(value)
 }
@@ -288,14 +296,20 @@ mod tests {
         // level-0 array that pointed at index 1 now points at the top — a
         // cycle, which the memo placeholder breaks. Either way: bounded.)
         let doc = Dictionary::from_iter([
-            ("$archiver".to_string(), Plist::String("NSKeyedArchiver".into())),
+            (
+                "$archiver".to_string(),
+                Plist::String("NSKeyedArchiver".into()),
+            ),
             ("$objects".to_string(), Plist::Array(objects)),
         ]);
         let mut bytes = Vec::new();
         plist::to_writer_binary(&mut bytes, &Plist::Dictionary(doc)).unwrap();
         let started = std::time::Instant::now();
         let _ = resolve(&bytes); // Ok (truncated) or Err — but it must return
-        assert!(started.elapsed() < std::time::Duration::from_secs(20), "bounded work");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "bounded work"
+        );
     }
 
     #[test]

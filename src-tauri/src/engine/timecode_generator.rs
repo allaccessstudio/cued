@@ -37,10 +37,10 @@ pub fn mtc_quarter_frames(pos: TcPosition) -> [u8; 8] {
     let m = pos.minutes;
     let h = pos.hours;
     let rate_bits: u8 = match pos.rate {
-        TcRate::Fps24    => 0,
-        TcRate::Fps25    => 1,
+        TcRate::Fps24 => 0,
+        TcRate::Fps25 => 1,
         TcRate::Fps2997Df => 2,
-        _                => 3,
+        _ => 3,
     };
     [
         (f & 0x0F),
@@ -57,17 +57,21 @@ pub fn mtc_quarter_frames(pos: TcPosition) -> [u8; 8] {
 /// MTC full-frame SysEx for an immediate jam-sync.
 pub fn mtc_full_frame(pos: TcPosition) -> Vec<u8> {
     let rate_bits: u8 = match pos.rate {
-        TcRate::Fps24    => 0,
-        TcRate::Fps25    => 1,
+        TcRate::Fps24 => 0,
+        TcRate::Fps25 => 1,
         TcRate::Fps2997Df => 2,
-        _                => 3,
+        _ => 3,
     };
     vec![
-        0xF0, 0x7F, 0x7F, 0x01, 0x01,
-        ((rate_bits & 0x03) << 5) | (pos.hours   & 0x1F),
+        0xF0,
+        0x7F,
+        0x7F,
+        0x01,
+        0x01,
+        ((rate_bits & 0x03) << 5) | (pos.hours & 0x1F),
         pos.minutes & 0x3F,
         pos.seconds & 0x3F,
-        pos.frames  & 0x1F,
+        pos.frames & 0x1F,
         0xF7,
     ]
 }
@@ -99,15 +103,14 @@ impl Drop for MtcGenerator {
     }
 }
 
-fn mtc_gen_thread(
-    start: TcPosition,
-    port_name: Option<String>,
-    stop: Arc<AtomicBool>,
-) {
+fn mtc_gen_thread(start: TcPosition, port_name: Option<String>, stop: Arc<AtomicBool>) {
     // Open the MIDI output connection.
     let midi_out = match midir::MidiOutput::new("Cued-TC-Gen") {
         Ok(m) => m,
-        Err(e) => { log::error!("TC gen: failed to create MIDI output: {e}"); return; }
+        Err(e) => {
+            log::error!("TC gen: failed to create MIDI output: {e}");
+            return;
+        }
     };
 
     let ports = midi_out.ports();
@@ -115,8 +118,16 @@ fn mtc_gen_thread(
     // that isn't the Microsoft GS Wavetable Synth (never a useful MTC target).
     let port = port_name
         .as_deref()
-        .and_then(|name| ports.iter().find(|p| midi_out.port_name(p).ok().as_deref() == Some(name)))
-        .or_else(|| ports.iter().find(|p| midi_out.port_name(p).ok().as_deref() != Some("Microsoft GS Wavetable Synth")))
+        .and_then(|name| {
+            ports
+                .iter()
+                .find(|p| midi_out.port_name(p).ok().as_deref() == Some(name))
+        })
+        .or_else(|| {
+            ports.iter().find(|p| {
+                midi_out.port_name(p).ok().as_deref() != Some("Microsoft GS Wavetable Synth")
+            })
+        })
         .or_else(|| ports.first())
         .cloned();
 
@@ -128,7 +139,13 @@ fn mtc_gen_thread(
     let port_name_display = midi_out.port_name(&port).unwrap_or_default();
     let mut conn = match midi_out.connect(&port, "cued-tc") {
         Ok(c) => c,
-        Err(e) => { log::error!("TC gen: failed to connect to '{port_name_display}': {:?}", e.kind()); return; }
+        Err(e) => {
+            log::error!(
+                "TC gen: failed to connect to '{port_name_display}': {:?}",
+                e.kind()
+            );
+            return;
+        }
     };
 
     log::info!("TC gen: MTC → '{port_name_display}' @ {start}");
@@ -146,13 +163,17 @@ fn mtc_gen_thread(
     let mut tick = Instant::now();
 
     loop {
-        if stop.load(Ordering::Relaxed) { break; }
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
 
         let pos = TcPosition::from_frame_number(frame, start.rate);
         let qfs = mtc_quarter_frames(pos);
 
         for &qf_data in &qfs {
-            if stop.load(Ordering::Relaxed) { break; }
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
             let _ = conn.send(&[0xF1, qf_data]);
 
             qf_idx = (qf_idx + 1) % 8;
@@ -184,11 +205,7 @@ pub struct LtcGenerator {
 impl LtcGenerator {
     /// Start encoding LTC from `start_pos` at `sample_rate`, pushing samples into
     /// `prod` (the producer half of a synthetic input feed's ring).
-    pub fn start(
-        start_pos: TcPosition,
-        sample_rate: u32,
-        prod: ringbuf::HeapProd<f32>,
-    ) -> Self {
+    pub fn start(start_pos: TcPosition, sample_rate: u32, prod: ringbuf::HeapProd<f32>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stop2 = Arc::clone(&stop);
         let _ = std::thread::Builder::new()
@@ -287,10 +304,10 @@ mod tests {
             got = asm.push_quarter_frame(qf);
         }
         let decoded = got.expect("should decode after 8 QFs");
-        assert_eq!(decoded.hours,   pos_in.hours);
+        assert_eq!(decoded.hours, pos_in.hours);
         assert_eq!(decoded.minutes, pos_in.minutes);
         assert_eq!(decoded.seconds, pos_in.seconds);
-        assert_eq!(decoded.frames,  pos_in.frames);
-        assert_eq!(decoded.rate,    pos_in.rate);
+        assert_eq!(decoded.frames, pos_in.frames);
+        assert_eq!(decoded.rate, pos_in.rate);
     }
 }

@@ -47,7 +47,14 @@ pub fn update_cues(
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let mut changed = 0;
     for (id, properties) in &parsed {
-        if apply_cue_properties(&state, &registry, &mut ws, *id, properties, MergePolicy::KnownKeysOnly)? {
+        if apply_cue_properties(
+            &state,
+            &registry,
+            &mut ws,
+            *id,
+            properties,
+            MergePolicy::KnownKeysOnly,
+        )? {
             changed += 1;
         }
     }
@@ -83,7 +90,8 @@ pub fn add_targeting_cue(
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
-    let (cue, position) = build_targeting_cue(&registry, cue_list, &cue_type, &targets, &properties)?;
+    let (cue, position) =
+        build_targeting_cue(&registry, cue_list, &cue_type, &targets, &properties)?;
     let id = cue.id().to_string();
     insert_new_cue(cue_list, cue, position);
     ws.mark_modified();
@@ -122,12 +130,17 @@ pub fn build_targeting_cue(
     let target_numbers = targets
         .iter()
         .map(|id| {
-            let cue = cue_list.get_recursive(id).ok_or_else(|| format!("Cue {id} not found"))?;
+            let cue = cue_list
+                .get_recursive(id)
+                .ok_or_else(|| format!("Cue {id} not found"))?;
             Ok(cue.number().map(str::to_string))
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    let mut json = registry.create(cue_type).map_err(|e| e.to_string())?.serialize();
+    let mut json = registry
+        .create(cue_type)
+        .map_err(|e| e.to_string())?
+        .serialize();
     set_targets(&mut json, targets, &target_numbers)?;
     merge_properties(&mut json, properties, MergePolicy::KnownKeysOnly);
     let cue = registry.from_json(json).map_err(|e| e.to_string())?;
@@ -137,8 +150,14 @@ pub fn build_targeting_cue(
 }
 
 /// Write `targets` (and their display numbers) into a cue's serialised form.
-fn set_targets(json: &mut serde_json::Value, targets: &[Uuid], numbers: &[Option<String>]) -> Result<(), String> {
-    let object = json.as_object_mut().ok_or("Cue did not serialise to an object")?;
+fn set_targets(
+    json: &mut serde_json::Value,
+    targets: &[Uuid],
+    numbers: &[Option<String>],
+) -> Result<(), String> {
+    let object = json
+        .as_object_mut()
+        .ok_or("Cue did not serialise to an object")?;
     if !object.contains_key("target_cue_ids") {
         return Err("This cue type has no targets".to_string());
     }
@@ -161,9 +180,11 @@ fn insertion_index(cue_list: &CueList, targets: &[Uuid]) -> Option<usize> {
 
 fn contains_cue(cue: &dyn Cue, id: &Uuid) -> bool {
     cue.id() == *id
-        || cue
-            .child_cues()
-            .is_some_and(|children| children.iter().any(|child| contains_cue(child.as_ref(), id)))
+        || cue.child_cues().is_some_and(|children| {
+            children
+                .iter()
+                .any(|child| contains_cue(child.as_ref(), id))
+        })
 }
 
 /// Insert a freshly built cue the way `add_cue` does: numbered when
@@ -210,9 +231,16 @@ mod tests {
     #[test]
     fn known_keys_only_skips_fields_the_cue_does_not_have() {
         let mut memo = MemoCue::new().serialize();
-        let merged = merge_properties(&mut memo, &json!({ "volume_db": -6.0 }), MergePolicy::KnownKeysOnly);
+        let merged = merge_properties(
+            &mut memo,
+            &json!({ "volume_db": -6.0 }),
+            MergePolicy::KnownKeysOnly,
+        );
         assert!(!merged);
-        assert!(memo.get("volume_db").is_none(), "a Memo must not grow a volume");
+        assert!(
+            memo.get("volume_db").is_none(),
+            "a Memo must not grow a volume"
+        );
     }
 
     #[test]
@@ -221,8 +249,16 @@ mod tests {
         let mut memo = MemoCue::new().serialize();
         let mut audio = AudioCue::new().serialize();
 
-        assert!(merge_properties(&mut memo, &patch, MergePolicy::KnownKeysOnly));
-        assert!(merge_properties(&mut audio, &patch, MergePolicy::KnownKeysOnly));
+        assert!(merge_properties(
+            &mut memo,
+            &patch,
+            MergePolicy::KnownKeysOnly
+        ));
+        assert!(merge_properties(
+            &mut audio,
+            &patch,
+            MergePolicy::KnownKeysOnly
+        ));
 
         assert_eq!(memo["color"], "red");
         assert_eq!(audio["color"], "red");
@@ -232,7 +268,11 @@ mod tests {
     #[test]
     fn all_keys_merges_everything() {
         let mut memo = MemoCue::new().serialize();
-        assert!(merge_properties(&mut memo, &json!({ "anything": 1 }), MergePolicy::AllKeys));
+        assert!(merge_properties(
+            &mut memo,
+            &json!({ "anything": 1 }),
+            MergePolicy::AllKeys
+        ));
         assert_eq!(memo["anything"], 1);
     }
 
@@ -264,12 +304,19 @@ mod tests {
         list.push(c);
 
         let (fade, position) = build_targeting_cue(
-            &registry, &list, &CueType::Fade, &[a_id, b_id], &json!({ "stop_at_end": true }),
+            &registry,
+            &list,
+            &CueType::Fade,
+            &[a_id, b_id],
+            &json!({ "stop_at_end": true }),
         )
         .unwrap();
 
         let json = fade.serialize();
-        assert_eq!(json["target_cue_ids"], json!([a_id.to_string(), b_id.to_string()]));
+        assert_eq!(
+            json["target_cue_ids"],
+            json!([a_id.to_string(), b_id.to_string()])
+        );
         assert_eq!(json["target_cue_numbers"], json!(["1", "2"]));
         assert_eq!(json["stop_at_end"], true);
         assert_eq!(position, 2, "right after cue 2, before the memo");
@@ -310,7 +357,13 @@ mod tests {
     fn an_unknown_target_is_refused() {
         let registry = registry();
         let list = CueList::new("Main");
-        let result = build_targeting_cue(&registry, &list, &CueType::Fade, &[Uuid::new_v4()], &json!({}));
+        let result = build_targeting_cue(
+            &registry,
+            &list,
+            &CueType::Fade,
+            &[Uuid::new_v4()],
+            &json!({}),
+        );
         assert!(result.is_err());
     }
 

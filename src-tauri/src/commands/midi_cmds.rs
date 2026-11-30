@@ -39,15 +39,17 @@ pub fn send_midi_test(
     _state: State<'_, AppState>,
 ) -> Result<(), String> {
     let msg_type = match message_type.as_str() {
-        "note_on"         => MidiMessageType::NoteOn,
-        "note_off"        => MidiMessageType::NoteOff,
-        "control_change"  => MidiMessageType::ControlChange,
-        "program_change"  => MidiMessageType::ProgramChange,
-        "key_pressure"    => MidiMessageType::KeyPressure,
+        "note_on" => MidiMessageType::NoteOn,
+        "note_off" => MidiMessageType::NoteOff,
+        "control_change" => MidiMessageType::ControlChange,
+        "program_change" => MidiMessageType::ProgramChange,
+        "key_pressure" => MidiMessageType::KeyPressure,
         "channel_pressure" => MidiMessageType::ChannelPressure,
         other => return Err(format!("Unknown MIDI message type: {other}")),
     };
-    send_midi_messages(&[MidiMessage::voice(port_name, msg_type, channel, data1, data2)]);
+    send_midi_messages(&[MidiMessage::voice(
+        port_name, msg_type, channel, data1, data2,
+    )]);
     Ok(())
 }
 
@@ -96,10 +98,7 @@ pub fn set_midi_trigger_config(
 
 /// The MIDI trigger bound to a cue, if any.
 #[tauri::command]
-pub fn get_cue_midi_trigger(
-    cue_id: String,
-    state: State<'_, AppState>,
-) -> Option<MidiTrigger> {
+pub fn get_cue_midi_trigger(cue_id: String, state: State<'_, AppState>) -> Option<MidiTrigger> {
     let id: Uuid = cue_id.parse().ok()?;
     let ws = state.workspace.lock().ok()?;
     ws.active_cue_list()?.midi_triggers.get(&id).copied()
@@ -118,8 +117,12 @@ pub fn set_cue_midi_trigger(
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     match trigger {
-        Some(t) => { cue_list.midi_triggers.insert(id, t); }
-        None => { cue_list.midi_triggers.remove(&id); }
+        Some(t) => {
+            cue_list.midi_triggers.insert(id, t);
+        }
+        None => {
+            cue_list.midi_triggers.remove(&id);
+        }
     }
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())
@@ -150,8 +153,12 @@ pub fn set_cue_hotkey(
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     match key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
-        Some(k) => { cue_list.hotkey_triggers.insert(id, k); }
-        None => { cue_list.hotkey_triggers.remove(&id); }
+        Some(k) => {
+            cue_list.hotkey_triggers.insert(id, k);
+        }
+        None => {
+            cue_list.hotkey_triggers.remove(&id);
+        }
     }
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())
@@ -161,8 +168,12 @@ pub fn set_cue_hotkey(
 /// left behind by deleted cues are omitted.
 #[tauri::command]
 pub fn list_hotkey_triggers(state: State<'_, AppState>) -> Vec<serde_json::Value> {
-    let Ok(ws) = state.workspace.lock() else { return Vec::new() };
-    let Some(list) = ws.active_cue_list() else { return Vec::new() };
+    let Ok(ws) = state.workspace.lock() else {
+        return Vec::new();
+    };
+    let Some(list) = ws.active_cue_list() else {
+        return Vec::new();
+    };
     list.hotkey_triggers
         .iter()
         .filter(|(id, _)| list.get_recursive(id).is_some())

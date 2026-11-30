@@ -71,33 +71,33 @@ pub enum CueType {
 impl std::fmt::Display for CueType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CueType::Audio    => write!(f, "audio"),
-            CueType::Memo     => write!(f, "memo"),
-            CueType::Wait     => write!(f, "wait"),
-            CueType::Group    => write!(f, "group"),
-            CueType::Fade     => write!(f, "fade"),
-            CueType::Stop     => write!(f, "stop"),
-            CueType::Video    => write!(f, "video"),
-            CueType::Image    => write!(f, "image"),
-            CueType::Osc      => write!(f, "osc"),
-            CueType::Midi     => write!(f, "midi"),
+            CueType::Audio => write!(f, "audio"),
+            CueType::Memo => write!(f, "memo"),
+            CueType::Wait => write!(f, "wait"),
+            CueType::Group => write!(f, "group"),
+            CueType::Fade => write!(f, "fade"),
+            CueType::Stop => write!(f, "stop"),
+            CueType::Video => write!(f, "video"),
+            CueType::Image => write!(f, "image"),
+            CueType::Osc => write!(f, "osc"),
+            CueType::Midi => write!(f, "midi"),
             CueType::MidiFile => write!(f, "midi_file"),
-            CueType::Light    => write!(f, "light"),
-            CueType::Mic      => write!(f, "mic"),
+            CueType::Light => write!(f, "light"),
+            CueType::Mic => write!(f, "mic"),
             CueType::Timecode => write!(f, "timecode"),
-            CueType::Text     => write!(f, "text"),
-            CueType::Camera   => write!(f, "camera"),
-            CueType::Devamp   => write!(f, "devamp"),
-            CueType::Start    => write!(f, "start"),
-            CueType::Pause    => write!(f, "pause"),
-            CueType::Resume   => write!(f, "resume"),
-            CueType::Load     => write!(f, "load"),
-            CueType::Reset    => write!(f, "reset"),
-            CueType::Goto     => write!(f, "goto"),
-            CueType::Arm      => write!(f, "arm"),
-            CueType::Disarm   => write!(f, "disarm"),
-            CueType::Target   => write!(f, "target"),
-            CueType::Script   => write!(f, "script"),
+            CueType::Text => write!(f, "text"),
+            CueType::Camera => write!(f, "camera"),
+            CueType::Devamp => write!(f, "devamp"),
+            CueType::Start => write!(f, "start"),
+            CueType::Pause => write!(f, "pause"),
+            CueType::Resume => write!(f, "resume"),
+            CueType::Load => write!(f, "load"),
+            CueType::Reset => write!(f, "reset"),
+            CueType::Goto => write!(f, "goto"),
+            CueType::Arm => write!(f, "arm"),
+            CueType::Disarm => write!(f, "disarm"),
+            CueType::Target => write!(f, "target"),
+            CueType::Script => write!(f, "script"),
         }
     }
 }
@@ -542,7 +542,10 @@ mod tests {
     #[test]
     fn db_to_linear_unity() {
         let gain = db_to_linear(0.0);
-        assert!((gain - 1.0).abs() < 1e-9, "0 dB should be unity gain 1.0, got {gain}");
+        assert!(
+            (gain - 1.0).abs() < 1e-9,
+            "0 dB should be unity gain 1.0, got {gain}"
+        );
     }
 
     #[test]
@@ -567,14 +570,23 @@ mod tests {
         for curve in [FadeCurve::Linear, FadeCurve::SCurve, FadeCurve::Exponential] {
             let start = curve.apply(0.0);
             let end = curve.apply(1.0);
-            assert!(start.abs() < 1e-9, "{curve:?} at t=0 should be 0, got {start}");
-            assert!((end - 1.0).abs() < 1e-9, "{curve:?} at t=1 should be 1, got {end}");
+            assert!(
+                start.abs() < 1e-9,
+                "{curve:?} at t=0 should be 0, got {start}"
+            );
+            assert!(
+                (end - 1.0).abs() < 1e-9,
+                "{curve:?} at t=1 should be 1, got {end}"
+            );
         }
     }
 
     #[test]
     fn slice_list_normalize_sorts_and_pads_counts() {
-        let mut s = SliceList { markers: vec![5000, 2000, 5000], play_counts: vec![0] };
+        let mut s = SliceList {
+            markers: vec![5000, 2000, 5000],
+            play_counts: vec![0],
+        };
         s.normalize();
         assert_eq!(s.markers, vec![2000, 5000]);
         assert_eq!(s.play_counts, vec![1, 1, 1]);
@@ -582,18 +594,27 @@ mod tests {
 
     #[test]
     fn slice_list_segments_tile_the_clip_window() {
-        let s = SliceList { markers: vec![2000, 6000], play_counts: vec![1, PLAY_COUNT_INFINITE, 2] };
+        let s = SliceList {
+            markers: vec![2000, 6000],
+            play_counts: vec![1, PLAY_COUNT_INFINITE, 2],
+        };
         let segs = s.segments(0, 10000);
-        assert_eq!(segs, vec![
-            (0, 2000, 1),
-            (2000, 6000, PLAY_COUNT_INFINITE),
-            (6000, 10000, 2),
-        ]);
+        assert_eq!(
+            segs,
+            vec![
+                (0, 2000, 1),
+                (2000, 6000, PLAY_COUNT_INFINITE),
+                (6000, 10000, 2),
+            ]
+        );
     }
 
     #[test]
     fn slice_list_segments_ignore_markers_outside_clip() {
-        let s = SliceList { markers: vec![500, 4000, 9500], play_counts: vec![1, 3, 1, 1] };
+        let s = SliceList {
+            markers: vec![500, 4000, 9500],
+            play_counts: vec![1, 3, 1, 1],
+        };
         // Clip trimmed to [1000, 8000): only the 4000 marker survives.
         let segs = s.segments(1000, 8000);
         assert_eq!(segs, vec![(1000, 4000, 3), (4000, 8000, 1)]);
@@ -601,7 +622,10 @@ mod tests {
 
     #[test]
     fn slice_list_segments_empty_without_markers_in_window() {
-        let s = SliceList { markers: vec![9000], play_counts: vec![1, 1] };
+        let s = SliceList {
+            markers: vec![9000],
+            play_counts: vec![1, 1],
+        };
         assert!(s.segments(0, 5000).is_empty());
         assert!(SliceList::default().segments(0, 5000).is_empty());
     }
@@ -614,6 +638,9 @@ mod tests {
         assert!((FadeCurve::SCurve.apply(0.5) - 0.5).abs() < 1e-9);
         // Exponential must be strictly between 0 and 0.5 at t=0.5 (slower start)
         let exp_mid = FadeCurve::Exponential.apply(0.5);
-        assert!(exp_mid > 0.0 && exp_mid < 0.5, "Exponential midpoint {exp_mid}");
+        assert!(
+            exp_mid > 0.0 && exp_mid < 0.5,
+            "Exponential midpoint {exp_mid}"
+        );
     }
 }

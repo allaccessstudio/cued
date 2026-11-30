@@ -61,7 +61,11 @@ pub struct TcReceiverConfig {
 
 impl Default for TcReceiverConfig {
     fn default() -> Self {
-        Self { source: TcSource::Mtc, midi_port: None, ltc_device_id: None }
+        Self {
+            source: TcSource::Mtc,
+            midi_port: None,
+            ltc_device_id: None,
+        }
     }
 }
 
@@ -76,7 +80,7 @@ impl Default for TcReceiverConfig {
 #[derive(Default)]
 pub(crate) struct MtcAssembler {
     nibbles: [u8; 8],
-    count:   u8,
+    count: u8,
 }
 
 impl MtcAssembler {
@@ -113,10 +117,10 @@ impl MtcAssembler {
 
     fn assemble(&self) -> TcPosition {
         let n = &self.nibbles;
-        let frames  =  n[0] | ((n[1] & 0x01) << 4);
-        let seconds =  n[2] | ((n[3] & 0x03) << 4);
-        let minutes =  n[4] | ((n[5] & 0x03) << 4);
-        let hours   =  n[6] | ((n[7] & 0x01) << 4);
+        let frames = n[0] | ((n[1] & 0x01) << 4);
+        let seconds = n[2] | ((n[3] & 0x03) << 4);
+        let minutes = n[4] | ((n[5] & 0x03) << 4);
+        let hours = n[6] | ((n[7] & 0x01) << 4);
         let rate = match (n[7] >> 1) & 0x03 {
             0 => TcRate::Fps24,
             1 => TcRate::Fps25,
@@ -134,20 +138,20 @@ impl MtcAssembler {
 /// Tracks the last received `TcPosition` and interpolates the current
 /// position from the wall-clock elapsed time since it arrived.
 pub(crate) struct TcFlywheel {
-    last_pos:  Option<TcPosition>,
+    last_pos: Option<TcPosition>,
     last_wall: Option<Instant>,
     /// How long we coast before declaring TC stopped.
     freewheel: Duration,
-    running:   bool,
+    running: bool,
 }
 
 impl TcFlywheel {
     pub fn new(freewheel_ms: u32) -> Self {
         Self {
-            last_pos:  None,
+            last_pos: None,
             last_wall: Some(Instant::now()),
             freewheel: Duration::from_millis(freewheel_ms as u64),
-            running:   false,
+            running: false,
         }
     }
 
@@ -155,9 +159,9 @@ impl TcFlywheel {
     /// a TC-started event (first frame after silence).
     pub fn update(&mut self, pos: TcPosition) -> bool {
         let was_running = self.running;
-        self.last_pos  = Some(pos);
+        self.last_pos = Some(pos);
         self.last_wall = Some(Instant::now());
-        self.running   = true;
+        self.running = true;
         !was_running
     }
 
@@ -181,7 +185,9 @@ impl TcFlywheel {
         Some(advanced)
     }
 
-    pub fn is_running(&self) -> bool { self.running }
+    pub fn is_running(&self) -> bool {
+        self.running
+    }
 
     #[allow(dead_code)]
     pub fn set_freewheel(&mut self, ms: u32) {
@@ -214,12 +220,12 @@ pub fn list_midi_input_ports() -> Vec<String> {
 /// (or the LTC audio decode loop) and publishes [`TcEvent`]s to the channel
 /// returned by [`TimecodeReceiver::subscribe`].
 pub struct TimecodeReceiver {
-    event_tx:   Sender<TcEvent>,
-    event_rx:   Receiver<TcEvent>,
-    config:     Mutex<TcReceiverConfig>,
+    event_tx: Sender<TcEvent>,
+    event_rx: Receiver<TcEvent>,
+    config: Mutex<TcReceiverConfig>,
     /// Set to `true` to ask the receiver thread to shut down.
-    shutdown:   Arc<AtomicBool>,
-    flywheel:   Arc<Mutex<TcFlywheel>>,
+    shutdown: Arc<AtomicBool>,
+    flywheel: Arc<Mutex<TcFlywheel>>,
 }
 
 impl TimecodeReceiver {
@@ -256,7 +262,7 @@ impl TimecodeReceiver {
         if let Ok(mut c) = self.config.lock() {
             *c = config.clone();
         }
-        let tx       = self.event_tx.clone();
+        let tx = self.event_tx.clone();
         let shutdown = Arc::clone(&self.shutdown);
         let flywheel = Arc::clone(&self.flywheel);
         Self::start_thread(config, tx, shutdown, flywheel);
@@ -269,14 +275,17 @@ impl TimecodeReceiver {
     }
 
     pub fn is_running(&self) -> bool {
-        self.flywheel.lock().map(|f| f.is_running()).unwrap_or(false)
+        self.flywheel
+            .lock()
+            .map(|f| f.is_running())
+            .unwrap_or(false)
     }
 
     // ── Internal ─────────────────────────────────────────────────────────
 
     fn start_thread(
-        config:   TcReceiverConfig,
-        tx:       Sender<TcEvent>,
+        config: TcReceiverConfig,
+        tx: Sender<TcEvent>,
         shutdown: Arc<AtomicBool>,
         flywheel: Arc<Mutex<TcFlywheel>>,
     ) {
@@ -309,9 +318,9 @@ impl Drop for TimecodeReceiver {
 
 fn mtc_thread(
     port_name: Option<String>,
-    tx:        Sender<TcEvent>,
-    shutdown:  Arc<AtomicBool>,
-    flywheel:  Arc<Mutex<TcFlywheel>>,
+    tx: Sender<TcEvent>,
+    shutdown: Arc<AtomicBool>,
+    flywheel: Arc<Mutex<TcFlywheel>>,
 ) {
     let assembler = MtcAssembler::default();
 
@@ -327,7 +336,9 @@ fn mtc_thread(
     }
 
     let port = if let Some(name) = &port_name {
-        ports.iter().find(|p| midi_in.port_name(p).ok().as_deref() == Some(name))
+        ports
+            .iter()
+            .find(|p| midi_in.port_name(p).ok().as_deref() == Some(name))
             .or_else(|| ports.first())
     } else {
         ports.first()
@@ -343,19 +354,25 @@ fn mtc_thread(
 
     // The midir callback is `Fn` (not `FnMut`) so we share state via Arc.
     let assembler_shared = Arc::new(Mutex::new(assembler));
-    let tx2       = tx.clone();
+    let tx2 = tx.clone();
     let flywheel2 = Arc::clone(&flywheel);
     let shutdown2 = Arc::clone(&shutdown);
-    let asm2      = Arc::clone(&assembler_shared);
+    let asm2 = Arc::clone(&assembler_shared);
 
     let _conn = midi_in.connect(
         port,
         "cued-tc",
         move |_stamp, message, _| {
-            if shutdown2.load(Ordering::Relaxed) { return; }
-            let Some(pos) = decode_mtc_message(message, &asm2) else { return };
+            if shutdown2.load(Ordering::Relaxed) {
+                return;
+            }
+            let Some(pos) = decode_mtc_message(message, &asm2) else {
+                return;
+            };
             let started = flywheel2.lock().map(|mut f| f.update(pos)).unwrap_or(false);
-            if started { let _ = tx2.send(TcEvent::Started(pos)); }
+            if started {
+                let _ = tx2.send(TcEvent::Started(pos));
+            }
             let _ = tx2.send(TcEvent::Position(pos));
         },
         (),
@@ -363,29 +380,31 @@ fn mtc_thread(
 
     // Keep the connection alive until shutdown is requested, polling every 50ms.
     loop {
-        if shutdown.load(Ordering::Relaxed) { break; }
+        if shutdown.load(Ordering::Relaxed) {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(50));
 
         // Check for freewheel expiry.
-        let expired = flywheel.lock().map(|mut f| {
-            let was = f.is_running();
-            f.current(); // advances the freewheel check
-            was && !f.is_running()
-        }).unwrap_or(false);
-        if expired { let _ = tx.send(TcEvent::Stopped); }
+        let expired = flywheel
+            .lock()
+            .map(|mut f| {
+                let was = f.is_running();
+                f.current(); // advances the freewheel check
+                was && !f.is_running()
+            })
+            .unwrap_or(false);
+        if expired {
+            let _ = tx.send(TcEvent::Stopped);
+        }
     }
     log::info!("TC: MTC thread stopped");
 }
 
-fn decode_mtc_message(
-    msg: &[u8],
-    asm: &Arc<Mutex<MtcAssembler>>,
-) -> Option<TcPosition> {
+fn decode_mtc_message(msg: &[u8], asm: &Arc<Mutex<MtcAssembler>>) -> Option<TcPosition> {
     match msg {
         // Quarter-frame: F1 dd
-        [0xF1, data] => {
-            asm.lock().ok()?.push_quarter_frame(*data)
-        }
+        [0xF1, data] => asm.lock().ok()?.push_quarter_frame(*data),
         // Full-frame SysEx: F0 7F 7F 01 01 hh mm ss ff F7
         [0xF0, 0x7F, 0x7F, 0x01, 0x01, hh, mm, ss, ff, 0xF7] => {
             Some(asm.lock().ok()?.push_full_frame(*hh, *mm, *ss, *ff))
@@ -400,9 +419,9 @@ fn decode_mtc_message(
 
 fn ltc_thread(
     device_id: Option<String>,
-    tx:        Sender<TcEvent>,
-    shutdown:  Arc<AtomicBool>,
-    flywheel:  Arc<Mutex<TcFlywheel>>,
+    tx: Sender<TcEvent>,
+    shutdown: Arc<AtomicBool>,
+    flywheel: Arc<Mutex<TcFlywheel>>,
 ) {
     let (capture, mut cons) = match open_input(device_id.as_deref(), 0) {
         Ok(c) => c,
@@ -504,11 +523,11 @@ mod tests {
             result = asm.push_quarter_frame(byte);
         }
         let got = result.expect("should assemble on 8th QF");
-        assert_eq!(got.hours,   expected.hours);
+        assert_eq!(got.hours, expected.hours);
         assert_eq!(got.minutes, expected.minutes);
         assert_eq!(got.seconds, expected.seconds);
-        assert_eq!(got.frames,  expected.frames);
-        assert_eq!(got.rate,    expected.rate);
+        assert_eq!(got.frames, expected.frames);
+        assert_eq!(got.rate, expected.rate);
     }
 
     #[test]
@@ -516,10 +535,10 @@ mod tests {
         let mut asm = MtcAssembler::default();
         // 01:02:03:04 @ 29.97df (rate_bits=2 → hh = 2<<5 | 1 = 0x41)
         let pos = asm.push_full_frame(0x41, 0x02, 0x03, 0x04);
-        assert_eq!(pos.hours,   1);
+        assert_eq!(pos.hours, 1);
         assert_eq!(pos.minutes, 2);
         assert_eq!(pos.seconds, 3);
-        assert_eq!(pos.frames,  4);
+        assert_eq!(pos.frames, 4);
         assert_eq!(pos.rate, TcRate::Fps2997Df);
     }
 
@@ -538,7 +557,7 @@ mod tests {
     fn flywheel_not_started_twice() {
         let mut fw = TcFlywheel::new(500);
         let pos = TcPosition::new(0, 0, 0, 0, TcRate::Fps30);
-        assert!(fw.update(pos),  "first update = started");
+        assert!(fw.update(pos), "first update = started");
         assert!(!fw.update(pos), "second update = not started again");
     }
 }

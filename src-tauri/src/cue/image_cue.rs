@@ -137,10 +137,17 @@ impl ImageCue {
     /// Start the actual image display action.
     fn start_image_action(&mut self, context: &CueContext) -> Result<()> {
         let path = self.file_path.as_ref().ok_or_else(|| {
-            anyhow!("ImageCue '{}': no file assigned — set a file in the inspector", self.name)
+            anyhow!(
+                "ImageCue '{}': no file assigned — set a file in the inspector",
+                self.name
+            )
         })?;
 
-        let fade_in_ms: u32 = self.fade_in.as_ref().map(|f| f.duration_ms as u32).unwrap_or(0);
+        let fade_in_ms: u32 = self
+            .fade_in
+            .as_ref()
+            .map(|f| f.duration_ms as u32)
+            .unwrap_or(0);
 
         let voice_id = context.output_engine.show_content(ContentRequest {
             file_path: path,
@@ -181,19 +188,45 @@ impl Cue for ImageCue {
     // Identity
     // -----------------------------------------------------------------------
 
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Image }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Image
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
     // -----------------------------------------------------------------------
     // Lifecycle
@@ -208,7 +241,10 @@ impl Cue for ImageCue {
             return Ok(());
         }
 
-        let has_file = self.file_path.as_ref().is_some_and(|p| !p.as_os_str().is_empty());
+        let has_file = self
+            .file_path
+            .as_ref()
+            .is_some_and(|p| !p.as_os_str().is_empty());
         if !has_file {
             // No file assigned — nothing to play. Complete instantly (same
             // pattern as MemoCue) so Auto-Continue/Auto-Follow can advance
@@ -245,7 +281,10 @@ impl Cue for ImageCue {
         if self.state == CueState::Running || self.preloaded {
             return Ok(());
         }
-        let has_file = self.file_path.as_ref().is_some_and(|p| !p.as_os_str().is_empty());
+        let has_file = self
+            .file_path
+            .as_ref()
+            .is_some_and(|p| !p.as_os_str().is_empty());
         if !has_file {
             return Ok(());
         }
@@ -353,7 +392,9 @@ impl Cue for ImageCue {
                     eof_fade_remaining_ms(self.action_elapsed(), total, fade.duration_ms)
                 {
                     self.eof_fade_started = true;
-                    context.output_engine.begin_eof_fade_out(voice_id, remaining_ms);
+                    context
+                        .output_engine
+                        .begin_eof_fade_out(voice_id, remaining_ms);
                 }
             }
         }
@@ -368,17 +409,27 @@ impl Cue for ImageCue {
     // Timing
     // -----------------------------------------------------------------------
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     fn duration(&self) -> Option<Duration> {
         self.display_duration_ms.map(Duration::from_millis)
     }
 
     fn elapsed(&self) -> Duration {
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     fn action_elapsed(&self) -> Duration {
@@ -391,8 +442,12 @@ impl Cue for ImageCue {
     // Continue mode
     // -----------------------------------------------------------------------
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     // -----------------------------------------------------------------------
     // Runtime helpers
@@ -418,17 +473,27 @@ impl Cue for ImageCue {
         &self,
         ctx: &crate::cue::validation::ValidationContext,
     ) -> Vec<crate::cue::validation::CueIssue> {
-        ctx.missing_output_issue(self.output_id).into_iter().collect()
+        ctx.missing_output_issue(self.output_id)
+            .into_iter()
+            .collect()
     }
 
     fn is_visual(&self) -> bool {
         true
     }
 
-    fn play_generation(&self) -> u64 { self.play_generation }
-    fn is_auto_continue_fired(&self) -> bool { self.auto_continue_fired }
-    fn mark_auto_continue_fired(&mut self) { self.auto_continue_fired = true; }
-    fn clear_auto_continue_fired(&mut self) { self.auto_continue_fired = false; }
+    fn play_generation(&self) -> u64 {
+        self.play_generation
+    }
+    fn is_auto_continue_fired(&self) -> bool {
+        self.auto_continue_fired
+    }
+    fn mark_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = true;
+    }
+    fn clear_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = false;
+    }
 
     fn runtime_state(&self) -> RuntimeState {
         RuntimeState {
@@ -528,14 +593,20 @@ impl CueFactory for ImageCueFactory {
                 .get("fade_in_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.fade_in = Some(FadeSpec { duration_ms: ms, curve });
+            cue.fade_in = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(ms) = value.get("fade_out_ms").and_then(|v| v.as_u64()) {
             let curve = value
                 .get("fade_out_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.fade_out = Some(FadeSpec { duration_ms: ms, curve });
+            cue.fade_out = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(ms) = value.get("display_duration_ms").and_then(|v| v.as_u64()) {
             cue.display_duration_ms = Some(ms);
@@ -601,8 +672,14 @@ mod tests {
         let json = cue.serialize();
         assert_eq!(json["type"], "image");
         assert_eq!(json["name"], "Test Image");
-        assert!(json.get("screen_index").is_none(), "screen_index must not be serialised");
-        assert!(json.get("stop_mode").is_none(), "stop_mode must not be serialised");
+        assert!(
+            json.get("screen_index").is_none(),
+            "screen_index must not be serialised"
+        );
+        assert!(
+            json.get("stop_mode").is_none(),
+            "stop_mode must not be serialised"
+        );
         assert_eq!(json["display_duration_ms"], serde_json::Value::Null);
         assert_eq!(json["color"], "green");
     }

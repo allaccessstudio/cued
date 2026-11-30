@@ -26,7 +26,11 @@ fn every_type_roundtrips_type_discriminant() {
     let r = full_registry();
     for t in ALL_CUE_TYPES {
         let cue = r.create(&t).unwrap_or_else(|e| panic!("create {t:?}: {e}"));
-        assert_eq!(cue.cue_type(), t, "create returned the wrong type for {t:?}");
+        assert_eq!(
+            cue.cue_type(),
+            t,
+            "create returned the wrong type for {t:?}"
+        );
 
         let json = cue.serialize();
         assert!(
@@ -54,7 +58,11 @@ fn every_type_preserves_name_and_number() {
         cue.set_number(Some("7.3".to_string()));
         let json = cue.serialize();
         let restored = r.from_json(json).unwrap();
-        assert_eq!(restored.name(), format!("Name {t:?}"), "{t:?} lost its name");
+        assert_eq!(
+            restored.name(),
+            format!("Name {t:?}"),
+            "{t:?} lost its name"
+        );
         // Number is re-derived by the cue list on load for some types; only
         // assert it when the type persists it in isolation.
         if let Some(n) = restored.number() {
@@ -66,14 +74,20 @@ fn every_type_preserves_name_and_number() {
 #[test]
 fn empty_registry_create_errors() {
     let r = CueRegistry::new();
-    assert!(r.create(&CueType::Audio).is_err(), "unregistered type must error");
+    assert!(
+        r.create(&CueType::Audio).is_err(),
+        "unregistered type must error"
+    );
 }
 
 #[test]
 fn from_json_missing_type_errors() {
     let r = full_registry();
     let json = serde_json::json!({ "name": "orphan", "id": uuid_str() });
-    assert!(r.from_json(json).is_err(), "cue JSON without `type` must error");
+    assert!(
+        r.from_json(json).is_err(),
+        "cue JSON without `type` must error"
+    );
 }
 
 #[test]

@@ -178,11 +178,9 @@ pub fn parse_midi_bytes(bytes: &[u8]) -> Result<MidiSequence, MidiFileError> {
 /// Channels addressed by any channel-voice message, read back off the status
 /// byte so controller-only channels are counted too.
 fn channel_mask_from_status(events: &[TimedEvent]) -> u16 {
-    events.iter().fold(0u16, |acc, e| {
-        match e.data.first() {
-            Some(status) if (0x80..0xF0).contains(status) => acc | (1 << (status & 0x0F)),
-            _ => acc,
-        }
+    events.iter().fold(0u16, |acc, e| match e.data.first() {
+        Some(status) if (0x80..0xF0).contains(status) => acc | (1 << (status & 0x0F)),
+        _ => acc,
     })
 }
 
@@ -246,7 +244,8 @@ fn tick_span_us(delta_ticks: f64, timing: Timing, us_per_beat: f64) -> f64 {
         // SMPTE timing: ticks are a fixed subdivision of a frame, so tempo
         // events have no effect on them at all.
         Timing::Timecode(fps, subframes_per_frame) => {
-            let ticks_per_second = f64::from(fps.as_f32()) * f64::from(subframes_per_frame).max(1.0);
+            let ticks_per_second =
+                f64::from(fps.as_f32()) * f64::from(subframes_per_frame).max(1.0);
             if ticks_per_second <= 0.0 {
                 0.0
             } else {
@@ -284,16 +283,25 @@ fn encode_channel_message(channel: u8, message: MidiMessage) -> (Vec<u8>, EventK
     match message {
         MidiMessage::NoteOff { key, vel } => (
             vec![0x80 | channel, key.as_int(), vel.as_int()],
-            EventKind::NoteOff { channel, key: key.as_int() },
+            EventKind::NoteOff {
+                channel,
+                key: key.as_int(),
+            },
         ),
         MidiMessage::NoteOn { key, vel } => {
             // Note On with velocity 0 is the running-status way of writing
             // Note Off, and must be tracked as a release.
             let velocity = vel.as_int();
             let kind = if velocity == 0 {
-                EventKind::NoteOff { channel, key: key.as_int() }
+                EventKind::NoteOff {
+                    channel,
+                    key: key.as_int(),
+                }
             } else {
-                EventKind::NoteOn { channel, key: key.as_int() }
+                EventKind::NoteOn {
+                    channel,
+                    key: key.as_int(),
+                }
             };
             (vec![0x90 | channel, key.as_int(), velocity], kind)
         }
@@ -309,10 +317,9 @@ fn encode_channel_message(channel: u8, message: MidiMessage) -> (Vec<u8>, EventK
             vec![0xC0 | channel, program.as_int()],
             EventKind::ChannelState,
         ),
-        MidiMessage::ChannelAftertouch { vel } => (
-            vec![0xD0 | channel, vel.as_int()],
-            EventKind::ChannelState,
-        ),
+        MidiMessage::ChannelAftertouch { vel } => {
+            (vec![0xD0 | channel, vel.as_int()], EventKind::ChannelState)
+        }
         MidiMessage::PitchBend { bend } => {
             let value = bend.0.as_int();
             (
@@ -431,7 +438,15 @@ impl MidiFilePlayer {
         std::thread::Builder::new()
             .name("cued-midi-file".into())
             .spawn(move || {
-                play(sequence, connection, SystemClock, rate, played_offset, thread_control, label);
+                play(
+                    sequence,
+                    connection,
+                    SystemClock,
+                    rate,
+                    played_offset,
+                    thread_control,
+                    label,
+                );
             })
             .map_err(MidiFileError::Io)?;
 
@@ -530,7 +545,12 @@ fn play<S: MidiSink, C: Clock>(
     // Let the tail of the file play out: a note released on the last tick
     // still needs its silence honoured before the cue reports done.
     if !control.stop.load(Ordering::Relaxed) {
-        wait_until(&clock, &mut origin, scale(sequence.duration, rate), &control);
+        wait_until(
+            &clock,
+            &mut origin,
+            scale(sequence.duration, rate),
+            &control,
+        );
     }
 
     silence(&mut sink, &active, sequence.channels_used);
@@ -545,7 +565,12 @@ fn scale(at: Duration, rate: f64) -> Duration {
 /// Block until `origin + due`, absorbing pauses by pushing `origin` forward.
 ///
 /// Returns `false` if the player was stopped while waiting.
-fn wait_until<C: Clock>(clock: &C, origin: &mut Instant, due: Duration, control: &PlayerControl) -> bool {
+fn wait_until<C: Clock>(
+    clock: &C,
+    origin: &mut Instant,
+    due: Duration,
+    control: &PlayerControl,
+) -> bool {
     loop {
         if control.stop.load(Ordering::Relaxed) {
             return false;
@@ -738,7 +763,11 @@ mod tests {
         let music = track(&[(0, note_on(0, 60, 100)), (480, note_on(0, 62, 100))]);
         let bytes = smf(1, 480, &[conductor, music]);
         let seq = parse_midi_bytes(&bytes).unwrap();
-        assert_eq!(ms(seq.events[1].at), 1000, "60 BPM from the conductor track");
+        assert_eq!(
+            ms(seq.events[1].at),
+            1000,
+            "60 BPM from the conductor track"
+        );
     }
 
     #[test]
@@ -747,10 +776,7 @@ mod tests {
         let bytes = smf(
             0,
             0xE728,
-            &[track(&[
-                (0, tempo(1_000_000)),
-                (1000, note_on(0, 60, 100)),
-            ])],
+            &[track(&[(0, tempo(1_000_000)), (1000, note_on(0, 60, 100))])],
         );
         let seq = parse_midi_bytes(&bytes).unwrap();
         assert_eq!(ms(seq.events[0].at), 1000, "SMPTE ticks are absolute");
@@ -770,7 +796,11 @@ mod tests {
     #[test]
     fn duration_includes_a_silent_tail() {
         // Two beats of nothing after the last note still belong to the cue.
-        let bytes = smf(0, 480, &[track(&[(0, note_on(0, 60, 100)), (960, note_off(0, 60))])]);
+        let bytes = smf(
+            0,
+            480,
+            &[track(&[(0, note_on(0, 60, 100)), (960, note_off(0, 60))])],
+        );
         let seq = parse_midi_bytes(&bytes).unwrap();
         assert_eq!(ms(seq.duration), 1000);
     }
@@ -789,10 +819,26 @@ mod tests {
 
     #[test]
     fn note_on_with_zero_velocity_counts_as_a_release() {
-        let bytes = smf(0, 480, &[track(&[(0, note_on(3, 60, 100)), (10, note_on(3, 60, 0))])]);
+        let bytes = smf(
+            0,
+            480,
+            &[track(&[(0, note_on(3, 60, 100)), (10, note_on(3, 60, 0))])],
+        );
         let seq = parse_midi_bytes(&bytes).unwrap();
-        assert_eq!(seq.events[0].kind, EventKind::NoteOn { channel: 3, key: 60 });
-        assert_eq!(seq.events[1].kind, EventKind::NoteOff { channel: 3, key: 60 });
+        assert_eq!(
+            seq.events[0].kind,
+            EventKind::NoteOn {
+                channel: 3,
+                key: 60
+            }
+        );
+        assert_eq!(
+            seq.events[1].kind,
+            EventKind::NoteOff {
+                channel: 3,
+                key: 60
+            }
+        );
     }
 
     #[test]
@@ -801,8 +847,8 @@ mod tests {
             0,
             480,
             &[track(&[
-                (0, vec![0xB0, 7, 100]),  // CC volume
-                (0, vec![0xC1, 42]),      // program change
+                (0, vec![0xB0, 7, 100]),     // CC volume
+                (0, vec![0xC1, 42]),         // program change
                 (0, vec![0xE0, 0x00, 0x40]), // pitch bend centre
                 (0, note_on(0, 60, 100)),
             ])],
@@ -811,8 +857,18 @@ mod tests {
         assert_eq!(seq.events[0].kind, EventKind::ChannelState);
         assert_eq!(seq.events[1].kind, EventKind::ChannelState);
         assert_eq!(seq.events[2].kind, EventKind::ChannelState);
-        assert_eq!(seq.events[3].kind, EventKind::NoteOn { channel: 0, key: 60 });
-        assert_eq!(seq.events[1].data, vec![0xC1, 42], "program change is two bytes");
+        assert_eq!(
+            seq.events[3].kind,
+            EventKind::NoteOn {
+                channel: 0,
+                key: 60
+            }
+        );
+        assert_eq!(
+            seq.events[1].data,
+            vec![0xC1, 42],
+            "program change is two bytes"
+        );
     }
 
     #[test]
@@ -845,10 +901,22 @@ mod tests {
     #[test]
     fn active_notes_track_what_is_sounding() {
         let mut active = ActiveNotes::default();
-        active.apply(EventKind::NoteOn { channel: 0, key: 60 });
-        active.apply(EventKind::NoteOn { channel: 9, key: 36 });
-        active.apply(EventKind::NoteOn { channel: 0, key: 64 });
-        active.apply(EventKind::NoteOff { channel: 0, key: 60 });
+        active.apply(EventKind::NoteOn {
+            channel: 0,
+            key: 60,
+        });
+        active.apply(EventKind::NoteOn {
+            channel: 9,
+            key: 36,
+        });
+        active.apply(EventKind::NoteOn {
+            channel: 0,
+            key: 64,
+        });
+        active.apply(EventKind::NoteOff {
+            channel: 0,
+            key: 60,
+        });
         assert_eq!(active.sounding(), vec![(0, 64), (9, 36)]);
     }
 
@@ -865,8 +933,16 @@ mod tests {
         let control = PlayerControl::default();
         let mut origin = Instant::now();
         let started = Instant::now();
-        assert!(wait_until(&SystemClock, &mut origin, Duration::from_millis(30), &control));
-        assert!(started.elapsed() >= Duration::from_millis(28), "did not actually wait");
+        assert!(wait_until(
+            &SystemClock,
+            &mut origin,
+            Duration::from_millis(30),
+            &control
+        ));
+        assert!(
+            started.elapsed() >= Duration::from_millis(28),
+            "did not actually wait"
+        );
     }
 
     #[test]
@@ -881,8 +957,16 @@ mod tests {
         let mut origin = Instant::now();
         let started = Instant::now();
         // An hour away: only the stop can end this wait.
-        assert!(!wait_until(&SystemClock, &mut origin, Duration::from_secs(3600), &control));
-        assert!(started.elapsed() < Duration::from_secs(2), "stop was not noticed");
+        assert!(!wait_until(
+            &SystemClock,
+            &mut origin,
+            Duration::from_secs(3600),
+            &control
+        ));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "stop was not noticed"
+        );
     }
 
     #[test]
@@ -899,7 +983,12 @@ mod tests {
 
         let mut origin = Instant::now();
         let started = Instant::now();
-        assert!(wait_until(&SystemClock, &mut origin, Duration::from_millis(30), &control));
+        assert!(wait_until(
+            &SystemClock,
+            &mut origin,
+            Duration::from_millis(30),
+            &control
+        ));
         let waited = started.elapsed();
         assert!(
             waited >= Duration::from_millis(65),
@@ -913,7 +1002,12 @@ mod tests {
         // Origin an hour ago: everything in the file is overdue.
         let mut origin = Instant::now() - Duration::from_secs(3600);
         let started = Instant::now();
-        assert!(wait_until(&SystemClock, &mut origin, Duration::from_millis(500), &control));
+        assert!(wait_until(
+            &SystemClock,
+            &mut origin,
+            Duration::from_millis(500),
+            &control
+        ));
         assert!(started.elapsed() < Duration::from_millis(50));
     }
 
@@ -946,7 +1040,11 @@ mod tests {
 
     impl ManualClock {
         fn new() -> Arc<Self> {
-            Arc::new(Self { base: Instant::now(), state: Mutex::default(), changed: Condvar::new() })
+            Arc::new(Self {
+                base: Instant::now(),
+                state: Mutex::default(),
+                changed: Condvar::new(),
+            })
         }
 
         fn elapsed_ms(&self) -> u64 {
@@ -1011,7 +1109,10 @@ mod tests {
 
     impl MidiSink for RecordingSink {
         fn send(&mut self, data: &[u8]) -> Result<(), String> {
-            self.log.lock().unwrap().push((self.clock.elapsed_ms(), data.to_vec()));
+            self.log
+                .lock()
+                .unwrap()
+                .push((self.clock.elapsed_ms(), data.to_vec()));
             Ok(())
         }
     }
@@ -1025,7 +1126,12 @@ mod tests {
 
     impl Running {
         fn messages(&self) -> Vec<Vec<u8>> {
-            self.log.lock().unwrap().iter().map(|(_, m)| m.clone()).collect()
+            self.log
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(_, m)| m.clone())
+                .collect()
         }
         fn timed(&self) -> Vec<(u64, Vec<u8>)> {
             self.log.lock().unwrap().clone()
@@ -1051,16 +1157,32 @@ mod tests {
         let sequence = Arc::new(parse_midi_bytes(bytes).unwrap());
         let clock = ManualClock::new();
         let log = Arc::new(Mutex::new(Vec::new()));
-        let sink = RecordingSink { clock: Arc::clone(&clock), log: Arc::clone(&log) };
+        let sink = RecordingSink {
+            clock: Arc::clone(&clock),
+            log: Arc::clone(&log),
+        };
         let control = Arc::new(PlayerControl::default());
         let thread_control = Arc::clone(&control);
         let thread_clock = Arc::clone(&clock);
         let handle = std::thread::spawn(move || {
-            play(sequence, sink, Arc::clone(&thread_clock), rate, offset, thread_control, "test".into());
+            play(
+                sequence,
+                sink,
+                Arc::clone(&thread_clock),
+                rate,
+                offset,
+                thread_control,
+                "test".into(),
+            );
             thread_clock.finish();
         });
         clock.settle();
-        Running { control, clock, log, handle: Some(handle) }
+        Running {
+            control,
+            clock,
+            log,
+            handle: Some(handle),
+        }
     }
 
     #[test]
@@ -1087,7 +1209,14 @@ mod tests {
 
     #[test]
     fn the_playback_rate_compresses_the_wall_clock() {
-        let bytes = smf(0, 480, &[track(&[(0, note_on(0, 60, 100)), (192, note_on(0, 62, 100))])]);
+        let bytes = smf(
+            0,
+            480,
+            &[track(&[
+                (0, note_on(0, 60, 100)),
+                (192, note_on(0, 62, 100)),
+            ])],
+        );
         let mut running = run(&bytes, 2.0, Duration::ZERO);
         running.run_for(300);
         running.stop_and_join();
@@ -1116,8 +1245,16 @@ mod tests {
         assert_eq!(messages[0], vec![0x90, 60, 100]);
         assert_eq!(messages[1], vec![0xB0, 64, 127]);
         // On the way out: the sounding note released, pedal up, all notes off.
-        assert_eq!(messages[2], vec![0x80, 60, 0], "the held note must be released");
-        assert_eq!(messages[3], vec![0xB0, 64, 0], "the sustain pedal must come up");
+        assert_eq!(
+            messages[2],
+            vec![0x80, 60, 0],
+            "the held note must be released"
+        );
+        assert_eq!(
+            messages[3],
+            vec![0xB0, 64, 0],
+            "the sustain pedal must come up"
+        );
         assert_eq!(messages[4], vec![0xB0, 123, 0]);
         assert_eq!(messages.len(), 5, "untouched channels are left alone");
     }
@@ -1125,7 +1262,14 @@ mod tests {
     #[test]
     fn a_finished_file_still_gets_its_notes_released() {
         // Nothing releases note 60 before End of Track — the player must.
-        let bytes = smf(0, 480, &[track(&[(0, note_on(2, 60, 100)), (48, note_on(2, 62, 100))])]);
+        let bytes = smf(
+            0,
+            480,
+            &[track(&[
+                (0, note_on(2, 60, 100)),
+                (48, note_on(2, 62, 100)),
+            ])],
+        );
         let mut running = run(&bytes, 1.0, Duration::ZERO);
         running.run_for(250);
 
@@ -1157,7 +1301,11 @@ mod tests {
         let timed = running.timed();
         assert_eq!(timed[0].1, vec![0xC0, 42], "program is restored");
         assert_eq!(timed[1].1, vec![0xB0, 7, 90], "volume is restored");
-        assert_eq!(timed[2], (100, vec![0x90, 67, 100]), "playback resumes at the offset");
+        assert_eq!(
+            timed[2],
+            (100, vec![0x90, 67, 100]),
+            "playback resumes at the offset"
+        );
         assert!(
             !timed[..3].iter().any(|(_, m)| m == &vec![0x90, 60, 100]),
             "a note already sounding is not re-attacked"
@@ -1187,20 +1335,35 @@ mod tests {
         running.stop_and_join();
 
         let timed = running.timed();
-        assert_eq!(timed[0], (0, vec![0x90, 64, 100]), "resumed at the third note");
+        assert_eq!(
+            timed[0],
+            (0, vec![0x90, 64, 100]),
+            "resumed at the third note"
+        );
         assert_eq!(timed[1], (125, vec![0x90, 66, 100]));
     }
 
     #[test]
     fn pausing_holds_the_file_where_it_is() {
-        let bytes = smf(0, 480, &[track(&[(0, note_on(0, 60, 100)), (96, note_on(0, 62, 100))])]);
+        let bytes = smf(
+            0,
+            480,
+            &[track(&[
+                (0, note_on(0, 60, 100)),
+                (96, note_on(0, 62, 100)),
+            ])],
+        );
         let mut running = run(&bytes, 1.0, Duration::ZERO);
         running.run_for(40);
         // The player notices the pause on its next wake-up, 1 ms later: 41 ms
         // of the file have played when it freezes.
         running.set_paused(true);
         running.run_for(200);
-        assert_eq!(running.messages().len(), 1, "the file must not advance while paused");
+        assert_eq!(
+            running.messages().len(),
+            1,
+            "the file must not advance while paused"
+        );
 
         running.set_paused(false);
         running.run_for(200);

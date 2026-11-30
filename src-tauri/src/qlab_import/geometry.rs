@@ -95,7 +95,8 @@ fn curve(cue: &Value, (width, height): (f64, f64)) -> FadeGeometry {
     };
 
     if flag(cue, "doRotation") {
-        out.notes.push("[QLab rotation fade not converted — rebuild it in the Geometry section]".into());
+        out.notes
+            .push("[QLab rotation fade not converted — rebuild it in the Geometry section]".into());
     }
 
     // QLab 4 files may not carry the Opacity box at all: keep the default then.
@@ -103,7 +104,8 @@ fn curve(cue: &Value, (width, height): (f64, f64)) -> FadeGeometry {
         let fades = flag(cue, "doOpacity");
         out.fade_opacity = Some(fades);
         if fades {
-            out.brightness_pct = Some(number(cue, "opacity").unwrap_or(1.0).clamp(0.0, 1.0) * 100.0);
+            out.brightness_pct =
+                Some(number(cue, "opacity").unwrap_or(1.0).clamp(0.0, 1.0) * 100.0);
         }
     }
 
@@ -167,7 +169,10 @@ fn loops(cue: &Value) -> bool {
 fn path(cue: &Value, stage: Option<(f64, f64)>) -> FadeGeometry {
     // Path mode moves geometry only: whatever the Curve-mode Opacity box was
     // left at does not apply.
-    let mut out = FadeGeometry { fade_opacity: Some(false), ..FadeGeometry::default() };
+    let mut out = FadeGeometry {
+        fade_opacity: Some(false),
+        ..FadeGeometry::default()
+    };
 
     let canvas = number(cue, "pathWidth")
         .zip(number(cue, "pathHeight"))
@@ -177,10 +182,16 @@ fn path(cue: &Value, stage: Option<(f64, f64)>) -> FadeGeometry {
     let stage = stage.unwrap_or(canvas);
 
     // Which property each axis drives: `{ "translationX": 1, "translationY": 2 }`.
-    let map = cue.pointer("/pathParameterMap/geometry").and_then(Value::as_object);
+    let map = cue
+        .pointer("/pathParameterMap/geometry")
+        .and_then(Value::as_object);
     let axis = |n: i64, default: &'static str| -> String {
-        map.and_then(|m| m.iter().find(|(_, v)| v.as_i64() == Some(n)).map(|(k, _)| k.clone()))
-            .unwrap_or_else(|| default.to_string())
+        map.and_then(|m| {
+            m.iter()
+                .find(|(_, v)| v.as_i64() == Some(n))
+                .map(|(k, _)| k.clone())
+        })
+        .unwrap_or_else(|| default.to_string())
     };
     let (x_code, y_code) = (axis(1, "translationX"), axis(2, "translationY"));
     let (Some((x_param, x_size)), Some((y_param, y_size))) =
@@ -194,7 +205,9 @@ fn path(cue: &Value, stage: Option<(f64, f64)>) -> FadeGeometry {
 
     let origin_code = number(cue, "pathOriginPosition").map_or(1, |n| n as i64);
     let origin = origin_offset(origin_code, canvas).unwrap_or_else(|| {
-        out.notes.push(format!("[QLab path origin {origin_code} unknown — read as Center]"));
+        out.notes.push(format!(
+            "[QLab path origin {origin_code} unknown — read as Center]"
+        ));
         [0.0, 0.0]
     });
 
@@ -209,10 +222,14 @@ fn path(cue: &Value, stage: Option<(f64, f64)>) -> FadeGeometry {
         .map(|[x, y]| [(x + origin[0]) / x_size, (y + origin[1]) / y_size])
         .collect();
     if points.len() < raw.len() {
-        out.notes.push(format!("[{} QLab path point(s) unreadable and left out]", raw.len() - points.len()));
+        out.notes.push(format!(
+            "[{} QLab path point(s) unreadable and left out]",
+            raw.len() - points.len()
+        ));
     }
     if points.len() < 2 {
-        out.notes.push("[QLab path fade has fewer than two points — not converted]".into());
+        out.notes
+            .push("[QLab path fade has fewer than two points — not converted]".into());
         return out;
     }
 
@@ -286,8 +303,15 @@ mod tests {
         let out = map(&cue, &outputs());
         let geometry = out.geometry.expect("a translation fade converts");
         assert_eq!(geometry["mode"], "curve");
-        assert_eq!(geometry["translation"], json!([-0.25, 0.25]), "stage pixels, +Y up, kept as +Y up");
-        assert_eq!((geometry["scale"].clone(), geometry["rotation_deg"].clone()), (Value::Null, Value::Null));
+        assert_eq!(
+            geometry["translation"],
+            json!([-0.25, 0.25]),
+            "stage pixels, +Y up, kept as +Y up"
+        );
+        assert_eq!(
+            (geometry["scale"].clone(), geometry["rotation_deg"].clone()),
+            (Value::Null, Value::Null)
+        );
         assert_eq!(out.fade_opacity, Some(false), "the Opacity box was off");
     }
 
@@ -307,7 +331,11 @@ mod tests {
         let stretch = json!({ "fadeType": 1, "doScale": true, "scaleX": 2.0, "scaleY": 0.5 });
         let out = map(&stretch, &outputs());
         assert_eq!(out.geometry, None);
-        assert!(out.notes[0].contains("scales both axes together"), "{:?}", out.notes);
+        assert!(
+            out.notes[0].contains("scales both axes together"),
+            "{:?}",
+            out.notes
+        );
     }
 
     #[test]
@@ -315,14 +343,21 @@ mod tests {
         let cue = json!({ "fadeType": 1, "doRotation": true, "rotation": 90.0, "rotationType": 0 });
         let out = map(&cue, &outputs());
         assert_eq!(out.geometry, None);
-        assert!(out.notes[0].contains("rotation fade not converted"), "{:?}", out.notes);
+        assert!(
+            out.notes[0].contains("rotation fade not converted"),
+            "{:?}",
+            out.notes
+        );
     }
 
     #[test]
     fn an_opacity_fade_sets_the_brightness() {
         let cue = json!({ "fadeType": 1, "doOpacity": true, "opacity": 0.25 });
         let out = map(&cue, &outputs());
-        assert_eq!((out.fade_opacity, out.brightness_pct), (Some(true), Some(25.0)));
+        assert_eq!(
+            (out.fade_opacity, out.brightness_pct),
+            (Some(true), Some(25.0))
+        );
     }
 
     #[test]
@@ -345,12 +380,32 @@ mod tests {
         let out = map(&path_fade(), &outputs());
         let geometry = out.geometry.expect("a path fade converts");
         assert_eq!(geometry["mode"], "path");
-        assert_eq!(geometry["points"], json!([[0.5, 0.0], [-0.25, -0.25], [0.0, 0.5]]));
-        assert_eq!(geometry["translation"], Value::Null, "Curve-mode translation must not leak in");
-        assert_eq!((geometry["smooth"].clone(), geometry["merge"].clone(), geometry["loop_path"].clone()),
-                   (json!(false), json!(0.0), json!(false)));
-        assert_eq!((geometry["x_param"].as_str(), geometry["y_param"].as_str()), (Some("translation_x"), Some("translation_y")));
-        assert_eq!(out.fade_opacity, Some(false), "Path mode ignores the Opacity box");
+        assert_eq!(
+            geometry["points"],
+            json!([[0.5, 0.0], [-0.25, -0.25], [0.0, 0.5]])
+        );
+        assert_eq!(
+            geometry["translation"],
+            Value::Null,
+            "Curve-mode translation must not leak in"
+        );
+        assert_eq!(
+            (
+                geometry["smooth"].clone(),
+                geometry["merge"].clone(),
+                geometry["loop_path"].clone()
+            ),
+            (json!(false), json!(0.0), json!(false))
+        );
+        assert_eq!(
+            (geometry["x_param"].as_str(), geometry["y_param"].as_str()),
+            (Some("translation_x"), Some("translation_y"))
+        );
+        assert_eq!(
+            out.fade_opacity,
+            Some(false),
+            "Path mode ignores the Opacity box"
+        );
         assert!(out.notes.is_empty(), "{:?}", out.notes);
     }
 
@@ -361,16 +416,31 @@ mod tests {
         cue["fade"]["path"]["easeInFraction"] = json!(0.5);
         cue["pathLoop"] = json!(1);
         let geometry = map(&cue, &outputs()).geometry.unwrap();
-        assert_eq!((geometry["smooth"].clone(), geometry["merge"].clone(), geometry["loop_path"].clone()),
-                   (json!(true), json!(0.5), json!(true)));
+        assert_eq!(
+            (
+                geometry["smooth"].clone(),
+                geometry["merge"].clone(),
+                geometry["loop_path"].clone()
+            ),
+            (json!(true), json!(0.5), json!(true))
+        );
     }
 
     #[test]
     fn path_loop_is_read_as_a_bool_or_an_integer() {
-        for (value, expected) in [(json!(false), false), (json!(true), true), (json!(0), false), (json!(1), true)] {
+        for (value, expected) in [
+            (json!(false), false),
+            (json!(true), true),
+            (json!(0), false),
+            (json!(1), true),
+        ] {
             let mut cue = path_fade();
             cue["pathLoop"] = value.clone();
-            assert_eq!(map(&cue, &outputs()).geometry.unwrap()["loop_path"], expected, "pathLoop = {value}");
+            assert_eq!(
+                map(&cue, &outputs()).geometry.unwrap()["loop_path"],
+                expected,
+                "pathLoop = {value}"
+            );
         }
     }
 
@@ -386,15 +456,23 @@ mod tests {
 
     #[test]
     fn every_origin_corner_lands_on_its_corner() {
-        let corners = [(2, [-0.5, 0.5]), (3, [0.5, 0.5]), (4, [-0.5, -0.5]), (5, [0.5, -0.5])];
+        let corners = [
+            (2, [-0.5, 0.5]),
+            (3, [0.5, 0.5]),
+            (4, [-0.5, -0.5]),
+            (5, [0.5, -0.5]),
+        ];
         for (code, corner) in corners {
             let mut cue = path_fade();
             cue["pathOriginPosition"] = json!(code);
             cue["fade"]["path"]["points"] = json!(["{0, 0}", "{0, 0}"]);
             let geometry = map(&cue, &outputs()).geometry.unwrap();
             let p = &geometry["points"][0];
-            assert!(close(p[0].as_f64().unwrap(), corner[0]) && close(p[1].as_f64().unwrap(), corner[1]),
-                    "origin {code}: {p}");
+            assert!(
+                close(p[0].as_f64().unwrap(), corner[0])
+                    && close(p[1].as_f64().unwrap(), corner[1]),
+                "origin {code}: {p}"
+            );
         }
     }
 
@@ -406,7 +484,10 @@ mod tests {
         let geometry = map(&cue, &outputs()).geometry.unwrap();
         // Horizontal axis drives Y (÷ 1800), vertical drives X (÷ 2880).
         assert_eq!(geometry["points"][0], json!([0.5, 0.5]));
-        assert_eq!((geometry["x_param"].as_str(), geometry["y_param"].as_str()), (Some("translation_y"), Some("translation_x")));
+        assert_eq!(
+            (geometry["x_param"].as_str(), geometry["y_param"].as_str()),
+            (Some("translation_y"), Some("translation_x"))
+        );
     }
 
     #[test]
@@ -425,18 +506,34 @@ mod tests {
         cue["fade"]["path"]["points"] = json!(["{0, 0}", "garbage", "{10, 10}"]);
         let out = map(&cue, &outputs());
         assert!(out.geometry.is_some());
-        assert!(out.notes[0].contains("1 QLab path point"), "{:?}", out.notes);
+        assert!(
+            out.notes[0].contains("1 QLab path point"),
+            "{:?}",
+            out.notes
+        );
 
         cue["fade"]["path"]["points"] = json!(["{0, 0}"]);
         let out = map(&cue, &outputs());
         assert_eq!(out.geometry, None);
-        assert!(out.notes.iter().any(|n| n.contains("fewer than two points")), "{:?}", out.notes);
+        assert!(
+            out.notes
+                .iter()
+                .any(|n| n.contains("fewer than two points")),
+            "{:?}",
+            out.notes
+        );
     }
 
     #[test]
     fn nspoint_strings_parse() {
-        assert_eq!(parse_point("{412.0923913, -143.6311141}"), Some([412.0923913, -143.6311141]));
-        assert_eq!(parse_point("{-192.28940217391278, -525}"), Some([-192.28940217391278, -525.0]));
+        assert_eq!(
+            parse_point("{412.0923913, -143.6311141}"),
+            Some([412.0923913, -143.6311141])
+        );
+        assert_eq!(
+            parse_point("{-192.28940217391278, -525}"),
+            Some([-192.28940217391278, -525.0])
+        );
         assert_eq!(parse_point("412, 10"), None);
     }
 }

@@ -11,11 +11,11 @@
 
 #![allow(dead_code)]
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -70,7 +70,11 @@ pub fn find_fixture(ext: &str) -> Option<PathBuf> {
     let entries = fs::read_dir(&dir).ok()?;
     for entry in entries.flatten() {
         let p = entry.path();
-        if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case(ext)) == Some(true) {
+        if p.extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case(ext))
+            == Some(true)
+        {
             return Some(p);
         }
     }
@@ -198,9 +202,18 @@ pub fn full_registry() -> CueRegistry {
     r.register(CueType::Timecode, Box::new(TimecodeCueFactory));
     r.register(CueType::Text, Box::new(TextCueFactory));
     r.register(CueType::Wait, Box::new(WaitCueFactory));
-    r.register(CueType::Camera, Box::new(cued_lib::cue::camera_cue::CameraCueFactory));
-    r.register(CueType::Script, Box::new(cued_lib::cue::script_cue::ScriptCueFactory));
-    r.register(CueType::MidiFile, Box::new(cued_lib::cue::midi_file_cue::MidiFileCueFactory));
+    r.register(
+        CueType::Camera,
+        Box::new(cued_lib::cue::camera_cue::CameraCueFactory),
+    );
+    r.register(
+        CueType::Script,
+        Box::new(cued_lib::cue::script_cue::ScriptCueFactory),
+    );
+    r.register(
+        CueType::MidiFile,
+        Box::new(cued_lib::cue::midi_file_cue::MidiFileCueFactory),
+    );
     for action in cued_lib::cue::control_cue::ALL_CONTROL_ACTIONS {
         r.register(
             action.cue_type(),
@@ -280,34 +293,81 @@ pub fn with_timeout<T: Send + 'static>(
 /// One recorded engine interaction (only the fields tests assert on).
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineCall {
-    AudioPlayRouted { device: Option<String> },
-    AudioPlayPausedRouted { device: Option<String> },
-    AudioStopVoice { fade_ms: u32 },
+    AudioPlayRouted {
+        device: Option<String>,
+    },
+    AudioPlayPausedRouted {
+        device: Option<String>,
+    },
+    AudioStopVoice {
+        fade_ms: u32,
+    },
     AudioPauseVoice,
     AudioResumeVoice,
-    AudioSetGain { gain: f32 },
-    AudioSetPan { pan: f32 },
-    AudioSetLevelMatrix { present: bool },
+    AudioSetGain {
+        gain: f32,
+    },
+    AudioSetPan {
+        pan: f32,
+    },
+    AudioSetLevelMatrix {
+        present: bool,
+    },
     AudioEnsureInputFeed,
     AudioPlayMicVoice,
     AudioPanicStopAll,
-    OutputShowContent { path: String, is_image: bool, preload: bool },
+    OutputShowContent {
+        path: String,
+        is_image: bool,
+        preload: bool,
+    },
     OutputStopContent,
-    OutputTextOverlay { ass: String },
+    OutputTextOverlay {
+        ass: String,
+    },
     OutputClearText,
     OutputPanicStop,
-    OutputEofFade { fade_ms: u32 },
+    OutputEofFade {
+        fade_ms: u32,
+    },
     OutputStartPreloaded,
-    OutputLinkCrossfade { duration_ms: u32, outgoing: usize },
-    OutputHoldCrossfade { paused: bool },
+    OutputLinkCrossfade {
+        duration_ms: u32,
+        outgoing: usize,
+    },
+    OutputHoldCrossfade {
+        paused: bool,
+    },
     OutputReleaseCrossfade,
-    OutputSetOpacity { opacity: f32 },
-    OutputStartMotion { voice: VoiceId, owner: Uuid, program: MotionProgram },
-    OutputPauseMotion { voice: VoiceId, owner: Uuid, paused: bool },
-    OutputStopMotion { voice: VoiceId, owner: Uuid, how: MotionStop },
-    AudioDevamp { stop_at_end: bool },
-    OutputDevamp { stop_at_end: bool },
-    DmxSubmitFade { universe: u16, channel: u16, target_norm: f64 },
+    OutputSetOpacity {
+        opacity: f32,
+    },
+    OutputStartMotion {
+        voice: VoiceId,
+        owner: Uuid,
+        program: MotionProgram,
+    },
+    OutputPauseMotion {
+        voice: VoiceId,
+        owner: Uuid,
+        paused: bool,
+    },
+    OutputStopMotion {
+        voice: VoiceId,
+        owner: Uuid,
+        how: MotionStop,
+    },
+    AudioDevamp {
+        stop_at_end: bool,
+    },
+    OutputDevamp {
+        stop_at_end: bool,
+    },
+    DmxSubmitFade {
+        universe: u16,
+        channel: u16,
+        target_norm: f64,
+    },
 }
 
 /// Shared, thread-safe recording of engine calls in order.
@@ -320,11 +380,21 @@ fn record(log: &CallLog, call: EngineCall) {
 struct RecAudio(CallLog);
 impl AudioEngineApi for RecAudio {
     fn play_voice_routed(&self, _v: Voice, device_id: Option<&str>) -> Result<VoiceId> {
-        record(&self.0, EngineCall::AudioPlayRouted { device: device_id.map(str::to_string) });
+        record(
+            &self.0,
+            EngineCall::AudioPlayRouted {
+                device: device_id.map(str::to_string),
+            },
+        );
         Ok(Uuid::new_v4())
     }
     fn play_voice_paused_routed(&self, _v: Voice, device_id: Option<&str>) -> Result<VoiceId> {
-        record(&self.0, EngineCall::AudioPlayPausedRouted { device: device_id.map(str::to_string) });
+        record(
+            &self.0,
+            EngineCall::AudioPlayPausedRouted {
+                device: device_id.map(str::to_string),
+            },
+        );
         Ok(Uuid::new_v4())
     }
     fn stop_voice(&self, _v: VoiceId, fade_ms: u32, _c: FadeCurve) -> Result<()> {
@@ -339,7 +409,9 @@ impl AudioEngineApi for RecAudio {
         record(&self.0, EngineCall::AudioResumeVoice);
         Ok(())
     }
-    fn seek_voice(&self, _v: VoiceId, _p: u64) -> Result<()> { Ok(()) }
+    fn seek_voice(&self, _v: VoiceId, _p: u64) -> Result<()> {
+        Ok(())
+    }
     fn devamp_voice(&self, _v: VoiceId, stop_at_end: bool) -> Result<()> {
         record(&self.0, EngineCall::AudioDevamp { stop_at_end });
         Ok(())
@@ -348,31 +420,57 @@ impl AudioEngineApi for RecAudio {
         record(&self.0, EngineCall::AudioSetGain { gain });
         Ok(())
     }
-    fn get_voice_gain(&self, _v: VoiceId) -> f32 { 1.0 }
+    fn get_voice_gain(&self, _v: VoiceId) -> f32 {
+        1.0
+    }
     fn set_voice_pan(&self, _v: VoiceId, pan: f32) -> Result<()> {
         record(&self.0, EngineCall::AudioSetPan { pan });
         Ok(())
     }
-    fn get_voice_pan(&self, _v: VoiceId) -> f32 { 0.0 }
+    fn get_voice_pan(&self, _v: VoiceId) -> f32 {
+        0.0
+    }
     fn set_voice_level_matrix(
         &self,
         _v: VoiceId,
         matrix: Option<&cued_lib::engine::voice::LevelMatrix>,
     ) -> Result<()> {
-        record(&self.0, EngineCall::AudioSetLevelMatrix { present: matrix.is_some() });
+        record(
+            &self.0,
+            EngineCall::AudioSetLevelMatrix {
+                present: matrix.is_some(),
+            },
+        );
         Ok(())
     }
-    fn sample_rate(&self) -> u32 { 48_000 }
+    fn sample_rate(&self) -> u32 {
+        48_000
+    }
     fn ensure_input_feed(&self, _d: Option<&str>, _b: u32) -> Result<Uuid> {
         record(&self.0, EngineCall::AudioEnsureInputFeed);
         Ok(Uuid::new_v4())
     }
-    fn register_synthetic_feed(&self, ch: usize, _sr: u32) -> Result<(Uuid, ringbuf::HeapProd<f32>)> {
+    fn register_synthetic_feed(
+        &self,
+        ch: usize,
+        _sr: u32,
+    ) -> Result<(Uuid, ringbuf::HeapProd<f32>)> {
         let (prod, _cons) = HeapRb::<f32>::new(ch.max(1) * 64).split();
         Ok((Uuid::new_v4(), prod))
     }
     #[allow(clippy::too_many_arguments)]
-    fn play_mic_voice(&self, _f: Uuid, _il: usize, _ir: usize, _ol: usize, _or: usize, _g: f32, _p: f32, _fi: u32, _c: FadeCurve) -> Result<VoiceId> {
+    fn play_mic_voice(
+        &self,
+        _f: Uuid,
+        _il: usize,
+        _ir: usize,
+        _ol: usize,
+        _or: usize,
+        _g: f32,
+        _p: f32,
+        _fi: u32,
+        _c: FadeCurve,
+    ) -> Result<VoiceId> {
         record(&self.0, EngineCall::AudioPlayMicVoice);
         Ok(Uuid::new_v4())
     }
@@ -393,7 +491,9 @@ impl CrossfadeSim {
     pub fn reveal_all(&self) {
         for phase in self.0.lock().unwrap().values_mut() {
             if *phase == CrossfadePhase::Waiting {
-                *phase = CrossfadePhase::Started { started_at: Instant::now() };
+                *phase = CrossfadePhase::Started {
+                    started_at: Instant::now(),
+                };
             }
         }
     }
@@ -430,11 +530,14 @@ struct RecOutput {
 }
 impl OutputEngineApi for RecOutput {
     fn show_content(&self, req: ContentRequest<'_>) -> Result<VoiceId> {
-        record(&self.log, EngineCall::OutputShowContent {
-            path: req.file_path.to_string_lossy().into_owned(),
-            is_image: req.is_image,
-            preload: req.preload,
-        });
+        record(
+            &self.log,
+            EngineCall::OutputShowContent {
+                path: req.file_path.to_string_lossy().into_owned(),
+                is_image: req.is_image,
+                preload: req.preload,
+            },
+        );
         if self.headless {
             anyhow::bail!("{}", cued_lib::engine::output_engine::NO_VIDEO_OUTPUT);
         }
@@ -447,18 +550,33 @@ impl OutputEngineApi for RecOutput {
     fn panic_stop(&self) {
         record(&self.log, EngineCall::OutputPanicStop);
     }
-    fn video_audio_voice(&self, _v: VoiceId) -> Option<VoiceId> { self.video_audio }
+    fn video_audio_voice(&self, _v: VoiceId) -> Option<VoiceId> {
+        self.video_audio
+    }
     fn resync_audio_to_video(&self, _v: VoiceId) {}
-    fn get_voice_opacity(&self, _v: VoiceId) -> f32 { 1.0 }
+    fn get_voice_opacity(&self, _v: VoiceId) -> f32 {
+        1.0
+    }
     fn set_voice_opacity(&self, _v: VoiceId, opacity: f32) {
         record(&self.log, EngineCall::OutputSetOpacity { opacity });
     }
-    fn stop_voice(&self, _v: VoiceId, _f: u32) -> Result<()> { Ok(()) }
-    fn pause_voice(&self, _v: VoiceId) -> Result<()> { Ok(()) }
-    fn resume_voice(&self, _v: VoiceId) -> Result<()> { Ok(()) }
+    fn stop_voice(&self, _v: VoiceId, _f: u32) -> Result<()> {
+        Ok(())
+    }
+    fn pause_voice(&self, _v: VoiceId) -> Result<()> {
+        Ok(())
+    }
+    fn resume_voice(&self, _v: VoiceId) -> Result<()> {
+        Ok(())
+    }
     fn seek_voice_ms(&self, _v: VoiceId, _p: u64) {}
     fn show_text_overlay(&self, ass_text: &str, _output: Option<uuid::Uuid>) {
-        record(&self.log, EngineCall::OutputTextOverlay { ass: ass_text.to_string() });
+        record(
+            &self.log,
+            EngineCall::OutputTextOverlay {
+                ass: ass_text.to_string(),
+            },
+        );
     }
     fn clear_text_overlay(&self, _output: Option<uuid::Uuid>) {
         record(&self.log, EngineCall::OutputClearText);
@@ -475,20 +593,35 @@ impl OutputEngineApi for RecOutput {
         true
     }
     fn link_crossfade(&self, request: &CrossfadeRequest) -> bool {
-        record(&self.log, EngineCall::OutputLinkCrossfade {
-            duration_ms: request.duration_ms,
-            outgoing: request.outgoing.len(),
-        });
+        record(
+            &self.log,
+            EngineCall::OutputLinkCrossfade {
+                duration_ms: request.duration_ms,
+                outgoing: request.outgoing.len(),
+            },
+        );
         let phase = if self.picture_waits {
             CrossfadePhase::Waiting
         } else {
-            CrossfadePhase::Started { started_at: Instant::now() }
+            CrossfadePhase::Started {
+                started_at: Instant::now(),
+            }
         };
-        self.crossfades.0.lock().unwrap().insert(request.incoming, phase);
+        self.crossfades
+            .0
+            .lock()
+            .unwrap()
+            .insert(request.incoming, phase);
         true
     }
     fn crossfade_phase(&self, incoming: VoiceId) -> CrossfadePhase {
-        self.crossfades.0.lock().unwrap().get(&incoming).copied().unwrap_or(CrossfadePhase::None)
+        self.crossfades
+            .0
+            .lock()
+            .unwrap()
+            .get(&incoming)
+            .copied()
+            .unwrap_or(CrossfadePhase::None)
     }
     fn hold_crossfade(&self, _incoming: VoiceId, paused: bool) {
         record(&self.log, EngineCall::OutputHoldCrossfade { paused });
@@ -497,20 +630,52 @@ impl OutputEngineApi for RecOutput {
         record(&self.log, EngineCall::OutputReleaseCrossfade);
     }
     fn start_voice_motion(&self, voice: VoiceId, owner: Uuid, program: MotionProgram) {
-        record(&self.log, EngineCall::OutputStartMotion { voice, owner, program });
+        record(
+            &self.log,
+            EngineCall::OutputStartMotion {
+                voice,
+                owner,
+                program,
+            },
+        );
     }
     fn pause_voice_motion(&self, voice: VoiceId, owner: Uuid, paused: bool) {
-        record(&self.log, EngineCall::OutputPauseMotion { voice, owner, paused });
+        record(
+            &self.log,
+            EngineCall::OutputPauseMotion {
+                voice,
+                owner,
+                paused,
+            },
+        );
     }
     fn stop_voice_motion(&self, voice: VoiceId, owner: Uuid, how: MotionStop) {
-        record(&self.log, EngineCall::OutputStopMotion { voice, owner, how });
+        record(
+            &self.log,
+            EngineCall::OutputStopMotion { voice, owner, how },
+        );
     }
 }
 
 struct RecDmx(CallLog);
 impl DmxEngineApi for RecDmx {
-    fn submit_fade(&self, universe: u16, channel: u16, _w: ChannelWidth, target_norm: f64, _d: Duration, _c: FadeCurve) {
-        record(&self.0, EngineCall::DmxSubmitFade { universe, channel, target_norm });
+    fn submit_fade(
+        &self,
+        universe: u16,
+        channel: u16,
+        _w: ChannelWidth,
+        target_norm: f64,
+        _d: Duration,
+        _c: FadeCurve,
+    ) {
+        record(
+            &self.0,
+            EngineCall::DmxSubmitFade {
+                universe,
+                channel,
+                target_norm,
+            },
+        );
     }
 }
 
@@ -524,15 +689,22 @@ pub fn recording_context_with(
     fixtures: Vec<cued_lib::engine::fixture::PatchedFixture>,
     input_patches: Vec<cued_lib::engine::audio_input::InputPatch>,
 ) -> (CueContext, Receiver<CueEvent>, CallLog) {
-    let (ctx, rx, log, _) = build_recording_context(osc_patches, fixtures, input_patches, None, false, false);
+    let (ctx, rx, log, _) =
+        build_recording_context(osc_patches, fixtures, input_patches, None, false, false);
     (ctx, rx, log)
 }
 
 /// [`recording_context`] whose output double reports a paired audio voice for
 /// every visual voice — i.e. a Video Cue that carries a sound track.
 pub fn recording_context_with_video_audio() -> (CueContext, Receiver<CueEvent>, CallLog) {
-    let (ctx, rx, log, _) =
-        build_recording_context(Vec::new(), Vec::new(), Vec::new(), Some(Uuid::new_v4()), false, false);
+    let (ctx, rx, log, _) = build_recording_context(
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Some(Uuid::new_v4()),
+        false,
+        false,
+    );
     (ctx, rx, log)
 }
 
@@ -549,7 +721,8 @@ pub fn recording_context_with_crossfades(
 /// [`recording_context`] running on a headless output engine — the state the
 /// app falls back to when libmpv is missing.
 pub fn recording_context_headless() -> (CueContext, Receiver<CueEvent>, CallLog) {
-    let (ctx, rx, log, _) = build_recording_context(Vec::new(), Vec::new(), Vec::new(), None, true, false);
+    let (ctx, rx, log, _) =
+        build_recording_context(Vec::new(), Vec::new(), Vec::new(), None, true, false);
     (ctx, rx, log)
 }
 

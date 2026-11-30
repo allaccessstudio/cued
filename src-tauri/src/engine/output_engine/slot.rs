@@ -20,9 +20,8 @@ use anyhow::{anyhow, Result};
 use uuid::Uuid;
 
 use crate::engine::mpv_sys::{
-    MpvEventEndFile, MpvEventLogMessage, MpvEventProperty, MpvLib,
-    MPV_END_FILE_REASON_EOF, MPV_END_FILE_REASON_ERROR,
-    MPV_EVENT_END_FILE, MPV_EVENT_FILE_LOADED, MPV_EVENT_LOG_MESSAGE,
+    MpvEventEndFile, MpvEventLogMessage, MpvEventProperty, MpvLib, MPV_END_FILE_REASON_EOF,
+    MPV_END_FILE_REASON_ERROR, MPV_EVENT_END_FILE, MPV_EVENT_FILE_LOADED, MPV_EVENT_LOG_MESSAGE,
     MPV_EVENT_PLAYBACK_RESTART, MPV_EVENT_PROPERTY_CHANGE, MPV_EVENT_SHUTDOWN,
     MPV_EVENT_VIDEO_RECONFIG, MPV_FORMAT_DOUBLE,
 };
@@ -79,7 +78,10 @@ fn hwdec_override() -> Option<&'static str> {
 /// Once [`SOFTWARE_DECODE_ONLY`] is latched, slots stop asking for hardware
 /// decoding altogether.
 fn hwdec_mode() -> &'static str {
-    resolve_hwdec_mode(hwdec_override(), SOFTWARE_DECODE_ONLY.load(Ordering::Relaxed))
+    resolve_hwdec_mode(
+        hwdec_override(),
+        SOFTWARE_DECODE_ONLY.load(Ordering::Relaxed),
+    )
 }
 
 /// Precedence, as an executable spec: an operator's pin wins over everything,
@@ -123,7 +125,13 @@ pub(super) struct OpacityAnim {
 
 impl OpacityAnim {
     fn resting(v: f32) -> Self {
-        Self { current: v, start: v, target: v, duration_ms: 0, started_at: Instant::now() }
+        Self {
+            current: v,
+            start: v,
+            target: v,
+            duration_ms: 0,
+            started_at: Instant::now(),
+        }
     }
 
     fn animate_to(&mut self, target: f32, duration_ms: u32) {
@@ -375,7 +383,12 @@ pub(super) fn acquire_slot(
     let victim = output
         .slots_snapshot()
         .into_iter()
-        .min_by_key(|s| s.state.lock().map(|st| st.layer_key & 0xFF_FFFF_FFFF).unwrap_or(u64::MAX))
+        .min_by_key(|s| {
+            s.state
+                .lock()
+                .map(|st| st.layer_key & 0xFF_FFFF_FFFF)
+                .unwrap_or(u64::MAX)
+        })
         .ok_or_else(|| anyhow!("video slot pool empty and at cap — cannot allocate"))?;
     log::warn!(
         "[slot] output '{}' pool exhausted ({MAX_VIDEO_SLOTS} slots) — stealing slot {}",
@@ -483,7 +496,10 @@ fn create_slot(
         std::thread::sleep(Duration::from_millis(2));
     }
 
-    log::info!("[slot] created video slot {index} on output '{}'", output.name());
+    log::info!(
+        "[slot] created video slot {index} on output '{}'",
+        output.name()
+    );
     Ok(slot)
 }
 
@@ -502,7 +518,9 @@ pub(super) enum UnloadReport {
 /// the state, and tell the show as `report` says so the owning cue resets.
 pub(super) fn hard_unload(slot: &Arc<VideoSlot>, report: UnloadReport) {
     let (voice, audio, crossfade) = {
-        let Ok(mut st) = slot.state.lock() else { return };
+        let Ok(mut st) = slot.state.lock() else {
+            return;
+        };
         st.generation = st.generation.wrapping_add(1);
         let voice = st.voice_id.take();
         let audio = st.audio_voice_id.take();
@@ -523,7 +541,9 @@ pub(super) fn hard_unload(slot: &Arc<VideoSlot>, report: UnloadReport) {
         (slot.lib.mpv_command)(slot.mpv_ctx.0, args.as_ptr());
     }
     if let Some(aid) = audio {
-        let _ = slot.audio_engine.stop_voice(aid, 0, crate::engine::ring_command::FadeCurve::Linear);
+        let _ =
+            slot.audio_engine
+                .stop_voice(aid, 0, crate::engine::ring_command::FadeCurve::Linear);
     }
     if let Some(voice_id) = voice {
         match report {
@@ -564,7 +584,9 @@ pub(super) fn load_into_slot(slot: &Arc<VideoSlot>, load: SlotLoad) {
     let seq = LAYER_SEQ.fetch_add(1, Ordering::Relaxed);
 
     let previous_crossfade = {
-        let Ok(mut st) = slot.state.lock() else { return };
+        let Ok(mut st) = slot.state.lock() else {
+            return;
+        };
         st.generation = st.generation.wrapping_add(1);
         st.voice_id = Some(load.voice_id);
         st.audio_voice_id = load.audio_voice_id;
@@ -580,7 +602,11 @@ pub(super) fn load_into_slot(slot: &Arc<VideoSlot>, load: SlotLoad) {
         st.slice_plan = if load.slices.is_empty() {
             None
         } else {
-            Some(SlicePlan { segments: load.slices.clone(), current: 0, stop_at_end: false })
+            Some(SlicePlan {
+                segments: load.slices.clone(),
+                current: 0,
+                stop_at_end: false,
+            })
         };
         st.preloaded = load.preload;
         if load.preload {
@@ -617,7 +643,11 @@ pub(super) fn load_into_slot(slot: &Arc<VideoSlot>, load: SlotLoad) {
     let _ = try_apply_crop(lib, ctx, &load.geometry);
 
     unsafe {
-        let keep_open = if load.hold_last_frame && !load.is_image { "yes" } else { "no" };
+        let keep_open = if load.hold_last_frame && !load.is_image {
+            "yes"
+        } else {
+            "no"
+        };
         (lib.mpv_set_property_string)(ctx, cs("keep-open").as_ptr(), cs(keep_open).as_ptr());
 
         let mut opts: Vec<String> = vec!["audio=no".to_string()];
@@ -695,9 +725,18 @@ pub(super) fn load_into_slot(slot: &Arc<VideoSlot>, load: SlotLoad) {
         // Version-portable loadfile (the argument list changed in mpv 0.38).
         let ret = lib.loadfile(ctx, &path_cstr, c"replace", &opts_cstr);
         if ret < 0 {
-            log::warn!("[slot {}] loadfile failed: {ret} ({})", slot.index, load.url);
+            log::warn!(
+                "[slot {}] loadfile failed: {ret} ({})",
+                slot.index,
+                load.url
+            );
         } else {
-            log::info!("[slot {}] loadfile: {} opts=[{}]", slot.index, load.url, opts.join(","));
+            log::info!(
+                "[slot {}] loadfile: {} opts=[{}]",
+                slot.index,
+                load.url,
+                opts.join(",")
+            );
         }
     }
     slot.wake();
@@ -707,7 +746,9 @@ pub(super) fn load_into_slot(slot: &Arc<VideoSlot>, load: SlotLoad) {
 /// once the opacity reaches 0.  Audio is stopped by the caller (engine).
 pub(super) fn begin_stop(slot: &Arc<VideoSlot>, visual_fade_ms: u32) {
     let crossfade = {
-        let Ok(mut st) = slot.state.lock() else { return };
+        let Ok(mut st) = slot.state.lock() else {
+            return;
+        };
         st.pending_reveal = None;
         st.reveal_deadline = None;
         st.preloaded = false;
@@ -730,7 +771,9 @@ pub(super) fn begin_stop(slot: &Arc<VideoSlot>, visual_fade_ms: u32) {
 pub(super) fn tick_slot(slot: &Arc<VideoSlot>) -> (f32, bool) {
     // Reveal watchdog (mpv never signalled the first frame).
     let force_reveal = {
-        let Ok(mut st) = slot.state.lock() else { return (0.0, false) };
+        let Ok(mut st) = slot.state.lock() else {
+            return (0.0, false);
+        };
         match (st.pending_reveal, st.reveal_deadline) {
             // A preloaded slot is *meant* to sit there dark and paused, so the
             // watchdog must never drag it on screen.
@@ -743,11 +786,16 @@ pub(super) fn tick_slot(slot: &Arc<VideoSlot>) -> (f32, bool) {
         }
     };
     if force_reveal {
-        log::warn!("[slot {}] reveal watchdog fired — forcing unpause", slot.index);
+        log::warn!(
+            "[slot {}] reveal watchdog fired — forcing unpause",
+            slot.index
+        );
         reveal(slot);
     }
 
-    let Ok(mut st) = slot.state.lock() else { return (0.0, false) };
+    let Ok(mut st) = slot.state.lock() else {
+        return (0.0, false);
+    };
     let (opacity, _completed) = st.anim.tick();
     let animating = st.anim.is_animating();
     // Unload as soon as the stop fade has landed.  Do NOT require the tick to
@@ -773,12 +821,22 @@ pub(super) fn tick_slot(slot: &Arc<VideoSlot>) -> (f32, bool) {
         return (0.0, false);
     }
 
-    let Some(link) = st.crossfade.clone() else { return (opacity, animating) };
+    let Some(link) = st.crossfade.clone() else {
+        return (opacity, animating);
+    };
     let generation = st.generation;
     let base = st.base_opacity;
     let own_anim_busy = st.anim.is_animating();
     drop(st);
-    drive_crossfade(slot, &link, generation, base, own_anim_busy, opacity, animating)
+    drive_crossfade(
+        slot,
+        &link,
+        generation,
+        base,
+        own_anim_busy,
+        opacity,
+        animating,
+    )
 }
 
 /// One frame of the crossfade this slot's content dissolves in with.
@@ -801,7 +859,9 @@ fn drive_crossfade(
     let started = link.phase() != CrossfadePhase::Waiting;
     let mut any_outgoing_left = false;
     for outgoing in &link.outgoing {
-        let Some(out_slot) = slot_for_voice(outgoing.voice) else { continue };
+        let Some(out_slot) = slot_for_voice(outgoing.voice) else {
+            continue;
+        };
         any_outgoing_left = true;
         if let (true, Departure::Faded { from }) = (started, outgoing.departure) {
             settle_opacity(&out_slot, from * link.outgoing_factor(now));
@@ -833,7 +893,9 @@ fn drive_crossfade(
 /// of its own (a stop fade must not be fought).
 fn settle_opacity(slot: &Arc<VideoSlot>, opacity: f32) {
     let changed = {
-        let Ok(mut st) = slot.state.lock() else { return };
+        let Ok(mut st) = slot.state.lock() else {
+            return;
+        };
         if st.anim.is_animating() || (st.anim.current - opacity).abs() < 1e-4 {
             false
         } else {
@@ -868,7 +930,9 @@ fn abandon_crossfade(link: Option<CrossfadeLink>) {
 /// preloaded (an ordinary resume then applies).
 pub(super) fn start_preloaded(slot: &Arc<VideoSlot>) -> bool {
     {
-        let Ok(mut st) = slot.state.lock() else { return false };
+        let Ok(mut st) = slot.state.lock() else {
+            return false;
+        };
         if !st.preloaded {
             return false;
         }
@@ -883,8 +947,12 @@ pub(super) fn start_preloaded(slot: &Arc<VideoSlot>) -> bool {
 /// opacity fade-in.  Called on `PLAYBACK_RESTART` (or the watchdog).
 fn reveal(slot: &Arc<VideoSlot>) {
     let (fade_in_ms, base, audio) = {
-        let Ok(mut st) = slot.state.lock() else { return };
-        let Some(fade) = st.pending_reveal.take() else { return };
+        let Ok(mut st) = slot.state.lock() else {
+            return;
+        };
+        let Some(fade) = st.pending_reveal.take() else {
+            return;
+        };
         st.reveal_deadline = None;
         (fade, st.base_opacity, st.audio_voice_id)
     };
@@ -893,9 +961,7 @@ fn reveal(slot: &Arc<VideoSlot>) {
         let _ = slot.audio_engine.resume_voice(aid);
     }
     unsafe {
-        (slot.lib.mpv_set_property_string)(
-            slot.mpv_ctx.0, cs("pause").as_ptr(), cs("no").as_ptr(),
-        );
+        (slot.lib.mpv_set_property_string)(slot.mpv_ctx.0, cs("pause").as_ptr(), cs("no").as_ptr());
     }
     if let Ok(mut guard) = slot.state.lock() {
         let st = &mut *guard;
@@ -903,7 +969,11 @@ fn reveal(slot: &Arc<VideoSlot>) {
             // A crossfade replaces the configured fade-in: the dissolve starts
             // on this very frame.
             link.clock.reveal(Instant::now());
-            let start = if link.dissolves_on_its_output() { base } else { 0.0 };
+            let start = if link.dissolves_on_its_output() {
+                base
+            } else {
+                0.0
+            };
             st.anim.set(start);
         } else if fade_in_ms > 0 {
             st.anim.set(0.0);
@@ -932,7 +1002,9 @@ pub(super) fn link_crossfade(incoming: &Arc<VideoSlot>, request: &CrossfadeReque
             let departure = if slot.output_id == incoming.output_id {
                 Departure::Mixed
             } else {
-                Departure::Faded { from: opacity_of(&slot) }
+                Departure::Faded {
+                    from: opacity_of(&slot),
+                }
             };
             Some(Outgoing { voice, departure })
         })
@@ -940,7 +1012,9 @@ pub(super) fn link_crossfade(incoming: &Arc<VideoSlot>, request: &CrossfadeReque
     let mut link = CrossfadeLink::new(outgoing, request.duration_ms, request.up, request.down);
 
     let previous = {
-        let Ok(mut guard) = incoming.state.lock() else { return false };
+        let Ok(mut guard) = incoming.state.lock() else {
+            return false;
+        };
         let st = &mut *guard;
         if st.voice_id != Some(request.incoming) {
             return false;
@@ -950,7 +1024,11 @@ pub(super) fn link_crossfade(incoming: &Arc<VideoSlot>, request: &CrossfadeReque
             // started): the dissolve starts now, from wherever its own fade-in
             // had got to — which the dissolve now replaces.
             link.clock.reveal(Instant::now());
-            st.anim.set(if link.dissolves_on_its_output() { st.base_opacity } else { 0.0 });
+            st.anim.set(if link.dissolves_on_its_output() {
+                st.base_opacity
+            } else {
+                0.0
+            });
         }
         st.crossfade.replace(link)
     };
@@ -994,7 +1072,9 @@ pub(super) fn hold_crossfade(slot: &Arc<VideoSlot>, paused: bool) {
 /// on its own — and one in progress freezes where it is, like any stopped fade.
 pub(super) fn release_crossfade(slot: &Arc<VideoSlot>) {
     let cancelled = {
-        let Ok(mut guard) = slot.state.lock() else { return };
+        let Ok(mut guard) = slot.state.lock() else {
+            return;
+        };
         let st = &mut *guard;
         match st.crossfade.as_mut() {
             Some(link) if link.phase() == CrossfadePhase::Waiting => {
@@ -1063,7 +1143,10 @@ pub(super) fn is_animating(slot: &Arc<VideoSlot>) -> bool {
         .lock()
         .map(|st| {
             st.anim.is_animating()
-                || st.crossfade.as_ref().is_some_and(|link| link.is_animating(Instant::now()))
+                || st
+                    .crossfade
+                    .as_ref()
+                    .is_some_and(|link| link.is_animating(Instant::now()))
                 || st.motion.as_ref().is_some_and(|run| !run.is_paused())
         })
         .unwrap_or(false)
@@ -1098,10 +1181,14 @@ pub(super) fn animate_opacity(slot: &Arc<VideoSlot>, target: f32, duration_ms: u
 /// Called by the render thread; a finished motion settles into the rest
 /// offset here, so the layer stays where the fade left it.
 pub(super) fn motion_frame(slot: &Arc<VideoSlot>, width: u32, height: u32) -> LayerMotion {
-    let Ok(mut guard) = slot.state.lock() else { return LayerMotion::IDENTITY };
+    let Ok(mut guard) = slot.state.lock() else {
+        return LayerMotion::IDENTITY;
+    };
     let st = &mut *guard;
     st.motion_aspect = f64::from(width.max(1)) / f64::from(height.max(1));
-    let Some(run) = st.motion.as_mut() else { return st.motion_rest };
+    let Some(run) = st.motion.as_mut() else {
+        return st.motion_rest;
+    };
     let (motion, finished) = run.sample(Instant::now(), st.motion_aspect);
     if finished {
         st.motion = None;
@@ -1126,7 +1213,11 @@ pub(super) fn pause_motion(slot: &Arc<VideoSlot>, owner: Uuid, paused: bool) {
     if let Ok(mut st) = slot.state.lock() {
         if let Some(run) = st.motion.as_mut().filter(|run| run.is_owned_by(owner)) {
             let now = Instant::now();
-            if paused { run.pause(now) } else { run.resume(now) }
+            if paused {
+                run.pause(now)
+            } else {
+                run.resume(now)
+            }
         }
     }
     slot.wake();
@@ -1190,7 +1281,9 @@ fn slot_event_loop(slot: Arc<VideoSlot>) {
                 let ret = unsafe {
                     let name = cs("duration");
                     (lib.mpv_get_property)(
-                        ctx as *mut c_void, name.as_ptr(), MPV_FORMAT_DOUBLE,
+                        ctx as *mut c_void,
+                        name.as_ptr(),
+                        MPV_FORMAT_DOUBLE,
                         &mut duration_secs as *mut f64 as *mut c_void,
                     )
                 };
@@ -1205,8 +1298,7 @@ fn slot_event_loop(slot: Arc<VideoSlot>) {
                         // Arm the reveal watchdog for paused video loads — but
                         // never for a preload, which has no deadline to meet.
                         if st.pending_reveal.is_some() && !st.preloaded {
-                            st.reveal_deadline =
-                                Some(Instant::now() + Duration::from_millis(2500));
+                            st.reveal_deadline = Some(Instant::now() + Duration::from_millis(2500));
                         }
                     }
                 }
@@ -1270,8 +1362,12 @@ fn slot_event_loop(slot: Arc<VideoSlot>) {
                     Stop,
                 }
                 let action = {
-                    let Ok(mut st) = slot.state.lock() else { continue };
-                    let Some(plan) = st.slice_plan.as_mut() else { continue };
+                    let Ok(mut st) = slot.state.lock() else {
+                        continue;
+                    };
+                    let Some(plan) = st.slice_plan.as_mut() else {
+                        continue;
+                    };
                     let (_, end, _) = plan.segments[plan.current];
                     if time < end - 0.010 {
                         None
@@ -1295,8 +1391,14 @@ fn slot_event_loop(slot: Arc<VideoSlot>) {
                         apply_segment_loop(&lib, ctx as *mut c_void, seg);
                         log::info!(
                             "[slot {}] slice → [{:.3}s, {:.3}s) ×{}",
-                            slot.index, seg.0, seg.1,
-                            if seg.2 == u32::MAX { "∞".into() } else { seg.2.to_string() },
+                            slot.index,
+                            seg.0,
+                            seg.1,
+                            if seg.2 == u32::MAX {
+                                "∞".into()
+                            } else {
+                                seg.2.to_string()
+                            },
                         );
                     }
                     Some(SliceAction::Stop) => {
@@ -1356,7 +1458,9 @@ fn vacate_after_end(slot: &Arc<VideoSlot>) -> Option<VoiceId> {
     };
     abandon_crossfade(crossfade);
     if let Some(aid) = audio {
-        let _ = slot.audio_engine.stop_voice(aid, 0, crate::engine::ring_command::FadeCurve::Linear);
+        let _ =
+            slot.audio_engine
+                .stop_voice(aid, 0, crate::engine::ring_command::FadeCurve::Linear);
     }
     slot.wake();
     voice
@@ -1412,9 +1516,21 @@ fn apply_segment_loop(lib: &Arc<MpvLib>, ctx: *mut c_void, seg: (f64, f64, u32))
             } else {
                 count.saturating_sub(1).to_string()
             };
-            (lib.mpv_set_property_string)(ctx, cs("ab-loop-count").as_ptr(), cs(&count_val).as_ptr());
-            (lib.mpv_set_property_string)(ctx, cs("ab-loop-a").as_ptr(), cs(&format!("{a:.3}")).as_ptr());
-            (lib.mpv_set_property_string)(ctx, cs("ab-loop-b").as_ptr(), cs(&format!("{b:.3}")).as_ptr());
+            (lib.mpv_set_property_string)(
+                ctx,
+                cs("ab-loop-count").as_ptr(),
+                cs(&count_val).as_ptr(),
+            );
+            (lib.mpv_set_property_string)(
+                ctx,
+                cs("ab-loop-a").as_ptr(),
+                cs(&format!("{a:.3}")).as_ptr(),
+            );
+            (lib.mpv_set_property_string)(
+                ctx,
+                cs("ab-loop-b").as_ptr(),
+                cs(&format!("{b:.3}")).as_ptr(),
+            );
         }
     }
 }
@@ -1425,8 +1541,12 @@ fn apply_segment_loop(lib: &Arc<MpvLib>, ctx: *mut c_void, seg: (f64, f64, u32))
 /// No-op for unsliced content.
 pub(super) fn devamp_slot(slot: &Arc<VideoSlot>, stop_at_end: bool) {
     {
-        let Ok(mut st) = slot.state.lock() else { return };
-        let Some(plan) = st.slice_plan.as_mut() else { return };
+        let Ok(mut st) = slot.state.lock() else {
+            return;
+        };
+        let Some(plan) = st.slice_plan.as_mut() else {
+            return;
+        };
         if stop_at_end {
             plan.stop_at_end = true;
         }
@@ -1473,7 +1593,9 @@ pub(super) fn position_ms(slot: &Arc<VideoSlot>) -> Option<u64> {
     let name = cs("time-pos");
     let ret = unsafe {
         (slot.lib.mpv_get_property)(
-            slot.mpv_ctx.0, name.as_ptr(), MPV_FORMAT_DOUBLE,
+            slot.mpv_ctx.0,
+            name.as_ptr(),
+            MPV_FORMAT_DOUBLE,
             &mut secs as *mut f64 as *mut c_void,
         )
     };
@@ -1502,7 +1624,9 @@ mod tests {
             "mov,mp4,m4a,3gp,3g2,mj2: Detected creation time before 1970, parsing as unix timestamp."
         ));
         assert!(!reports_hwdec_failure("h264: no frame!"));
-        assert!(!reports_hwdec_failure("Using hardware decoding (d3d11va-copy)."));
+        assert!(!reports_hwdec_failure(
+            "Using hardware decoding (d3d11va-copy)."
+        ));
     }
 
     #[test]
@@ -1519,7 +1643,10 @@ mod tests {
     fn an_operator_pin_outranks_the_automatic_fallback() {
         // CUED_HWDEC is set on purpose (bug repro, or a known-bad GPU path):
         // the automatic fallback must not silently undo it.
-        assert_eq!(resolve_hwdec_mode(Some("d3d11va-copy"), true), "d3d11va-copy");
+        assert_eq!(
+            resolve_hwdec_mode(Some("d3d11va-copy"), true),
+            "d3d11va-copy"
+        );
         assert_eq!(resolve_hwdec_mode(Some("no"), false), "no");
     }
 
@@ -1530,7 +1657,10 @@ mod tests {
         let auto_old = resolve_layer_key(None, 2);
         let auto_new = resolve_layer_key(None, 3);
         assert!(explicit_low < explicit_high);
-        assert!(explicit_high < auto_old, "automatic stacks above every explicit layer");
+        assert!(
+            explicit_high < auto_old,
+            "automatic stacks above every explicit layer"
+        );
         assert!(auto_old < auto_new, "newer automatic content stacks on top");
     }
 
@@ -1542,7 +1672,10 @@ mod tests {
     #[test]
     fn layer_key_clamps_out_of_range_layers() {
         assert_eq!(resolve_layer_key(Some(0), 7), resolve_layer_key(Some(1), 7));
-        assert_eq!(resolve_layer_key(Some(5000), 7), resolve_layer_key(Some(1000), 7));
+        assert_eq!(
+            resolve_layer_key(Some(5000), 7),
+            resolve_layer_key(Some(1000), 7)
+        );
     }
 
     #[test]
@@ -1584,4 +1717,3 @@ mod tests {
         assert!(!anim.is_animating());
     }
 }
-

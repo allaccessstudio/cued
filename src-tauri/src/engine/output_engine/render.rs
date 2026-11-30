@@ -14,7 +14,7 @@
 //! | `cued-output-render`    | glutin context + `mpv_render_context` + render loop of one output |
 //! | `cued-output-mpv-events`| overlay context log / diagnostics |
 
-use std::ffi::{CStr, CString, c_void};
+use std::ffi::{c_void, CStr, CString};
 use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex};
@@ -28,18 +28,17 @@ use glutin::display::{Display, DisplayApiPreference, GlDisplay};
 use glutin::surface::{GlSurface, SurfaceAttributesBuilder, SwapInterval, WindowSurface};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
-use crate::engine::mpv_sys::{
-    MpvLib, MpvOpenglFbo, MpvOpenglInitParams, MpvRenderParam,
-    MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
-    MPV_RENDER_PARAM_FLIP_Y, MPV_RENDER_PARAM_OPENGL_FBO,
-    MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, MPV_RENDER_UPDATE_FRAME,
-};
 use super::crossfade::{self, MixLink};
 use super::motion;
 use super::output::Output;
 use super::slot;
 use super::types::{MpvCtx, VoiceId};
 use super::window::{create_window, SendableHandles};
+use crate::engine::mpv_sys::{
+    MpvLib, MpvOpenglFbo, MpvOpenglInitParams, MpvRenderParam, MPV_RENDER_PARAM_API_TYPE,
+    MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, MPV_RENDER_PARAM_FLIP_Y, MPV_RENDER_PARAM_OPENGL_FBO,
+    MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, MPV_RENDER_UPDATE_FRAME,
+};
 
 /// One visual layer of an output, as the compositor draws it this frame.
 struct LayerDraw {
@@ -113,10 +112,10 @@ pub(super) fn init(
 // ---------------------------------------------------------------------------
 
 fn spawn_render_thread(
-    output:   Arc<Output>,
-    handles:  SendableHandles,
-    lib:      Arc<MpvLib>,
-    mpv_ctx:  Arc<MpvCtx>,
+    output: Arc<Output>,
+    handles: SendableHandles,
+    lib: Arc<MpvLib>,
+    mpv_ctx: Arc<MpvCtx>,
     ready_tx: std::sync::mpsc::Sender<Result<()>>,
 ) -> Result<std::thread::JoinHandle<()>> {
     std::thread::Builder::new()
@@ -160,10 +159,10 @@ fn pick_gl_config(display: &Display, window: RawWindowHandle) -> Result<glutin::
 }
 
 fn render_thread_main(
-    output:   Arc<Output>,
-    handles:  SendableHandles,
-    lib:      Arc<MpvLib>,
-    mpv_ctx:  Arc<MpvCtx>,
+    output: Arc<Output>,
+    handles: SendableHandles,
+    lib: Arc<MpvLib>,
+    mpv_ctx: Arc<MpvCtx>,
     ready_tx: std::sync::mpsc::Sender<Result<()>>,
 ) -> Result<()> {
     macro_rules! try_init {
@@ -196,7 +195,8 @@ fn render_thread_main(
         .with_context_api(ContextApi::OpenGl(Some(gl_version)))
         .build(Some(handles.rwh));
     let not_current = try_init!(unsafe {
-        display.create_context(&config, &ctx_attrs)
+        display
+            .create_context(&config, &ctx_attrs)
             .map_err(|e| anyhow!("create_context: {e}"))
     });
 
@@ -207,12 +207,14 @@ fn render_thread_main(
         .with_srgb(Some(false))
         .build(handles.rwh, w0, h0);
     let surface = try_init!(unsafe {
-        display.create_window_surface(&config, &surf_attrs)
+        display
+            .create_window_surface(&config, &surf_attrs)
             .map_err(|e| anyhow!("create_window_surface: {e}"))
     });
 
     // ── 5. Make context current on THIS thread ────────────────────────────────
-    let ctx = try_init!(not_current.make_current(&surface)
+    let ctx = try_init!(not_current
+        .make_current(&surface)
         .map_err(|e| anyhow!("make_current: {e}")));
 
     // ── 6. vsync ──────────────────────────────────────────────────────────────
@@ -246,28 +248,44 @@ fn render_thread_main(
     // ── 9. mpv render context with OpenGL backend ─────────────────────────────
     let display_ptr = &*display_box as *const Display as *mut c_void;
     let mut gl_init = MpvOpenglInitParams {
-        get_proc_address:     gl_get_proc_address,
+        get_proc_address: gl_get_proc_address,
         get_proc_address_ctx: display_ptr,
     };
     let api_str = CString::new("opengl").unwrap();
     let flip_y: i32 = 1;
     let params = [
-        MpvRenderParam { type_: MPV_RENDER_PARAM_API_TYPE,           data: api_str.as_ptr() as *mut c_void },
-        MpvRenderParam { type_: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, data: &mut gl_init as *mut _ as *mut c_void },
-        MpvRenderParam { type_: 0, data: std::ptr::null_mut() },
+        MpvRenderParam {
+            type_: MPV_RENDER_PARAM_API_TYPE,
+            data: api_str.as_ptr() as *mut c_void,
+        },
+        MpvRenderParam {
+            type_: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+            data: &mut gl_init as *mut _ as *mut c_void,
+        },
+        MpvRenderParam {
+            type_: 0,
+            data: std::ptr::null_mut(),
+        },
     ];
     let mut render_ctx: *mut c_void = std::ptr::null_mut();
-    let ret = unsafe { (lib.mpv_render_context_create)(&mut render_ctx, mpv_ctx.0, params.as_ptr()) };
+    let ret =
+        unsafe { (lib.mpv_render_context_create)(&mut render_ctx, mpv_ctx.0, params.as_ptr()) };
     if ret < 0 {
         let _ = ready_tx.send(Err(anyhow!("mpv_render_context_create: {ret}")));
         return Err(anyhow!("mpv_render_context_create: {ret}"));
     }
-    log::info!("[render] mpv render context created (OpenGL {}.{} Core)", gl_version.major, gl_version.minor);
+    log::info!(
+        "[render] mpv render context created (OpenGL {}.{} Core)",
+        gl_version.major,
+        gl_version.minor
+    );
     let _ = ready_tx.send(Ok(()));
 
     // ── 10. Update callback ───────────────────────────────────────────────────
     let signal_ptr = Arc::as_ptr(&output.signal) as *mut c_void;
-    unsafe { (lib.mpv_render_context_set_update_callback)(render_ctx, Some(on_mpv_update), signal_ptr); }
+    unsafe {
+        (lib.mpv_render_context_set_update_callback)(render_ctx, Some(on_mpv_update), signal_ptr);
+    }
 
     // ── 11. Render loop ───────────────────────────────────────────────────────
     let (lock, cvar) = output.signal.as_ref();
@@ -295,13 +313,17 @@ fn render_thread_main(
     // Off by default (0/unset = uncapped) — it trades some video smoothness, so it is a
     // knob the operator turns on only if the UI still lags after hwdec/XWayland.
     #[cfg(target_os = "linux")]
-    let min_present_interval: Option<Duration> = std::env::var("CUED_OUTPUT_FPS").ok()
+    let min_present_interval: Option<Duration> = std::env::var("CUED_OUTPUT_FPS")
+        .ok()
         .and_then(|s| s.trim().parse::<u32>().ok())
         .filter(|&fps| fps > 0)
         .map(|fps| Duration::from_micros(1_000_000 / fps as u64));
     #[cfg(target_os = "linux")]
     if let Some(iv) = min_present_interval {
-        log::info!("[render] output FPS cap enabled: ~{} fps", 1_000_000 / iv.as_micros().max(1) as u64);
+        log::info!(
+            "[render] output FPS cap enabled: ~{} fps",
+            1_000_000 / iv.as_micros().max(1) as u64
+        );
     }
     #[cfg(target_os = "linux")]
     let mut last_present = std::time::Instant::now();
@@ -320,21 +342,38 @@ fn render_thread_main(
         for s in &slots {
             if s.needs_render_init.swap(false, Ordering::AcqRel) {
                 let mut gl_init2 = MpvOpenglInitParams {
-                    get_proc_address:     gl_get_proc_address,
+                    get_proc_address: gl_get_proc_address,
                     get_proc_address_ctx: display_ptr,
                 };
                 let api_str2 = CString::new("opengl").unwrap();
                 let params2 = [
-                    MpvRenderParam { type_: MPV_RENDER_PARAM_API_TYPE,           data: api_str2.as_ptr() as *mut c_void },
-                    MpvRenderParam { type_: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, data: &mut gl_init2 as *mut _ as *mut c_void },
-                    MpvRenderParam { type_: 0, data: std::ptr::null_mut() },
+                    MpvRenderParam {
+                        type_: MPV_RENDER_PARAM_API_TYPE,
+                        data: api_str2.as_ptr() as *mut c_void,
+                    },
+                    MpvRenderParam {
+                        type_: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+                        data: &mut gl_init2 as *mut _ as *mut c_void,
+                    },
+                    MpvRenderParam {
+                        type_: 0,
+                        data: std::ptr::null_mut(),
+                    },
                 ];
                 let mut rc: *mut c_void = std::ptr::null_mut();
-                let ret = unsafe { (lib.mpv_render_context_create)(&mut rc, s.mpv_ctx.0, params2.as_ptr()) };
+                let ret = unsafe {
+                    (lib.mpv_render_context_create)(&mut rc, s.mpv_ctx.0, params2.as_ptr())
+                };
                 if ret < 0 {
                     log::error!("[render] slot {} render context failed: {ret}", s.index);
                 } else {
-                    unsafe { (lib.mpv_render_context_set_update_callback)(rc, Some(on_mpv_update), signal_ptr); }
+                    unsafe {
+                        (lib.mpv_render_context_set_update_callback)(
+                            rc,
+                            Some(on_mpv_update),
+                            signal_ptr,
+                        );
+                    }
                     s.render_ctx.store(rc, Ordering::Release);
                     log::info!("[render] slot {} render context created", s.index);
                 }
@@ -344,12 +383,18 @@ fn render_thread_main(
         // Per-slot opacity animations and dissolves pace the loop at 16 ms
         // just like the master fade — a crossfade between two still images
         // has no mpv frame to wake it.
-        let master_animating = output.fade.lock()
+        let master_animating = output
+            .fade
+            .lock()
             .map(|s| s.current_alpha != s.target_alpha)
             .unwrap_or(false);
         let slots_animating = slots.iter().any(slot::is_animating);
         let needs_animation = master_animating || slots_animating;
-        let timeout = if needs_animation { Duration::from_millis(16) } else { Duration::from_millis(100) };
+        let timeout = if needs_animation {
+            Duration::from_millis(16)
+        } else {
+            Duration::from_millis(100)
+        };
 
         {
             let mut ready = lock.lock().unwrap();
@@ -376,7 +421,7 @@ fn render_thread_main(
         let (alpha, _) = output.tick_fade();
 
         // Overlay context (timer OSD / Text Cue / test patterns / win32 path).
-        let flags     = unsafe { (lib.mpv_render_context_update)(render_ctx) };
+        let flags = unsafe { (lib.mpv_render_context_update)(render_ctx) };
         let has_frame = flags & MPV_RENDER_UPDATE_FRAME != 0;
         let text_active = output.text_overlay_active.load(Ordering::Relaxed);
         // Warp params changed since the last pass — must redraw even without a
@@ -404,9 +449,13 @@ fn render_thread_main(
                 .lock()
                 .ok()
                 .map(|st| (st.voice_id, st.layer_key, st.blend_mode.shader_id()))
-            else { continue };
+            else {
+                continue;
+            };
             let Some(voice) = voice else {
-                if let Some(v) = slot_valid.get_mut(s.index) { *v = false; }
+                if let Some(v) = slot_valid.get_mut(s.index) {
+                    *v = false;
+                }
                 continue;
             };
             any_slot_frame |= s_new_frame;
@@ -444,13 +493,23 @@ fn render_thread_main(
         // appear at startup instead of staying invisible until the operator
         // opens it.  show() sets this flag and wakes the loop so the first
         // committed frame arrives immediately when the window is revealed.
-        if !output.visible.load(Ordering::Relaxed) { continue; }
+        if !output.visible.load(Ordering::Relaxed) {
+            continue;
+        }
         // Skip rendering when nothing changed anywhere: no new frame from any
         // mpv, no animation, no active layers or overlay work.  Text/timer
         // overlays render unconditionally (mpv does not signal OSD-only
         // changes in idle mode).
-        if !has_frame && !any_slot_frame && alpha == 0 && !text_active && !warp_dirty
-            && !needs_animation && layers.is_empty() { continue; }
+        if !has_frame
+            && !any_slot_frame
+            && alpha == 0
+            && !text_active
+            && !warp_dirty
+            && !needs_animation
+            && layers.is_empty()
+        {
+            continue;
+        }
 
         // Opt-in FPS cap: drop video frames arriving faster than the target interval.
         // Never throttle a fade animation or a Text overlay redraw (must stay smooth);
@@ -496,16 +555,35 @@ fn render_thread_main(
         let mut no_block: i32 = 0;
         let overlay_on = output.overlay_active();
         if let (true, Some(t)) = (overlay_on, &overlay_target) {
-            let mut fbo = MpvOpenglFbo { fbo: t.fbo.0.get() as i32, w: w_px as i32, h: h_px as i32, internal_format: 0 };
+            let mut fbo = MpvOpenglFbo {
+                fbo: t.fbo.0.get() as i32,
+                w: w_px as i32,
+                h: h_px as i32,
+                internal_format: 0,
+            };
             let mut flip = flip_y;
             let rp = [
-                MpvRenderParam { type_: MPV_RENDER_PARAM_OPENGL_FBO, data: &mut fbo  as *mut _ as *mut c_void },
-                MpvRenderParam { type_: MPV_RENDER_PARAM_FLIP_Y,     data: &mut flip as *mut _ as *mut c_void },
-                MpvRenderParam { type_: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, data: &mut no_block as *mut _ as *mut c_void },
-                MpvRenderParam { type_: 0, data: std::ptr::null_mut() },
+                MpvRenderParam {
+                    type_: MPV_RENDER_PARAM_OPENGL_FBO,
+                    data: &mut fbo as *mut _ as *mut c_void,
+                },
+                MpvRenderParam {
+                    type_: MPV_RENDER_PARAM_FLIP_Y,
+                    data: &mut flip as *mut _ as *mut c_void,
+                },
+                MpvRenderParam {
+                    type_: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                    data: &mut no_block as *mut _ as *mut c_void,
+                },
+                MpvRenderParam {
+                    type_: 0,
+                    data: std::ptr::null_mut(),
+                },
             ];
             let ret = unsafe { (lib.mpv_render_context_render)(render_ctx, rp.as_ptr()) };
-            if ret < 0 { log::warn!("[render] overlay render: {ret}"); }
+            if ret < 0 {
+                log::warn!("[render] overlay render: {ret}");
+            }
         }
         let overlay_valid = overlay_on;
 
@@ -515,17 +593,38 @@ fn render_thread_main(
                 continue;
             }
             if let Some(Some(t)) = slot_targets.get(l.slot_index) {
-                let mut fbo = MpvOpenglFbo { fbo: t.fbo.0.get() as i32, w: w_px as i32, h: h_px as i32, internal_format: 0 };
+                let mut fbo = MpvOpenglFbo {
+                    fbo: t.fbo.0.get() as i32,
+                    w: w_px as i32,
+                    h: h_px as i32,
+                    internal_format: 0,
+                };
                 let mut flip = flip_y;
                 let rp = [
-                    MpvRenderParam { type_: MPV_RENDER_PARAM_OPENGL_FBO, data: &mut fbo  as *mut _ as *mut c_void },
-                    MpvRenderParam { type_: MPV_RENDER_PARAM_FLIP_Y,     data: &mut flip as *mut _ as *mut c_void },
-                    MpvRenderParam { type_: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, data: &mut no_block as *mut _ as *mut c_void },
-                    MpvRenderParam { type_: 0, data: std::ptr::null_mut() },
+                    MpvRenderParam {
+                        type_: MPV_RENDER_PARAM_OPENGL_FBO,
+                        data: &mut fbo as *mut _ as *mut c_void,
+                    },
+                    MpvRenderParam {
+                        type_: MPV_RENDER_PARAM_FLIP_Y,
+                        data: &mut flip as *mut _ as *mut c_void,
+                    },
+                    MpvRenderParam {
+                        type_: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                        data: &mut no_block as *mut _ as *mut c_void,
+                    },
+                    MpvRenderParam {
+                        type_: 0,
+                        data: std::ptr::null_mut(),
+                    },
                 ];
                 let ret = unsafe { (lib.mpv_render_context_render)(l.render_ctx, rp.as_ptr()) };
-                if ret < 0 { log::warn!("[render] slot {} render: {ret}", l.slot_index); }
-                if let Some(v) = slot_valid.get_mut(l.slot_index) { *v = true; }
+                if ret < 0 {
+                    log::warn!("[render] slot {} render: {ret}", l.slot_index);
+                }
+                if let Some(v) = slot_valid.get_mut(l.slot_index) {
+                    *v = true;
+                }
             }
         }
 
@@ -533,7 +632,12 @@ fn render_thread_main(
         // Base = opaque black; each layer blends over the accumulated result.
         // A dissolve in flight composites the stack once per side and mixes
         // the pictures (crossfade.rs) — never a dip, never a cut in the bars.
-        let targets = StackTargets { slots: &slot_targets, pingpong: &pingpong, w: w_px, h: h_px };
+        let targets = StackTargets {
+            slots: &slot_targets,
+            pingpong: &pingpong,
+            w: w_px,
+            h: h_px,
+        };
         let stage = if plan.is_plain() {
             composite_stack(&gl, &compositor, &layers, &[], &targets)
         } else {
@@ -546,15 +650,26 @@ fn render_thread_main(
                 composite_stack(&gl, &compositor, &layers, &[], &targets)
             }
         };
-        let Some((staged, free)) = stage else { continue };
+        let Some((staged, free)) = stage else {
+            continue;
+        };
         let mut final_tex = staged;
 
         // Overlay (timer / text / patterns) on top — only while active.
         if overlay_valid {
             if let (Some(t), Some(dst)) = (&overlay_target, &pingpong[free]) {
                 draw_composite_pass(
-                    &gl, compositor.composite.0, compositor.composite.1,
-                    final_tex, t.tex, 0, 1.0, &motion::IDENTITY_MATRIX, w_px, h_px, dst.fbo,
+                    &gl,
+                    compositor.composite.0,
+                    compositor.composite.1,
+                    final_tex,
+                    t.tex,
+                    0,
+                    1.0,
+                    &motion::IDENTITY_MATRIX,
+                    w_px,
+                    h_px,
+                    dst.fbo,
                 );
                 final_tex = dst.tex;
             }
@@ -564,20 +679,37 @@ fn render_thread_main(
         let warp = output.warp.lock().ok().and_then(|g| *g);
         match warp {
             Some(hinv) => draw_warp_pass(&gl, warp_program, warp_vao, final_tex, &hinv, w_px, h_px),
-            None => draw_blit_pass(&gl, compositor.blit.0, compositor.blit.1, final_tex, w_px, h_px),
+            None => draw_blit_pass(
+                &gl,
+                compositor.blit.0,
+                compositor.blit.1,
+                final_tex,
+                w_px,
+                h_px,
+            ),
         }
 
-        if alpha > 0 { draw_fade_quad(&gl, fade_program, fade_vao, alpha as f32 / 255.0); }
+        if alpha > 0 {
+            draw_fade_quad(&gl, fade_program, fade_vao, alpha as f32 / 255.0);
+        }
 
-        if let Err(e) = surface.swap_buffers(&ctx) { log::warn!("[render] swap: {e:?}"); }
-        unsafe { (lib.mpv_render_context_report_swap)(render_ctx); }
+        if let Err(e) = surface.swap_buffers(&ctx) {
+            log::warn!("[render] swap: {e:?}");
+        }
+        unsafe {
+            (lib.mpv_render_context_report_swap)(render_ctx);
+        }
         for l in &layers {
             if l.has_new_frame {
-                unsafe { (lib.mpv_render_context_report_swap)(l.render_ctx); }
+                unsafe {
+                    (lib.mpv_render_context_report_swap)(l.render_ctx);
+                }
             }
         }
         #[cfg(target_os = "linux")]
-        { last_present = std::time::Instant::now(); }
+        {
+            last_present = std::time::Instant::now();
+        }
     }
 }
 
@@ -602,9 +734,12 @@ fn release_render_contexts(lib: &MpvLib, output: &Output, overlay_ctx: *mut c_vo
 // GL proc-address bridge for mpv
 // ---------------------------------------------------------------------------
 
-unsafe extern "C" fn gl_get_proc_address(user_ctx: *mut c_void, name: *const std::ffi::c_char) -> *mut c_void {
+unsafe extern "C" fn gl_get_proc_address(
+    user_ctx: *mut c_void,
+    name: *const std::ffi::c_char,
+) -> *mut c_void {
     let display = unsafe { &*(user_ctx as *const Display) };
-    let cname   = unsafe { CStr::from_ptr(name) };
+    let cname = unsafe { CStr::from_ptr(name) };
     display.get_proc_address(cname) as *mut c_void
 }
 
@@ -613,7 +748,9 @@ unsafe extern "C" fn gl_get_proc_address(user_ctx: *mut c_void, name: *const std
 // ---------------------------------------------------------------------------
 
 unsafe extern "C" fn on_mpv_update(ctx: *mut c_void) {
-    if ctx.is_null() { return; }
+    if ctx.is_null() {
+        return;
+    }
     let signal = unsafe { &*(ctx as *const (Mutex<bool>, Condvar)) };
     if let Ok(mut ready) = signal.0.lock() {
         *ready = true;
@@ -639,8 +776,7 @@ fn create_display(rdh: RawDisplayHandle, _rwh: RawWindowHandle) -> Result<Displa
 #[cfg(target_os = "macos")]
 fn create_display(rdh: RawDisplayHandle, _rwh: RawWindowHandle) -> Result<Display> {
     let display = unsafe {
-        Display::new(rdh, DisplayApiPreference::Cgl)
-            .map_err(|e| anyhow!("CGL display: {e}"))?
+        Display::new(rdh, DisplayApiPreference::Cgl).map_err(|e| anyhow!("CGL display: {e}"))?
     };
     Ok(display)
 }
@@ -675,22 +811,35 @@ out vec4 color;
 void main() { color = vec4(0.0, 0.0, 0.0, u_alpha); }
 "#;
     unsafe {
-        let vs = gl.create_shader(glow::VERTEX_SHADER).map_err(|e| anyhow!("{e}"))?;
+        let vs = gl
+            .create_shader(glow::VERTEX_SHADER)
+            .map_err(|e| anyhow!("{e}"))?;
         gl.shader_source(vs, VERT);
         gl.compile_shader(vs);
-        if !gl.get_shader_compile_status(vs) { return Err(anyhow!("vert: {}", gl.get_shader_info_log(vs))); }
+        if !gl.get_shader_compile_status(vs) {
+            return Err(anyhow!("vert: {}", gl.get_shader_info_log(vs)));
+        }
 
-        let fs = gl.create_shader(glow::FRAGMENT_SHADER).map_err(|e| anyhow!("{e}"))?;
+        let fs = gl
+            .create_shader(glow::FRAGMENT_SHADER)
+            .map_err(|e| anyhow!("{e}"))?;
         gl.shader_source(fs, FRAG);
         gl.compile_shader(fs);
-        if !gl.get_shader_compile_status(fs) { return Err(anyhow!("frag: {}", gl.get_shader_info_log(fs))); }
+        if !gl.get_shader_compile_status(fs) {
+            return Err(anyhow!("frag: {}", gl.get_shader_info_log(fs)));
+        }
 
         let prog = gl.create_program().map_err(|e| anyhow!("{e}"))?;
-        gl.attach_shader(prog, vs); gl.attach_shader(prog, fs);
+        gl.attach_shader(prog, vs);
+        gl.attach_shader(prog, fs);
         gl.link_program(prog);
-        if !gl.get_program_link_status(prog) { return Err(anyhow!("link: {}", gl.get_program_info_log(prog))); }
-        gl.detach_shader(prog, vs); gl.delete_shader(vs);
-        gl.detach_shader(prog, fs); gl.delete_shader(fs);
+        if !gl.get_program_link_status(prog) {
+            return Err(anyhow!("link: {}", gl.get_program_info_log(prog)));
+        }
+        gl.detach_shader(prog, vs);
+        gl.delete_shader(vs);
+        gl.detach_shader(prog, fs);
+        gl.delete_shader(fs);
 
         let vao = gl.create_vertex_array().map_err(|e| anyhow!("{e}"))?;
         log::info!("[render] fade shader compiled");
@@ -723,8 +872,8 @@ fn draw_fade_quad(gl: &glow::Context, program: glow::Program, vao: glow::VertexA
 struct WarpTarget {
     fbo: glow::Framebuffer,
     tex: glow::Texture,
-    w:   u32,
-    h:   u32,
+    w: u32,
+    h: u32,
 }
 
 /// Create (or resize) the warp FBO to the current window size.
@@ -747,20 +896,48 @@ fn ensure_warp_target(
         let tex = gl.create_texture().map_err(|e| anyhow!("warp tex: {e}"))?;
         gl.bind_texture(glow::TEXTURE_2D, Some(tex));
         gl.tex_image_2d(
-            glow::TEXTURE_2D, 0, glow::RGBA8 as i32,
-            w as i32, h as i32, 0,
-            glow::RGBA, glow::UNSIGNED_BYTE, None,
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            w as i32,
+            h as i32,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            None,
         );
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_MIN_FILTER,
+            glow::LINEAR as i32,
+        );
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_MAG_FILTER,
+            glow::LINEAR as i32,
+        );
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_WRAP_S,
+            glow::CLAMP_TO_EDGE as i32,
+        );
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_WRAP_T,
+            glow::CLAMP_TO_EDGE as i32,
+        );
         gl.bind_texture(glow::TEXTURE_2D, None);
 
-        let fbo = gl.create_framebuffer().map_err(|e| anyhow!("warp fbo: {e}"))?;
+        let fbo = gl
+            .create_framebuffer()
+            .map_err(|e| anyhow!("warp fbo: {e}"))?;
         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
         gl.framebuffer_texture_2d(
-            glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0,
+            glow::FRAMEBUFFER,
+            glow::COLOR_ATTACHMENT0,
+            glow::TEXTURE_2D,
+            Some(tex),
+            0,
         );
         let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
         gl.bind_framebuffer(glow::FRAMEBUFFER, None);
@@ -806,22 +983,35 @@ void main() {
 }
 "#;
     unsafe {
-        let vs = gl.create_shader(glow::VERTEX_SHADER).map_err(|e| anyhow!("{e}"))?;
+        let vs = gl
+            .create_shader(glow::VERTEX_SHADER)
+            .map_err(|e| anyhow!("{e}"))?;
         gl.shader_source(vs, VERT);
         gl.compile_shader(vs);
-        if !gl.get_shader_compile_status(vs) { return Err(anyhow!("warp vert: {}", gl.get_shader_info_log(vs))); }
+        if !gl.get_shader_compile_status(vs) {
+            return Err(anyhow!("warp vert: {}", gl.get_shader_info_log(vs)));
+        }
 
-        let fs = gl.create_shader(glow::FRAGMENT_SHADER).map_err(|e| anyhow!("{e}"))?;
+        let fs = gl
+            .create_shader(glow::FRAGMENT_SHADER)
+            .map_err(|e| anyhow!("{e}"))?;
         gl.shader_source(fs, FRAG);
         gl.compile_shader(fs);
-        if !gl.get_shader_compile_status(fs) { return Err(anyhow!("warp frag: {}", gl.get_shader_info_log(fs))); }
+        if !gl.get_shader_compile_status(fs) {
+            return Err(anyhow!("warp frag: {}", gl.get_shader_info_log(fs)));
+        }
 
         let prog = gl.create_program().map_err(|e| anyhow!("{e}"))?;
-        gl.attach_shader(prog, vs); gl.attach_shader(prog, fs);
+        gl.attach_shader(prog, vs);
+        gl.attach_shader(prog, fs);
         gl.link_program(prog);
-        if !gl.get_program_link_status(prog) { return Err(anyhow!("warp link: {}", gl.get_program_info_log(prog))); }
-        gl.detach_shader(prog, vs); gl.delete_shader(vs);
-        gl.detach_shader(prog, fs); gl.delete_shader(fs);
+        if !gl.get_program_link_status(prog) {
+            return Err(anyhow!("warp link: {}", gl.get_program_info_log(prog)));
+        }
+        gl.detach_shader(prog, vs);
+        gl.delete_shader(vs);
+        gl.detach_shader(prog, fs);
+        gl.delete_shader(fs);
 
         let vao = gl.create_vertex_array().map_err(|e| anyhow!("{e}"))?;
         log::info!("[render] warp shader compiled");
@@ -910,14 +1100,18 @@ fn build_program(
     name: &str,
 ) -> Result<(glow::Program, glow::VertexArray)> {
     unsafe {
-        let vs = gl.create_shader(glow::VERTEX_SHADER).map_err(|e| anyhow!("{e}"))?;
+        let vs = gl
+            .create_shader(glow::VERTEX_SHADER)
+            .map_err(|e| anyhow!("{e}"))?;
         gl.shader_source(vs, vert);
         gl.compile_shader(vs);
         if !gl.get_shader_compile_status(vs) {
             return Err(anyhow!("{name} vert: {}", gl.get_shader_info_log(vs)));
         }
 
-        let fs = gl.create_shader(glow::FRAGMENT_SHADER).map_err(|e| anyhow!("{e}"))?;
+        let fs = gl
+            .create_shader(glow::FRAGMENT_SHADER)
+            .map_err(|e| anyhow!("{e}"))?;
         gl.shader_source(fs, frag);
         gl.compile_shader(fs);
         if !gl.get_shader_compile_status(fs) {
@@ -1022,14 +1216,25 @@ fn composite_stack(
         if l.opacity <= 0.0 || excluded.contains(&l.slot_index) {
             continue;
         }
-        let Some(Some(layer_t)) = targets.slots.get(l.slot_index) else { continue };
+        let Some(Some(layer_t)) = targets.slots.get(l.slot_index) else {
+            continue;
+        };
         let dst = 1 - src;
         let (Some(backdrop), Some(out)) = (&targets.pingpong[src], &targets.pingpong[dst]) else {
             continue;
         };
         draw_composite_pass(
-            gl, compositor.composite.0, compositor.composite.1,
-            backdrop.tex, layer_t.tex, l.blend_mode, l.opacity, &l.xform, targets.w, targets.h, out.fbo,
+            gl,
+            compositor.composite.0,
+            compositor.composite.1,
+            backdrop.tex,
+            layer_t.tex,
+            l.blend_mode,
+            l.opacity,
+            &l.xform,
+            targets.w,
+            targets.h,
+            out.fbo,
         );
         src = dst;
     }
@@ -1061,8 +1266,15 @@ fn mix_dissolves(
             ),
         };
         draw_mix_pass(
-            gl, compositor.mix.0, compositor.mix.1,
-            previous, composite, factor, targets.w, targets.h, out.fbo,
+            gl,
+            compositor.mix.0,
+            compositor.mix.1,
+            previous,
+            composite,
+            factor,
+            targets.w,
+            targets.h,
+            out.fbo,
         );
         average = Some(dst);
         accumulated += pass.weight;
@@ -1085,7 +1297,12 @@ fn mix_links(slots: &[Arc<slot::VideoSlot>], layers: &[LayerDraw]) -> Vec<MixLin
                 .filter_map(|voice| layers.iter().find(|o| o.voice == *voice))
                 .map(|o| (o.slot_index, o.layer_key))
                 .collect();
-            Some(MixLink { incoming: l.slot_index, incoming_key: l.layer_key, outgoing, weight })
+            Some(MixLink {
+                incoming: l.slot_index,
+                incoming_key: l.layer_key,
+                outgoing,
+                weight,
+            })
         })
         .collect()
 }

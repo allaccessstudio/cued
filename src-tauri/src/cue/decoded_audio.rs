@@ -60,7 +60,11 @@ pub fn assign_fresh_ids(json: &mut Value) -> HashMap<CueId, CueId> {
 
 fn assign_fresh_ids_into(json: &mut Value, new_to_old: &mut HashMap<CueId, CueId>) {
     let new_id = Uuid::new_v4();
-    if let Some(old_id) = json.get("id").and_then(|v| v.as_str()).and_then(|s| s.parse().ok()) {
+    if let Some(old_id) = json
+        .get("id")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse().ok())
+    {
         new_to_old.insert(new_id, old_id);
     }
     json["id"] = serde_json::json!(new_id.to_string());
@@ -87,7 +91,9 @@ pub fn apply_decoded_audio_to_copy(
 
 /// Ids, file paths and types of every Audio/Video cue in `cue`'s subtree that
 /// has a file but no decoded audio yet — the ones that still need a decode.
-pub fn media_cues_needing_decode(cue: &dyn Cue) -> Vec<(CueId, crate::cue::types::CueType, std::path::PathBuf)> {
+pub fn media_cues_needing_decode(
+    cue: &dyn Cue,
+) -> Vec<(CueId, crate::cue::types::CueType, std::path::PathBuf)> {
     let mut out = Vec::new();
     collect_needing_decode(cue, &mut out);
     out
@@ -156,9 +162,13 @@ mod tests {
         let audio = collect_decoded_audio(group.as_ref());
 
         let mut rebuilt = registry().from_json(group.serialize()).unwrap();
-        assert!(rebuilt.child_cues().unwrap()[0].extract_decoded_audio().is_none());
+        assert!(rebuilt.child_cues().unwrap()[0]
+            .extract_decoded_audio()
+            .is_none());
         apply_decoded_audio(rebuilt.as_mut(), &audio);
-        assert!(rebuilt.child_cues().unwrap()[0].extract_decoded_audio().is_some());
+        assert!(rebuilt.child_cues().unwrap()[0]
+            .extract_decoded_audio()
+            .is_some());
     }
 
     #[test]
@@ -184,8 +194,13 @@ mod tests {
 
         let mut copy = registry().from_json(json).unwrap();
         apply_decoded_audio_to_copy(copy.as_mut(), &source_audio, &new_to_old);
-        assert!(copy.child_cues().unwrap()[0].extract_decoded_audio().is_some());
-        assert_ne!(copy.child_cues().unwrap()[0].id(), group.child_cues().unwrap()[0].id());
+        assert!(copy.child_cues().unwrap()[0]
+            .extract_decoded_audio()
+            .is_some());
+        assert_ne!(
+            copy.child_cues().unwrap()[0].id(),
+            group.child_cues().unwrap()[0].id()
+        );
     }
 
     #[test]

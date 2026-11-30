@@ -111,12 +111,14 @@ impl DeviceManager {
         #[cfg(not(target_os = "linux"))]
         let default_id = {
             let (host, kind) = audio_host::system_host();
-            host.default_output_device()
-                .and_then(|d| d.id().ok().map(|i| audio_host::cued_device_id(kind, i.id())))?
+            host.default_output_device().and_then(|d| {
+                d.id()
+                    .ok()
+                    .map(|i| audio_host::cued_device_id(kind, i.id()))
+            })?
         };
         self.cached_devices.iter().find(|d| d.id == default_id)
     }
-
 }
 
 impl Default for DeviceManager {
@@ -144,7 +146,11 @@ fn device_info(device: &cpal::Device, kind: HostKind, input: bool) -> DeviceInfo
     } else {
         device.to_string()
     };
-    let config = if input { device.default_input_config() } else { device.default_output_config() };
+    let config = if input {
+        device.default_input_config()
+    } else {
+        device.default_output_config()
+    };
     let (channels, sample_rate) = config
         .map(|c| (c.channels(), c.sample_rate()))
         .unwrap_or((2, if input { 48_000 } else { 44_100 }));
@@ -173,7 +179,9 @@ pub fn enumerate_devices(input: bool) -> Vec<DeviceInfo> {
         .filter(|d| {
             kind != HostKind::PipeWire
                 || match (d.id(), d.description()) {
-                    (Ok(id), Ok(desc)) => audio_host::lists_pipewire_device(id.id(), desc.direction(), input),
+                    (Ok(id), Ok(desc)) => {
+                        audio_host::lists_pipewire_device(id.id(), desc.direction(), input)
+                    }
                     _ => false,
                 }
         })
@@ -181,7 +189,11 @@ pub fn enumerate_devices(input: bool) -> Vec<DeviceInfo> {
         .collect();
     // Fall back to just the default device if full enumeration yielded nothing.
     if devices.is_empty() {
-        let default = if input { host.default_input_device() } else { host.default_output_device() };
+        let default = if input {
+            host.default_input_device()
+        } else {
+            host.default_output_device()
+        };
         devices.extend(default.map(|d| device_info(&d, kind, input)));
     }
     devices
@@ -243,23 +255,44 @@ pub fn query_pipewire_devices() -> (Vec<DeviceInfo>, Vec<DeviceInfo>) {
         return (Vec::new(), Vec::new());
     };
 
-    let mut inputs  = Vec::new();
+    let mut inputs = Vec::new();
     let mut outputs = Vec::new();
 
     for node in arr {
-        let node_type = node.get("type").and_then(|v| v.as_str()).unwrap_or_default();
-        if !node_type.contains("Node") { continue; }
+        let node_type = node
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        if !node_type.contains("Node") {
+            continue;
+        }
         let props = match node.get("info").and_then(|i| i.get("props")) {
             Some(p) => p,
-            None    => continue,
+            None => continue,
         };
-        let cls = props.get("media.class").and_then(|v| v.as_str()).unwrap_or_default();
-        if cls != "Audio/Source" && cls != "Audio/Sink" { continue; }
+        let cls = props
+            .get("media.class")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        if cls != "Audio/Source" && cls != "Audio/Sink" {
+            continue;
+        }
 
-        let node_name = props.get("node.name").and_then(|v| v.as_str()).unwrap_or_default();
-        if node_name.is_empty() { continue; }
-        let nick = props.get("node.nick").and_then(|v| v.as_str()).unwrap_or_default();
-        let desc = props.get("node.description").and_then(|v| v.as_str()).unwrap_or_default();
+        let node_name = props
+            .get("node.name")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        if node_name.is_empty() {
+            continue;
+        }
+        let nick = props
+            .get("node.nick")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let desc = props
+            .get("node.description")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
         // Prefer nick when the description is just the nick repeated with
         // PipeWire profile noise (e.g. "UMC404HD 192k Direct UMC404HD 192k").
         let description = if !nick.is_empty() && (desc.is_empty() || desc.starts_with(nick)) {
@@ -270,7 +303,8 @@ pub fn query_pipewire_devices() -> (Vec<DeviceInfo>, Vec<DeviceInfo>) {
             node_name
         };
         let channels: u16 = props
-            .get("audio.channels").and_then(|v| v.as_u64())
+            .get("audio.channels")
+            .and_then(|v| v.as_u64())
             .unwrap_or(2) as u16;
 
         let info = DeviceInfo {
@@ -299,12 +333,15 @@ pub fn linux_devices(is_input: bool, fallback: Vec<DeviceInfo>) -> Vec<DeviceInf
         return fallback;
     }
     // Prepend "System Default" so the user can always choose the OS default.
-    nodes.insert(0, DeviceInfo {
-        id:          "default".to_string(),
-        name:        "System Default".to_string(),
-        channels:    2,
-        sample_rate: 48_000,
-    });
+    nodes.insert(
+        0,
+        DeviceInfo {
+            id: "default".to_string(),
+            name: "System Default".to_string(),
+            channels: 2,
+            sample_rate: 48_000,
+        },
+    );
     nodes
 }
 
@@ -422,7 +459,10 @@ update: id:0 key:'clock.force-rate' value:'0' type:''
     #[test]
     fn pw_quantum_floor_is_none_without_pipewire_output() {
         assert_eq!(parse_pw_quantum_floor(""), None);
-        assert_eq!(parse_pw_quantum_floor("Failed to connect: Host is down"), None);
+        assert_eq!(
+            parse_pw_quantum_floor("Failed to connect: Host is down"),
+            None
+        );
     }
 
     #[test]

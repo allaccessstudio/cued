@@ -45,7 +45,10 @@ impl AudioBackend {
             }
             #[cfg(not(feature = "asio-support"))]
             {
-                matches!(self, AudioBackend::WasapiShared | AudioBackend::WasapiExclusive)
+                matches!(
+                    self,
+                    AudioBackend::WasapiShared | AudioBackend::WasapiExclusive
+                )
             }
         }
         #[cfg(not(target_os = "windows"))]
@@ -117,7 +120,9 @@ pub struct MachineAudioConfig {
 }
 
 impl MachineAudioConfig {
-    fn default_buffer_size() -> u32 { 256 }
+    fn default_buffer_size() -> u32 {
+        256
+    }
 }
 
 impl Default for MachineAudioConfig {
@@ -160,8 +165,12 @@ pub struct AudioPreferences {
 }
 
 impl AudioPreferences {
-    fn default_fade_out_ms() -> u32 { 500 }
-    fn default_fade_curve() -> FadeCurve { FadeCurve::Linear }
+    fn default_fade_out_ms() -> u32 {
+        500
+    }
+    fn default_fade_curve() -> FadeCurve {
+        FadeCurve::Linear
+    }
 }
 
 impl Default for AudioPreferences {
@@ -221,8 +230,12 @@ pub struct GeneralPreferences {
 }
 
 impl GeneralPreferences {
-    fn default_double_go_protection_ms() -> u32 { 500 }
-    fn default_auto_scroll_to_playhead() -> bool { true }
+    fn default_double_go_protection_ms() -> u32 {
+        500
+    }
+    fn default_auto_scroll_to_playhead() -> bool {
+        true
+    }
 }
 
 impl Default for GeneralPreferences {
@@ -269,22 +282,30 @@ pub struct OscReceiveConfig {
 }
 
 impl OscReceiveConfig {
-    fn default_port()                 -> u16    { 53001 }
-    fn default_feedback_host()        -> String { "127.0.0.1".into() }
-    fn default_feedback_port()        -> u16    { 53000 }
-    fn default_feedback_progress_hz() -> u8     { 10 }
+    fn default_port() -> u16 {
+        53001
+    }
+    fn default_feedback_host() -> String {
+        "127.0.0.1".into()
+    }
+    fn default_feedback_port() -> u16 {
+        53000
+    }
+    fn default_feedback_progress_hz() -> u8 {
+        10
+    }
 }
 
 impl Default for OscReceiveConfig {
     fn default() -> Self {
         Self {
-            enabled:               false,
-            port:                  Self::default_port(),
-            allowed_ips:           Vec::new(),
-            feedback_enabled:      false,
-            feedback_host:         Self::default_feedback_host(),
-            feedback_port:         Self::default_feedback_port(),
-            feedback_progress_hz:  Self::default_feedback_progress_hz(),
+            enabled: false,
+            port: Self::default_port(),
+            allowed_ips: Vec::new(),
+            feedback_enabled: false,
+            feedback_host: Self::default_feedback_host(),
+            feedback_port: Self::default_feedback_port(),
+            feedback_progress_hz: Self::default_feedback_progress_hz(),
         }
     }
 }
@@ -401,28 +422,36 @@ pub struct DisplayPreferences {
 }
 
 impl DisplayPreferences {
-    fn default_theme()           -> String { "system".into() }
-    fn default_timer_font()      -> String { crate::bundled_fonts::FONT_FAMILY.into() }
-    fn default_timer_font_size() -> u32   { 120 }
-    fn default_timer_margin()    -> u32   { 50 }
+    fn default_theme() -> String {
+        "system".into()
+    }
+    fn default_timer_font() -> String {
+        crate::bundled_fonts::FONT_FAMILY.into()
+    }
+    fn default_timer_font_size() -> u32 {
+        120
+    }
+    fn default_timer_margin() -> u32 {
+        50
+    }
 }
 
 impl Default for DisplayPreferences {
     fn default() -> Self {
         Self {
-            output_screen:      None,
-            show_output_timer:  false,
-            timer_count_down:   false,
-            timer_font:         Self::default_timer_font(),
-            timer_font_size:    Self::default_timer_font_size(),
-            timer_position:     TimerPosition::default(),
-            timer_show_ms:      false,
-            timer_margin:       Self::default_timer_margin(),
-            timer_floating:     false,
-            theme:              Self::default_theme(),
-            cue_color_style:    CueColorStyle::default(),
-            output_transform:   crate::engine::output_engine::OutputTransform::default(),
-            timer_output:       None,
+            output_screen: None,
+            show_output_timer: false,
+            timer_count_down: false,
+            timer_font: Self::default_timer_font(),
+            timer_font_size: Self::default_timer_font_size(),
+            timer_position: TimerPosition::default(),
+            timer_show_ms: false,
+            timer_margin: Self::default_timer_margin(),
+            timer_floating: false,
+            theme: Self::default_theme(),
+            cue_color_style: CueColorStyle::default(),
+            output_transform: crate::engine::output_engine::OutputTransform::default(),
+            timer_output: None,
         }
     }
 }

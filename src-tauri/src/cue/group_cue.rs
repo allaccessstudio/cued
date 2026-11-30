@@ -17,9 +17,7 @@ use super::{
     context::{CueContext, CueEvent},
     registry::CueRegistry,
     traits::{Cue, CueFactory},
-    types::{
-        ContinueMode, CueColor, CueId, CueState, CueType, GroupMode,
-    },
+    types::{ContinueMode, CueColor, CueId, CueState, CueType, GroupMode},
 };
 
 // ---------------------------------------------------------------------------
@@ -178,7 +176,10 @@ impl GroupCue {
             GroupMode::Simultaneous => {
                 for child in &mut self.children {
                     if let Err(e) = child.go(ctx) {
-                        log::warn!("Group simultaneous: child '{}' failed to start: {e}", child.name());
+                        log::warn!(
+                            "Group simultaneous: child '{}' failed to start: {e}",
+                            child.name()
+                        );
                     }
                 }
             }
@@ -199,7 +200,10 @@ impl GroupCue {
                 if let Some(idx) = self.draw_random_child() {
                     self.random_current_idx = Some(idx);
                     if let Err(e) = self.children[idx].go(ctx) {
-                        log::warn!("Group start_random: child '{}' failed to start: {e}", self.children[idx].name());
+                        log::warn!(
+                            "Group start_random: child '{}' failed to start: {e}",
+                            self.children[idx].name()
+                        );
                         self.random_current_idx = None;
                     }
                 }
@@ -213,12 +217,10 @@ impl GroupCue {
     fn fire_next_sequential(&mut self, ctx: &CueContext, after_id: Option<CueId>) -> Result<()> {
         let next_idx = match after_id {
             None => 0,
-            Some(prev_id) => {
-                match self.children.iter().position(|c| c.id() == prev_id) {
-                    Some(i) => i + 1,
-                    None => return Ok(()),
-                }
-            }
+            Some(prev_id) => match self.children.iter().position(|c| c.id() == prev_id) {
+                Some(i) => i + 1,
+                None => return Ok(()),
+            },
         };
 
         if next_idx >= self.children.len() {
@@ -233,7 +235,10 @@ impl GroupCue {
         let child_id = self.children[next_idx].id();
         self.seq_current_id = Some(child_id);
         if let Err(e) = self.children[next_idx].go(ctx) {
-            log::warn!("Group sequential: child '{}' failed to start: {e}", self.children[next_idx].name());
+            log::warn!(
+                "Group sequential: child '{}' failed to start: {e}",
+                self.children[next_idx].name()
+            );
             // Child rolled back to Standby — treat it as done and advance.
             self.seq_done = true;
             return Ok(());
@@ -321,7 +326,10 @@ impl GroupCue {
             None => return Ok(()),
         };
         // The driver child may have finished in a previous tick before we got here.
-        if matches!(self.children[idx].state(), CueState::Completed | CueState::Standby) {
+        if matches!(
+            self.children[idx].state(),
+            CueState::Completed | CueState::Standby
+        ) {
             current_done = true;
         }
 
@@ -478,22 +486,48 @@ impl Default for GroupCue {
 impl Cue for GroupCue {
     // ── Identity ──────────────────────────────────────────────────────────
 
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Group }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Group
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
 
     // ── State ─────────────────────────────────────────────────────────────
 
-    fn state(&self) -> CueState { self.state }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────
 
@@ -619,7 +653,12 @@ impl Cue for GroupCue {
     fn tick(&mut self, ctx: &CueContext) -> Result<()> {
         // ── Pre-wait ──────────────────────────────────────────────────────
         if self.in_pre_wait {
-            if self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO) >= self.pre_wait {
+            if self
+                .started_at
+                .map(|t| t.elapsed())
+                .unwrap_or(Duration::ZERO)
+                >= self.pre_wait
+            {
                 self.start_action(ctx)?;
             }
             return Ok(());
@@ -638,7 +677,9 @@ impl Cue for GroupCue {
                     // into group children.  Without this a child that plays out
                     // lingers in Running forever, so is_complete() never fires
                     // and the group (and its children) stay stuck.
-                    if self.children[i].state() == CueState::Running && self.tick_child_at(i, ctx)? {
+                    if self.children[i].state() == CueState::Running
+                        && self.tick_child_at(i, ctx)?
+                    {
                         let _ = self.children[i].reset();
                     }
                 }
@@ -656,7 +697,9 @@ impl Cue for GroupCue {
             // finishes (never auto-advances — the next GO draws again).
             GroupMode::StartRandom => {
                 for i in 0..self.children.len() {
-                    if self.children[i].state() == CueState::Running && self.tick_child_at(i, ctx)? {
+                    if self.children[i].state() == CueState::Running
+                        && self.tick_child_at(i, ctx)?
+                    {
                         if Some(i) == self.random_current_idx {
                             self.random_current_idx = None;
                         }
@@ -675,10 +718,18 @@ impl Cue for GroupCue {
 
     // ── Timing ────────────────────────────────────────────────────────────
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     fn duration(&self) -> Option<Duration> {
         // Return None; the event loop uses is_complete() for Group completion.
@@ -686,21 +737,35 @@ impl Cue for GroupCue {
     }
 
     fn elapsed(&self) -> Duration {
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     fn action_elapsed(&self) -> Duration {
-        self.action_started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.action_started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     // ── Continue ──────────────────────────────────────────────────────────
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
-    fn is_auto_continue_fired(&self) -> bool { self.auto_continue_fired }
-    fn mark_auto_continue_fired(&mut self) { self.auto_continue_fired = true; }
-    fn clear_auto_continue_fired(&mut self) { self.auto_continue_fired = false; }
+    fn is_auto_continue_fired(&self) -> bool {
+        self.auto_continue_fired
+    }
+    fn mark_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = true;
+    }
+    fn clear_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = false;
+    }
 
     // ── Group support ─────────────────────────────────────────────────────
 
@@ -709,9 +774,7 @@ impl Cue for GroupCue {
             return false;
         }
         match self.mode {
-            GroupMode::Simultaneous => {
-                self.children.iter().all(|c| !c.is_running())
-            }
+            GroupMode::Simultaneous => self.children.iter().all(|c| !c.is_running()),
             GroupMode::Sequential => {
                 // seq_done means either "paused at DoNotContinue child" OR
                 // "all children exhausted".  The group is only truly complete
@@ -734,8 +797,7 @@ impl Cue for GroupCue {
             GroupMode::StartRandom => {
                 // Complete once the fired child has finished; the next GO would
                 // draw again, but until then the group is idle/done.
-                self.random_current_idx.is_none()
-                    && self.children.iter().all(|c| !c.is_running())
+                self.random_current_idx.is_none() && self.children.iter().all(|c| !c.is_running())
             }
         }
     }
@@ -744,13 +806,19 @@ impl Cue for GroupCue {
         // A group owns the voices of every child, recursively (nested groups
         // included).  This makes a Group a valid target for a volume/pan Fade or
         // a Stop that needs the actual voice handles.
-        self.children.iter().flat_map(|c| c.all_voice_ids()).collect()
+        self.children
+            .iter()
+            .flat_map(|c| c.all_voice_ids())
+            .collect()
     }
 
     fn visual_voice_ids(&self) -> Vec<CueId> {
         // The pictures of every child, recursively — what a Fade on the group
         // (or a crossfade away from it) acts on.
-        self.children.iter().flat_map(|c| c.visual_voice_ids()).collect()
+        self.children
+            .iter()
+            .flat_map(|c| c.visual_voice_ids())
+            .collect()
     }
 
     fn child_cues(&self) -> Option<&[Box<dyn Cue>]> {
@@ -1055,7 +1123,11 @@ mod tests {
         let cycle1: Vec<usize> = (0..4).map(|_| g.draw_random_child().unwrap()).collect();
         let mut s1 = cycle1.clone();
         s1.sort();
-        assert_eq!(s1, vec![0, 1, 2, 3], "every child drawn exactly once per cycle");
+        assert_eq!(
+            s1,
+            vec![0, 1, 2, 3],
+            "every child drawn exactly once per cycle"
+        );
         // The bag refills → the next cycle is another full permutation.
         let cycle2: Vec<usize> = (0..4).map(|_| g.draw_random_child().unwrap()).collect();
         let mut s2 = cycle2.clone();
@@ -1071,8 +1143,15 @@ mod tests {
             g.draw_random_child();
         }
         assert!(g.random_bag.is_empty());
-        assert!(g.draw_random_child().is_some(), "draw after exhaustion refills the bag");
-        assert_eq!(g.random_bag.len(), 2, "one drawn from a freshly refilled bag of 3");
+        assert!(
+            g.draw_random_child().is_some(),
+            "draw after exhaustion refills the bag"
+        );
+        assert_eq!(
+            g.random_bag.len(),
+            2,
+            "one drawn from a freshly refilled bag of 3"
+        );
     }
 
     #[test]
@@ -1108,7 +1187,10 @@ mod tests {
         g.seq_current_id = Some(g.children[2].id()); // last child fired
         assert!(g.absorbs_go(), "a looping playlist keeps absorbing GO");
         assert!(g.holds_playhead());
-        assert!(!g.released_playhead(), "never releases — loops until stopped");
+        assert!(
+            !g.released_playhead(),
+            "never releases — loops until stopped"
+        );
     }
 
     #[test]
@@ -1117,7 +1199,11 @@ mod tests {
         assert!(g.absorbs_go(), "each GO fires another random child");
         assert!(g.holds_playhead());
         assert!(!g.released_playhead());
-        assert_eq!(g.active_child_id(), None, "nothing armed for a random group");
+        assert_eq!(
+            g.active_child_id(),
+            None,
+            "nothing armed for a random group"
+        );
         let child = g.children[0].id();
         assert!(!g.set_active_child(&child), "cannot park a random group");
     }
@@ -1126,9 +1212,15 @@ mod tests {
     fn is_complete_start_random() {
         let mut g = running_group(GroupMode::StartRandom, 3);
         g.random_current_idx = Some(0);
-        assert!(!g.is_complete(), "not complete while a random pick is active");
+        assert!(
+            !g.is_complete(),
+            "not complete while a random pick is active"
+        );
         g.random_current_idx = None;
-        assert!(g.is_complete(), "complete once the fired child has finished");
+        assert!(
+            g.is_complete(),
+            "complete once the fired child has finished"
+        );
     }
 
     #[test]
@@ -1136,7 +1228,10 @@ mod tests {
         let mut g = running_group(GroupMode::Playlist, 3);
         g.playlist_loop = true;
         g.seq_done = true; // even if the sequence thinks it's exhausted
-        assert!(!g.is_complete(), "a looping playlist never completes on its own");
+        assert!(
+            !g.is_complete(),
+            "a looping playlist never completes on its own"
+        );
     }
 
     #[test]

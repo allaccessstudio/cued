@@ -113,10 +113,16 @@ impl LightCue {
         let curve = Self::engine_curve(self.fade.curve);
         for target in &self.targets {
             match target {
-                ParamTarget::Fixture { fixture_id, param_index, value } => {
+                ParamTarget::Fixture {
+                    fixture_id,
+                    param_index,
+                    value,
+                } => {
                     // An empty / unparseable id is an unconfigured row — skip
                     // silently; only warn when a real id no longer resolves.
-                    let Ok(id) = fixture_id.parse::<Uuid>() else { continue };
+                    let Ok(id) = fixture_id.parse::<Uuid>() else {
+                        continue;
+                    };
                     let Some(fixture) = context.resolve_fixture(id) else {
                         log::warn!("LightCue {}: fixture {fixture_id} not patched", self.id);
                         continue;
@@ -125,14 +131,22 @@ impl LightCue {
                         context.dmx_engine.submit_fade(u, ch, w, *value, dur, curve);
                     }
                 }
-                ParamTarget::Group { group_id, param_kind, value } => {
-                    let Ok(id) = group_id.parse::<Uuid>() else { continue };
+                ParamTarget::Group {
+                    group_id,
+                    param_kind,
+                    value,
+                } => {
+                    let Ok(id) = group_id.parse::<Uuid>() else {
+                        continue;
+                    };
                     let Some(group) = context.resolve_group(id) else {
                         log::warn!("LightCue {}: group {group_id} not found", self.id);
                         continue;
                     };
                     for member_id in &group.fixture_ids {
-                        let Some(fixture) = context.resolve_fixture(*member_id) else { continue };
+                        let Some(fixture) = context.resolve_fixture(*member_id) else {
+                            continue;
+                        };
                         for (i, p) in fixture.fixture_type.parameters.iter().enumerate() {
                             if p.kind == *param_kind {
                                 if let Some((u, ch, w)) = fixture.resolve_channel(i) {
@@ -154,21 +168,49 @@ impl Default for LightCue {
 }
 
 impl Cue for LightCue {
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Light }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Light
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
-    fn load(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn load(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn go(&mut self, context: &CueContext) -> Result<()> {
         self.state = CueState::Running;
@@ -189,8 +231,12 @@ impl Cue for LightCue {
 
     // A DMX fade runs on the engine clock and cannot be paused mid-flight, so
     // pause / resume are no-ops: the cue keeps running and the fade completes.
-    fn pause(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
-    fn resume(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn pause(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
+    fn resume(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn hard_stop(&mut self, context: &CueContext) -> Result<()> {
         self.stop(context)
@@ -202,10 +248,18 @@ impl Cue for LightCue {
         Ok(())
     }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     /// The fade duration — used by the event loop for completion detection.
     fn duration(&self) -> Option<Duration> {
@@ -214,7 +268,10 @@ impl Cue for LightCue {
 
     fn elapsed(&self) -> Duration {
         match self.state {
-            CueState::Running => self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO),
+            CueState::Running => self
+                .started_at
+                .map(|t| t.elapsed())
+                .unwrap_or(Duration::ZERO),
             _ => Duration::ZERO,
         }
     }
@@ -223,8 +280,12 @@ impl Cue for LightCue {
         self.elapsed()
     }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     fn validate(
         &self,
@@ -288,7 +349,11 @@ fn deserialize_target(v: &Value) -> Option<ParamTarget> {
     let fixture_id = v.get("fixture_id")?.as_str()?.to_string();
     let param_index = v.get("param_index")?.as_u64()? as usize;
     let value = v.get("value").and_then(|x| x.as_f64()).unwrap_or(0.0);
-    Some(ParamTarget::Fixture { fixture_id, param_index, value })
+    Some(ParamTarget::Fixture {
+        fixture_id,
+        param_index,
+        value,
+    })
 }
 
 /// Factory for [`LightCue`].
@@ -364,7 +429,10 @@ mod tests {
         let mut cue = LightCue::new();
         cue.set_name("Look 1".to_string());
         cue.set_number(Some("10".to_string()));
-        cue.fade = FadeSpec { duration_ms: 1500, curve: FadeCurve::Exponential };
+        cue.fade = FadeSpec {
+            duration_ms: 1500,
+            curve: FadeCurve::Exponential,
+        };
         cue.targets.push(ParamTarget::Fixture {
             fixture_id: Uuid::nil().to_string(),
             param_index: 2,
@@ -380,7 +448,10 @@ mod tests {
         assert_eq!(back.duration(), Some(Duration::from_millis(1500)));
 
         let reserialized = back.serialize();
-        let targets = reserialized.get("targets").and_then(|v| v.as_array()).unwrap();
+        let targets = reserialized
+            .get("targets")
+            .and_then(|v| v.as_array())
+            .unwrap();
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0]["kind"], "fixture");
         assert_eq!(targets[0]["param_index"], 2);
@@ -398,7 +469,11 @@ mod tests {
         // A target whose fixture has not been picked yet (empty id) must not
         // poison deserialisation of the whole list (regression).
         let mut cue = LightCue::new();
-        cue.targets.push(ParamTarget::Fixture { fixture_id: String::new(), param_index: 0, value: 1.0 });
+        cue.targets.push(ParamTarget::Fixture {
+            fixture_id: String::new(),
+            param_index: 0,
+            value: 1.0,
+        });
         cue.targets.push(ParamTarget::Fixture {
             fixture_id: Uuid::new_v4().to_string(),
             param_index: 1,
@@ -408,7 +483,11 @@ mod tests {
         let back = LightCueFactory.from_json(cue.serialize()).unwrap();
         let targets = back.serialize();
         let arr = targets.get("targets").and_then(|v| v.as_array()).unwrap();
-        assert_eq!(arr.len(), 2, "both targets must survive, including the empty one");
+        assert_eq!(
+            arr.len(),
+            2,
+            "both targets must survive, including the empty one"
+        );
     }
 
     #[test]

@@ -105,14 +105,22 @@ pub(crate) fn blend_channel(mode: BlendMode, b: f32, s: f32) -> f32 {
         BlendMode::Darken => b.min(s),
         BlendMode::Lighten => b.max(s),
         BlendMode::ColorDodge => {
-            if b <= 0.0 { 0.0 }
-            else if s >= 1.0 { 1.0 }
-            else { (b / (1.0 - s)).min(1.0) }
+            if b <= 0.0 {
+                0.0
+            } else if s >= 1.0 {
+                1.0
+            } else {
+                (b / (1.0 - s)).min(1.0)
+            }
         }
         BlendMode::ColorBurn => {
-            if b >= 1.0 { 1.0 }
-            else if s <= 0.0 { 0.0 }
-            else { 1.0 - ((1.0 - b) / s).min(1.0) }
+            if b >= 1.0 {
+                1.0
+            } else if s <= 0.0 {
+                0.0
+            } else {
+                1.0 - ((1.0 - b) / s).min(1.0)
+            }
         }
         BlendMode::Difference => (b - s).abs(),
         BlendMode::Exclusion => b + s - 2.0 * b * s,
@@ -220,7 +228,10 @@ mod tests {
             let back: BlendMode = serde_json::from_value(json).unwrap();
             assert_eq!(mode, back);
         }
-        assert_eq!(serde_json::to_value(BlendMode::ColorDodge).unwrap(), "color_dodge");
+        assert_eq!(
+            serde_json::to_value(BlendMode::ColorDodge).unwrap(),
+            "color_dodge"
+        );
         assert_eq!(BlendMode::default(), BlendMode::Normal);
     }
 
@@ -276,7 +287,10 @@ mod tests {
         for mode in BlendMode::ALL {
             for &(b, s) in &[(0.0, 0.0), (1.0, 1.0), (0.0, 1.0), (1.0, 0.0)] {
                 let v = blend_channel(mode, b, s);
-                assert!(v.is_finite() && (0.0..=1.0).contains(&v), "{mode:?}({b},{s}) = {v}");
+                assert!(
+                    v.is_finite() && (0.0..=1.0).contains(&v),
+                    "{mode:?}({b},{s}) = {v}"
+                );
             }
         }
     }
@@ -291,8 +305,15 @@ mod tests {
 
     #[test]
     fn composite_full_opacity_normal_replaces_backdrop() {
-        let out = composite_pixel(BlendMode::Normal, [0.2, 0.2, 0.2, 1.0], [0.8, 0.4, 0.1, 1.0], 1.0);
-        assert!(close(out[0], 0.8) && close(out[1], 0.4) && close(out[2], 0.1) && close(out[3], 1.0));
+        let out = composite_pixel(
+            BlendMode::Normal,
+            [0.2, 0.2, 0.2, 1.0],
+            [0.8, 0.4, 0.1, 1.0],
+            1.0,
+        );
+        assert!(
+            close(out[0], 0.8) && close(out[1], 0.4) && close(out[2], 0.1) && close(out[3], 1.0)
+        );
     }
 
     #[test]
@@ -316,8 +337,15 @@ mod tests {
     #[test]
     fn composite_over_transparent_backdrop_shows_source() {
         // First layer over an empty stage: blend must not darken it.
-        let out = composite_pixel(BlendMode::Multiply, [0.0, 0.0, 0.0, 0.0], [0.6, 0.7, 0.8, 1.0], 1.0);
-        assert!(close(out[0], 0.6) && close(out[1], 0.7) && close(out[2], 0.8) && close(out[3], 1.0));
+        let out = composite_pixel(
+            BlendMode::Multiply,
+            [0.0, 0.0, 0.0, 0.0],
+            [0.6, 0.7, 0.8, 1.0],
+            1.0,
+        );
+        assert!(
+            close(out[0], 0.6) && close(out[1], 0.7) && close(out[2], 0.8) && close(out[3], 1.0)
+        );
     }
 
     #[test]

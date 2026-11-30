@@ -17,7 +17,14 @@ use uuid::Uuid;
 
 use crate::{
     cue::{registry::CueRegistry, traits::Cue, types::CueType},
-    engine::{output_engine::{OutputConfig, OutputsConfig}, audio_input::InputPatch, device_manager::OutputPatch, dmx_sink::UniverseOutput, fixture::{FixtureGroup, PatchedFixture}, osc_patch::OscPatch},
+    engine::{
+        audio_input::InputPatch,
+        device_manager::OutputPatch,
+        dmx_sink::UniverseOutput,
+        fixture::{FixtureGroup, PatchedFixture},
+        osc_patch::OscPatch,
+        output_engine::{OutputConfig, OutputsConfig},
+    },
     preferences::AppPreferences,
 };
 
@@ -72,8 +79,10 @@ fn absolutize_paths(value: &mut serde_json::Value, base: &std::path::Path) {
                 let path = std::path::Path::new(p.as_str());
                 if path.is_relative() && !p.is_empty() {
                     let abs = base.join(path);
-                    obj.insert("file_path".into(),
-                        serde_json::Value::String(abs.to_string_lossy().into_owned()));
+                    obj.insert(
+                        "file_path".into(),
+                        serde_json::Value::String(abs.to_string_lossy().into_owned()),
+                    );
                 }
             }
             if let Some(children) = obj.get_mut("children") {
@@ -92,7 +101,10 @@ fn absolutize_paths(value: &mut serde_json::Value, base: &std::path::Path) {
 /// Returns how many ids were replaced.
 fn dedupe_cue_ids(value: &mut serde_json::Value, seen: &mut HashSet<String>) -> usize {
     match value {
-        serde_json::Value::Array(items) => items.iter_mut().map(|item| dedupe_cue_ids(item, seen)).sum(),
+        serde_json::Value::Array(items) => items
+            .iter_mut()
+            .map(|item| dedupe_cue_ids(item, seen))
+            .sum(),
         serde_json::Value::Object(obj) => {
             let mut replaced = 0;
             if let Some(id) = obj.get("id").and_then(|v| v.as_str()).map(str::to_owned) {
@@ -126,7 +138,10 @@ fn remap_paths(value: &mut serde_json::Value, path_map: &HashMap<PathBuf, String
             if let Some(serde_json::Value::String(p)) = obj.get("file_path") {
                 let path = PathBuf::from(p.as_str());
                 if let Some(new_rel) = path_map.get(&path) {
-                    obj.insert("file_path".into(), serde_json::Value::String(new_rel.clone()));
+                    obj.insert(
+                        "file_path".into(),
+                        serde_json::Value::String(new_rel.clone()),
+                    );
                 }
             }
             if let Some(children) = obj.get_mut("children") {
@@ -140,7 +155,9 @@ fn remap_paths(value: &mut serde_json::Value, path_map: &HashMap<PathBuf, String
 /// Count how many cues a `cues` JSON array *intends* to contain, descending
 /// recursively into group `children`.  Each array element is one intended cue.
 fn count_intended_cues(cues: Option<&serde_json::Value>) -> usize {
-    let Some(arr) = cues.and_then(|v| v.as_array()) else { return 0 };
+    let Some(arr) = cues.and_then(|v| v.as_array()) else {
+        return 0;
+    };
     arr.iter()
         .map(|item| 1 + count_intended_cues(item.get("children")))
         .sum()
@@ -179,7 +196,12 @@ fn sanitize_for_filename(name: &str) -> String {
 /// *is* `source_abs_path` itself (a re-run of Collect and Save into the same
 /// project folder must keep reusing the same destination name, not rename a
 /// file out from under its own previous copy).
-fn unique_filename(orig: &str, dest_dir: &Path, source_abs_path: &Path, used: &mut HashSet<String>) -> String {
+fn unique_filename(
+    orig: &str,
+    dest_dir: &Path,
+    source_abs_path: &Path,
+    used: &mut HashSet<String>,
+) -> String {
     let available = |name: &str, used: &HashSet<String>| {
         if used.contains(&name.to_lowercase()) {
             return false;
@@ -208,10 +230,7 @@ fn unique_filename(orig: &str, dest_dir: &Path, source_abs_path: &Path, used: &m
 
 /// Recursively collect `(cue_type, abs_path)` for every cue that carries a
 /// media file, including those nested inside groups.
-fn collect_all_media_paths(
-    cues: &[Box<dyn Cue>],
-    out: &mut Vec<(CueType, PathBuf)>,
-) {
+fn collect_all_media_paths(cues: &[Box<dyn Cue>], out: &mut Vec<(CueType, PathBuf)>) {
     for cue in cues {
         if let ct @ (CueType::Audio | CueType::Video | CueType::Image | CueType::MidiFile) =
             cue.cue_type()
@@ -361,7 +380,9 @@ impl Workspace {
 
     /// The active cue list, identified by `active_cue_list_id`.
     pub fn active_cue_list(&self) -> Option<&CueList> {
-        self.cue_lists.iter().find(|cl| cl.id == self.active_cue_list_id)
+        self.cue_lists
+            .iter()
+            .find(|cl| cl.id == self.active_cue_list_id)
     }
 
     /// Mutable access to the active cue list.
@@ -389,11 +410,8 @@ impl Workspace {
     fn to_json(&self, save_path: &Path) -> Result<String> {
         let base = save_path.parent();
 
-        let mut cue_lists_json: Vec<serde_json::Value> = self
-            .cue_lists
-            .iter()
-            .map(|cl| cl.to_json())
-            .collect();
+        let mut cue_lists_json: Vec<serde_json::Value> =
+            self.cue_lists.iter().map(|cl| cl.to_json()).collect();
 
         if let Some(base_dir) = base {
             for cl in &mut cue_lists_json {
@@ -456,7 +474,8 @@ impl Workspace {
 
     /// Save the workspace to the given path (or the previously saved path).
     pub fn save(&mut self, path: Option<PathBuf>) -> Result<()> {
-        let target = path.or_else(|| self.file_path.clone())
+        let target = path
+            .or_else(|| self.file_path.clone())
             .ok_or_else(|| anyhow::anyhow!("No file path set for workspace"))?;
 
         let json = self.to_json(&target)?;
@@ -489,10 +508,18 @@ impl Workspace {
     ///
     /// The workspace in memory is **not modified** — this is a pure export.
     pub fn collect_and_save(&self, target_dir: &Path) -> Result<CollectReport> {
-        let raw_name = if self.metadata.name.is_empty() { "Untitled" } else { &self.metadata.name };
+        let raw_name = if self.metadata.name.is_empty() {
+            "Untitled"
+        } else {
+            &self.metadata.name
+        };
         let safe_name = {
             let s = sanitize_for_filename(raw_name);
-            if s.is_empty() { "Untitled".into() } else { s }
+            if s.is_empty() {
+                "Untitled".into()
+            } else {
+                s
+            }
         };
 
         let project_dir = target_dir.join(&safe_name);
@@ -507,8 +534,10 @@ impl Workspace {
             collect_all_media_paths(&cl.cues, &mut raw);
         }
         let mut seen: HashSet<PathBuf> = HashSet::new();
-        let deduped: Vec<(CueType, PathBuf)> =
-            raw.into_iter().filter(|(_, p)| seen.insert(p.clone())).collect();
+        let deduped: Vec<(CueType, PathBuf)> = raw
+            .into_iter()
+            .filter(|(_, p)| seen.insert(p.clone()))
+            .collect();
 
         // Per-subfolder used-filename sets for conflict resolution.
         let mut used: HashMap<&str, HashSet<String>> = [
@@ -517,8 +546,8 @@ impl Workspace {
             ("images", HashSet::new()),
             ("midi", HashSet::new()),
         ]
-            .into_iter()
-            .collect();
+        .into_iter()
+        .collect();
 
         let mut path_map: HashMap<PathBuf, String> = HashMap::new();
         let mut files_copied = 0u32;
@@ -545,7 +574,12 @@ impl Workspace {
                 .unwrap_or_else(|| "file".into());
 
             let dest_dir = project_dir.join(subfolder);
-            let dest_name = unique_filename(&orig_name, &dest_dir, abs_path, used.get_mut(subfolder).unwrap());
+            let dest_name = unique_filename(
+                &orig_name,
+                &dest_dir,
+                abs_path,
+                used.get_mut(subfolder).unwrap(),
+            );
             let dest_path = dest_dir.join(&dest_name);
             let new_rel = format!("{subfolder}/{dest_name}");
 
@@ -554,7 +588,11 @@ impl Workspace {
                 files_skipped += 1;
             } else {
                 std::fs::copy(abs_path, &dest_path).with_context(|| {
-                    format!("Failed to copy {} → {}", abs_path.display(), dest_path.display())
+                    format!(
+                        "Failed to copy {} → {}",
+                        abs_path.display(),
+                        dest_path.display()
+                    )
                 })?;
                 files_copied += 1;
             }
@@ -748,7 +786,12 @@ impl Workspace {
         let intended: usize = doc
             .get("cue_lists")
             .and_then(|v| v.as_array())
-            .map(|lists| lists.iter().map(|cl| count_intended_cues(cl.get("cues"))).sum())
+            .map(|lists| {
+                lists
+                    .iter()
+                    .map(|cl| count_intended_cues(cl.get("cues")))
+                    .sum()
+            })
             .unwrap_or(0);
         let loaded: usize = cue_lists.iter().map(|cl| count_loaded_cues(&cl.cues)).sum();
         let cues_skipped_on_load = intended.saturating_sub(loaded);

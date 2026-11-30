@@ -46,7 +46,10 @@ pub enum CameraSource {
 
 impl Default for CameraSource {
     fn default() -> Self {
-        Self::Device { id: String::new(), name: String::new() }
+        Self::Device {
+            id: String::new(),
+            name: String::new(),
+        }
     }
 }
 
@@ -176,7 +179,11 @@ impl CameraCue {
     }
 
     fn start_camera_action(&mut self, context: &CueContext) -> Result<()> {
-        let fade_in_ms = self.video_fade_in.as_ref().map(|f| f.duration_ms as u32).unwrap_or(0);
+        let fade_in_ms = self
+            .video_fade_in
+            .as_ref()
+            .map(|f| f.duration_ms as u32)
+            .unwrap_or(0);
         let url = PathBuf::from(self.source.mpv_url());
 
         let voice_id = context.output_engine.show_content(ContentRequest {
@@ -220,19 +227,45 @@ impl Cue for CameraCue {
     // Identity
     // -----------------------------------------------------------------------
 
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Camera }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Camera
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
     // -----------------------------------------------------------------------
     // Lifecycle
@@ -275,7 +308,11 @@ impl Cue for CameraCue {
         self.in_pre_wait = false;
 
         if let Some(vid) = self.active_voice_id.take() {
-            let fade_ms = self.video_fade_out.as_ref().map(|f| f.duration_ms as u32).unwrap_or(0);
+            let fade_ms = self
+                .video_fade_out
+                .as_ref()
+                .map(|f| f.duration_ms as u32)
+                .unwrap_or(0);
             context.output_engine.stop_content(vid, fade_ms, 0);
         }
 
@@ -338,17 +375,27 @@ impl Cue for CameraCue {
     // Timing
     // -----------------------------------------------------------------------
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     fn duration(&self) -> Option<Duration> {
         None // A live feed has no natural end — runs until stopped.
     }
 
     fn elapsed(&self) -> Duration {
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     fn action_elapsed(&self) -> Duration {
@@ -361,8 +408,12 @@ impl Cue for CameraCue {
     // Continue mode
     // -----------------------------------------------------------------------
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     // -----------------------------------------------------------------------
     // Runtime helpers
@@ -376,7 +427,9 @@ impl Cue for CameraCue {
         &self,
         ctx: &crate::cue::validation::ValidationContext,
     ) -> Vec<crate::cue::validation::CueIssue> {
-        ctx.missing_output_issue(self.output_id).into_iter().collect()
+        ctx.missing_output_issue(self.output_id)
+            .into_iter()
+            .collect()
     }
 
     fn is_visual(&self) -> bool {
@@ -391,10 +444,18 @@ impl Cue for CameraCue {
         Some(self.layer_style)
     }
 
-    fn play_generation(&self) -> u64 { self.play_generation }
-    fn is_auto_continue_fired(&self) -> bool { self.auto_continue_fired }
-    fn mark_auto_continue_fired(&mut self) { self.auto_continue_fired = true; }
-    fn clear_auto_continue_fired(&mut self) { self.auto_continue_fired = false; }
+    fn play_generation(&self) -> u64 {
+        self.play_generation
+    }
+    fn is_auto_continue_fired(&self) -> bool {
+        self.auto_continue_fired
+    }
+    fn mark_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = true;
+    }
+    fn clear_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = false;
+    }
 
     fn runtime_state(&self) -> RuntimeState {
         RuntimeState {
@@ -495,14 +556,20 @@ impl CueFactory for CameraCueFactory {
                 .get("video_fade_in_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.video_fade_in = Some(FadeSpec { duration_ms: ms, curve });
+            cue.video_fade_in = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(ms) = value.get("video_fade_out_ms").and_then(|v| v.as_u64()) {
             let curve = value
                 .get("video_fade_out_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.video_fade_out = Some(FadeSpec { duration_ms: ms, curve });
+            cue.video_fade_out = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(g) = value.get("geometry") {
             if let Ok(geometry) = serde_json::from_value::<VideoGeometry>(g.clone()) {
@@ -548,13 +615,23 @@ mod tests {
     #[test]
     fn default_source_is_unconfigured() {
         assert!(!CameraSource::default().is_configured());
-        assert!(CameraSource::Url { url: "rtsp://cam".into() }.is_configured());
-        assert!(CameraSource::Device { id: "d".into(), name: "Cam".into() }.is_configured());
+        assert!(CameraSource::Url {
+            url: "rtsp://cam".into()
+        }
+        .is_configured());
+        assert!(CameraSource::Device {
+            id: "d".into(),
+            name: "Cam".into()
+        }
+        .is_configured());
     }
 
     #[test]
     fn device_source_builds_platform_mpv_url() {
-        let src = CameraSource::Device { id: "Logitech C920".into(), name: "Logitech C920".into() };
+        let src = CameraSource::Device {
+            id: "Logitech C920".into(),
+            name: "Logitech C920".into(),
+        };
         let url = src.mpv_url();
         #[cfg(target_os = "windows")]
         assert_eq!(url, "av://dshow:video=Logitech C920");
@@ -566,7 +643,9 @@ mod tests {
 
     #[test]
     fn url_source_passes_through() {
-        let src = CameraSource::Url { url: "rtsp://192.168.1.50:8554/live".into() };
+        let src = CameraSource::Url {
+            url: "rtsp://192.168.1.50:8554/live".into(),
+        };
         assert_eq!(src.mpv_url(), "rtsp://192.168.1.50:8554/live");
     }
 
@@ -574,8 +653,13 @@ mod tests {
     fn serialize_roundtrip() {
         let mut cue = CameraCue::new();
         cue.set_name("FOH cam".to_string());
-        cue.source = CameraSource::Url { url: "rtsp://cam.local/stream".into() };
-        cue.video_fade_in = Some(FadeSpec { duration_ms: 1500, curve: FadeCurve::Linear });
+        cue.source = CameraSource::Url {
+            url: "rtsp://cam.local/stream".into(),
+        };
+        cue.video_fade_in = Some(FadeSpec {
+            duration_ms: 1500,
+            curve: FadeCurve::Linear,
+        });
 
         let json = cue.serialize();
         assert_eq!(json["type"], "camera");

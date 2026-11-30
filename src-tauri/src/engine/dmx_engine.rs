@@ -80,16 +80,24 @@ impl Default for DmxState {
 
 impl DmxState {
     pub fn new() -> Self {
-        Self { universes: HashMap::new(), fades: HashMap::new(), blackout: false }
+        Self {
+            universes: HashMap::new(),
+            fades: HashMap::new(),
+            blackout: false,
+        }
     }
 
     fn buffer_mut(&mut self, universe: u16) -> &mut [u8; DMX_UNIVERSE_SIZE] {
-        self.universes.entry(universe).or_insert([0; DMX_UNIVERSE_SIZE])
+        self.universes
+            .entry(universe)
+            .or_insert([0; DMX_UNIVERSE_SIZE])
     }
 
     /// Current normalised value of a channel (0.0 if the universe is untouched).
     pub fn read_norm(&self, universe: u16, channel: u16, width: ChannelWidth) -> f64 {
-        let Some(buf) = self.universes.get(&universe) else { return 0.0 };
+        let Some(buf) = self.universes.get(&universe) else {
+            return 0.0;
+        };
         let i = channel as usize;
         match width {
             ChannelWidth::Bit8 => *buf.get(i).unwrap_or(&0) as f64 / 255.0,
@@ -137,7 +145,14 @@ impl DmxState {
         let start_norm = self.read_norm(universe, channel, width);
         self.fades.insert(
             (universe, channel),
-            ChannelFade { width, start_norm, target_norm, t0: now, dur, curve },
+            ChannelFade {
+                width,
+                start_norm,
+                target_norm,
+                t0: now,
+                dur,
+                curve,
+            },
         );
     }
 
@@ -173,7 +188,10 @@ impl DmxState {
         if self.blackout {
             return [0; DMX_UNIVERSE_SIZE];
         }
-        self.universes.get(&universe).copied().unwrap_or([0; DMX_UNIVERSE_SIZE])
+        self.universes
+            .get(&universe)
+            .copied()
+            .unwrap_or([0; DMX_UNIVERSE_SIZE])
     }
 
     /// Universes that have ever been written (for snapshot / send iteration).
@@ -226,7 +244,11 @@ impl DmxEngine {
             .spawn(move || dmx_thread(cmd_rx, snapshot_thread))
             .expect("failed to spawn DMX engine thread");
 
-        Self { cmd_tx, snapshot, blackout }
+        Self {
+            cmd_tx,
+            snapshot,
+            blackout,
+        }
     }
 
     /// Fade a channel toward `target_norm` (0.0–1.0) over `dur`.
@@ -251,7 +273,14 @@ impl DmxEngine {
 
     /// Set a channel immediately (no fade).
     pub fn set_channel(&self, universe: u16, channel: u16, width: ChannelWidth, value_norm: f64) {
-        self.submit_fade(universe, channel, width, value_norm, Duration::ZERO, FadeCurve::Linear);
+        self.submit_fade(
+            universe,
+            channel,
+            width,
+            value_norm,
+            Duration::ZERO,
+            FadeCurve::Linear,
+        );
     }
 
     /// Toggle the global blackout override.
@@ -314,8 +343,23 @@ fn dmx_thread(cmd_rx: crossbeam_channel::Receiver<DmxCommand>, snapshot: Arc<Mut
         loop {
             match cmd_rx.try_recv() {
                 Ok(DmxCommand::Shutdown) | Err(TryRecvError::Disconnected) => return,
-                Ok(DmxCommand::SubmitFade { universe, channel, width, target_norm, dur, curve }) => {
-                    state.submit_fade(universe, channel, width, target_norm, dur, curve, Instant::now());
+                Ok(DmxCommand::SubmitFade {
+                    universe,
+                    channel,
+                    width,
+                    target_norm,
+                    dur,
+                    curve,
+                }) => {
+                    state.submit_fade(
+                        universe,
+                        channel,
+                        width,
+                        target_norm,
+                        dur,
+                        curve,
+                        Instant::now(),
+                    );
                 }
                 Ok(DmxCommand::SetBlackout(b)) => state.set_blackout(b),
                 Ok(DmxCommand::SetOutputs(new_outputs)) => {
@@ -344,7 +388,10 @@ fn dmx_thread(cmd_rx: crossbeam_channel::Receiver<DmxCommand>, snapshot: Arc<Mut
         for active in sinks.iter_mut() {
             let data = state.rendered(active.universe);
             let changed = active.last.map(|(_, prev)| prev != data).unwrap_or(true);
-            let due = active.last.map(|(t, _)| now.duration_since(t) >= KEEPALIVE).unwrap_or(true);
+            let due = active
+                .last
+                .map(|(t, _)| now.duration_since(t) >= KEEPALIVE)
+                .unwrap_or(true);
             if changed || due {
                 active.sequence = active.sequence.wrapping_add(1);
                 let _ = active.sink.send(active.sequence, &data);
@@ -361,7 +408,12 @@ fn build_sinks(outputs: &[UniverseOutput], cid: [u8; 16], source_name: &str) -> 
         .iter()
         .filter(|o| o.enabled)
         .filter_map(|o| match DmxSink::new(o, cid, source_name.to_string()) {
-            Ok(sink) => Some(ActiveSink { universe: o.universe, sink, sequence: 0, last: None }),
+            Ok(sink) => Some(ActiveSink {
+                universe: o.universe,
+                sink,
+                sequence: 0,
+                last: None,
+            }),
             Err(e) => {
                 log::warn!("[dmx] universe {} disabled: {e}", o.universe);
                 None
@@ -382,7 +434,15 @@ mod tests {
     fn fade_interpolates_linearly() {
         let mut s = DmxState::new();
         let start = t0();
-        s.submit_fade(1, 0, ChannelWidth::Bit8, 1.0, Duration::from_secs(1), FadeCurve::Linear, start);
+        s.submit_fade(
+            1,
+            0,
+            ChannelWidth::Bit8,
+            1.0,
+            Duration::from_secs(1),
+            FadeCurve::Linear,
+            start,
+        );
 
         s.tick(start);
         assert_eq!(s.rendered(1)[0], 0);
@@ -399,7 +459,15 @@ mod tests {
     fn fade_completes_and_is_removed() {
         let mut s = DmxState::new();
         let start = t0();
-        s.submit_fade(1, 0, ChannelWidth::Bit8, 1.0, Duration::from_millis(100), FadeCurve::Linear, start);
+        s.submit_fade(
+            1,
+            0,
+            ChannelWidth::Bit8,
+            1.0,
+            Duration::from_millis(100),
+            FadeCurve::Linear,
+            start,
+        );
         s.tick(start + Duration::from_millis(200));
         assert_eq!(s.rendered(1)[0], 255);
         // No fade left → a later tick keeps the held value (tracking).
@@ -410,14 +478,30 @@ mod tests {
     #[test]
     fn immediate_set_when_duration_zero() {
         let mut s = DmxState::new();
-        s.submit_fade(2, 5, ChannelWidth::Bit8, 0.5, Duration::ZERO, FadeCurve::Linear, t0());
+        s.submit_fade(
+            2,
+            5,
+            ChannelWidth::Bit8,
+            0.5,
+            Duration::ZERO,
+            FadeCurve::Linear,
+            t0(),
+        );
         assert_eq!(s.rendered(2)[5], 128); // round(0.5*255)=128
     }
 
     #[test]
     fn sixteen_bit_split() {
         let mut s = DmxState::new();
-        s.submit_fade(1, 0, ChannelWidth::Bit16, 0.5, Duration::ZERO, FadeCurve::Linear, t0());
+        s.submit_fade(
+            1,
+            0,
+            ChannelWidth::Bit16,
+            0.5,
+            Duration::ZERO,
+            FadeCurve::Linear,
+            t0(),
+        );
         let out = s.rendered(1);
         // round(0.5 * 65535) = 32768 = 0x8000
         assert_eq!(out[0], 0x80); // coarse
@@ -429,14 +513,30 @@ mod tests {
         let mut s = DmxState::new();
         let start = t0();
         // Fade up over 1s, advance to ~50%.
-        s.submit_fade(1, 0, ChannelWidth::Bit8, 1.0, Duration::from_secs(1), FadeCurve::Linear, start);
+        s.submit_fade(
+            1,
+            0,
+            ChannelWidth::Bit8,
+            1.0,
+            Duration::from_secs(1),
+            FadeCurve::Linear,
+            start,
+        );
         s.tick(start + Duration::from_millis(500));
         let mid = s.rendered(1)[0];
         assert!((127..=128).contains(&mid));
 
         // New fade to 0 should start from the current ~50%, not from 0 or 1.
         let t1 = start + Duration::from_millis(500);
-        s.submit_fade(1, 0, ChannelWidth::Bit8, 0.0, Duration::from_secs(1), FadeCurve::Linear, t1);
+        s.submit_fade(
+            1,
+            0,
+            ChannelWidth::Bit8,
+            0.0,
+            Duration::from_secs(1),
+            FadeCurve::Linear,
+            t1,
+        );
         s.tick(t1); // immediately: still ~mid
         assert!((126..=129).contains(&s.rendered(1)[0]));
         s.tick(t1 + Duration::from_millis(1000));
@@ -450,7 +550,15 @@ mod tests {
         let mut s = DmxState::new();
         let start = t0();
         s.set_channel_now(1, 10, 200);
-        s.submit_fade(1, 0, ChannelWidth::Bit8, 1.0, Duration::from_millis(100), FadeCurve::Linear, start);
+        s.submit_fade(
+            1,
+            0,
+            ChannelWidth::Bit8,
+            1.0,
+            Duration::from_millis(100),
+            FadeCurve::Linear,
+            start,
+        );
         s.tick(start + Duration::from_millis(200));
         assert_eq!(s.rendered(1)[0], 255); // faded channel
         assert_eq!(s.rendered(1)[10], 200); // untouched channel preserved

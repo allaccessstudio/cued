@@ -31,7 +31,11 @@ pub(super) struct OverlayMpv {
 
 impl OverlayMpv {
     pub(super) fn new(lib: Arc<MpvLib>, ctx: Arc<MpvCtx>) -> Self {
-        Self { lib, ctx, destroy_on_drop: AtomicBool::new(false) }
+        Self {
+            lib,
+            ctx,
+            destroy_on_drop: AtomicBool::new(false),
+        }
     }
 }
 
@@ -135,7 +139,10 @@ impl Output {
 
     /// The output's threads, for the teardown to join.
     pub(super) fn take_threads(&self) -> Vec<JoinHandle<()>> {
-        self.threads.lock().map(|mut t| std::mem::take(&mut *t)).unwrap_or_default()
+        self.threads
+            .lock()
+            .map(|mut t| std::mem::take(&mut *t))
+            .unwrap_or_default()
     }
 
     pub(super) fn name(&self) -> String {
@@ -225,7 +232,9 @@ impl Output {
     /// Advance the master fade by one render-thread frame.  Returns the
     /// current alpha and whether it is still moving.
     pub(super) fn tick_fade(&self) -> (u8, bool) {
-        let Ok(mut state) = self.fade.lock() else { return (0, false) };
+        let Ok(mut state) = self.fade.lock() else {
+            return (0, false);
+        };
         if state.current_alpha == state.target_alpha {
             return (state.current_alpha, false);
         }
@@ -247,7 +256,10 @@ impl Output {
     /// `true` while any slot of this output holds content.
     pub(super) fn has_content(&self) -> bool {
         self.slots_snapshot().iter().any(|s| {
-            s.state.lock().map(|st| st.voice_id.is_some()).unwrap_or(false)
+            s.state
+                .lock()
+                .map(|st| st.voice_id.is_some())
+                .unwrap_or(false)
         })
     }
 
@@ -312,13 +324,19 @@ pub(super) fn all_outputs() -> Vec<Arc<Output>> {
 
 /// Every slot of every output.
 pub(super) fn all_slots() -> Vec<Arc<VideoSlot>> {
-    all_outputs().iter().flat_map(|o| o.slots_snapshot()).collect()
+    all_outputs()
+        .iter()
+        .flat_map(|o| o.slots_snapshot())
+        .collect()
 }
 
 /// The slot currently owning `voice`, on whichever output it plays.
 pub(super) fn slot_for_voice(voice: VoiceId) -> Option<Arc<VideoSlot>> {
     all_slots().into_iter().find(|s| {
-        s.state.lock().map(|st| st.voice_id == Some(voice)).unwrap_or(false)
+        s.state
+            .lock()
+            .map(|st| st.voice_id == Some(voice))
+            .unwrap_or(false)
     })
 }
 
@@ -334,7 +352,11 @@ mod tests {
     fn a_new_output_starts_hidden_and_black() {
         let o = output();
         assert!(!o.is_visible());
-        assert_eq!(o.overlay_alpha(), 255, "idle curtain is closed until content lifts it");
+        assert_eq!(
+            o.overlay_alpha(),
+            255,
+            "idle curtain is closed until content lifts it"
+        );
         assert!(!o.overlay_active());
         assert!(!o.has_content());
     }
@@ -342,7 +364,11 @@ mod tests {
     #[test]
     fn overlay_is_active_when_any_of_timer_text_or_pattern_shows() {
         let o = output();
-        for flag in [&o.timer_osd_active, &o.text_overlay_active, &o.test_pattern_active] {
+        for flag in [
+            &o.timer_osd_active,
+            &o.text_overlay_active,
+            &o.test_pattern_active,
+        ] {
             flag.store(true, Ordering::Relaxed);
             assert!(o.overlay_active());
             flag.store(false, Ordering::Relaxed);

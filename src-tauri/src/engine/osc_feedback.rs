@@ -24,16 +24,21 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 
 fn cfg() -> &'static Mutex<Cfg> {
     CFG.get_or_init(|| {
-        Mutex::new(Cfg { enabled: false, host: String::new(), port: 0, progress_hz: 10 })
+        Mutex::new(Cfg {
+            enabled: false,
+            host: String::new(),
+            port: 0,
+            progress_hz: 10,
+        })
     })
 }
 
 /// Apply (or hot-update) the feedback destination.  Safe to call from any thread.
 pub fn apply(enabled: bool, host: String, port: u16, progress_hz: u8) {
     if let Ok(mut g) = cfg().lock() {
-        g.enabled     = enabled;
-        g.host        = host;
-        g.port        = port;
+        g.enabled = enabled;
+        g.host = host;
+        g.port = port;
         g.progress_hz = progress_hz;
     }
     ENABLED.store(enabled, Ordering::Relaxed);
@@ -60,39 +65,60 @@ const MAX_RUNNING: usize = 8;
 ///   `/cued/cue/N/name         <string>`    — Nth cue name
 pub fn send_running(cues: &[(String, String)]) {
     let count = cues.len().min(MAX_RUNNING);
-    let first_num  = cues.first().map(|(n, _)| n.as_str()).unwrap_or("");
+    let first_num = cues.first().map(|(n, _)| n.as_str()).unwrap_or("");
     let first_name = cues.first().map(|(_, n)| n.as_str()).unwrap_or("");
 
     let mut msgs: Vec<(String, rosc::OscType)> = Vec::new();
 
     // Multi-line list: "1 — Intro\n2 — Main Theme" (one cue per line).
-    let list = cues.iter().take(MAX_RUNNING)
+    let list = cues
+        .iter()
+        .take(MAX_RUNNING)
         .map(|(n, name)| {
-            if n.is_empty() { name.clone() }
-            else if name.is_empty() { n.clone() }
-            else { format!("{n}  —  {name}") }
+            if n.is_empty() {
+                name.clone()
+            } else if name.is_empty() {
+                n.clone()
+            } else {
+                format!("{n}  —  {name}")
+            }
         })
         .collect::<Vec<_>>()
         .join("\n");
 
-    msgs.push(("/cued/cue/count".into(),  rosc::OscType::Int(count as i32)));
-    msgs.push(("/cued/cue/list".into(),   rosc::OscType::String(list)));
-    msgs.push(("/cued/cue/number".into(), rosc::OscType::String(first_num.to_owned())));
-    msgs.push(("/cued/cue/name".into(),   rosc::OscType::String(first_name.to_owned())));
-    msgs.push(("/cued/cue/active".into(), rosc::OscType::Int(if count > 0 { 1 } else { 0 })));
+    msgs.push(("/cued/cue/count".into(), rosc::OscType::Int(count as i32)));
+    msgs.push(("/cued/cue/list".into(), rosc::OscType::String(list)));
+    msgs.push((
+        "/cued/cue/number".into(),
+        rosc::OscType::String(first_num.to_owned()),
+    ));
+    msgs.push((
+        "/cued/cue/name".into(),
+        rosc::OscType::String(first_name.to_owned()),
+    ));
+    msgs.push((
+        "/cued/cue/active".into(),
+        rosc::OscType::Int(if count > 0 { 1 } else { 0 }),
+    ));
 
     // Indexed slots — fill active, clear unused.
     for i in 0..MAX_RUNNING {
-        let (num, name) = cues.get(i)
+        let (num, name) = cues
+            .get(i)
             .map(|(n, m)| (n.as_str(), m.as_str()))
             .unwrap_or(("", ""));
-        msgs.push((format!("/cued/cue/{i}/number"), rosc::OscType::String(num.to_owned())));
-        msgs.push((format!("/cued/cue/{i}/name"),   rosc::OscType::String(name.to_owned())));
+        msgs.push((
+            format!("/cued/cue/{i}/number"),
+            rosc::OscType::String(num.to_owned()),
+        ));
+        msgs.push((
+            format!("/cued/cue/{i}/name"),
+            rosc::OscType::String(name.to_owned()),
+        ));
     }
 
-    let refs: Vec<(&str, rosc::OscType)> = msgs.iter()
-        .map(|(a, v)| (a.as_str(), v.clone()))
-        .collect();
+    let refs: Vec<(&str, rosc::OscType)> =
+        msgs.iter().map(|(a, v)| (a.as_str(), v.clone())).collect();
     send_messages(&refs);
 }
 
@@ -108,8 +134,7 @@ pub type ProgressSlot = (f32, f32, f32, f32);
 static LAST_PROGRESS_SEND: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 /// Slots filled by the previous send — freed slots get one zeroing pulse so
 /// client gauges do not freeze at the last value.
-static PREV_PROGRESS_COUNT: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
+static PREV_PROGRESS_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Rate gate for progress feedback: `true` when a pulse is due (consumes the
 /// interval).  The event loop calls this before building the payload so the
@@ -123,7 +148,9 @@ pub fn progress_due() -> bool {
         g.progress_hz
     };
     let interval = std::time::Duration::from_millis(1000 / hz.max(1) as u64);
-    let Ok(mut last) = LAST_PROGRESS_SEND.lock() else { return false };
+    let Ok(mut last) = LAST_PROGRESS_SEND.lock() else {
+        return false;
+    };
     let now = std::time::Instant::now();
     match *last {
         Some(t) if now.duration_since(t) < interval => false,
@@ -147,26 +174,44 @@ pub fn send_progress(slots: &[ProgressSlot]) {
     let prev = PREV_PROGRESS_COUNT.swap(count, Ordering::Relaxed);
 
     let mut msgs: Vec<(String, rosc::OscType)> = Vec::with_capacity((count.max(prev)) * 4);
-    for (i, &(progress, elapsed, remaining, duration)) in slots.iter().take(MAX_RUNNING).enumerate() {
-        msgs.push((format!("/cued/cue/{i}/progress"),  rosc::OscType::Float(progress)));
-        msgs.push((format!("/cued/cue/{i}/elapsed"),   rosc::OscType::Float(elapsed)));
-        msgs.push((format!("/cued/cue/{i}/remaining"), rosc::OscType::Float(remaining)));
-        msgs.push((format!("/cued/cue/{i}/duration"),  rosc::OscType::Float(duration)));
+    for (i, &(progress, elapsed, remaining, duration)) in slots.iter().take(MAX_RUNNING).enumerate()
+    {
+        msgs.push((
+            format!("/cued/cue/{i}/progress"),
+            rosc::OscType::Float(progress),
+        ));
+        msgs.push((
+            format!("/cued/cue/{i}/elapsed"),
+            rosc::OscType::Float(elapsed),
+        ));
+        msgs.push((
+            format!("/cued/cue/{i}/remaining"),
+            rosc::OscType::Float(remaining),
+        ));
+        msgs.push((
+            format!("/cued/cue/{i}/duration"),
+            rosc::OscType::Float(duration),
+        ));
     }
     // One zeroing pulse for slots freed since the last send.
     for i in count..prev.min(MAX_RUNNING) {
-        msgs.push((format!("/cued/cue/{i}/progress"),  rosc::OscType::Float(0.0)));
-        msgs.push((format!("/cued/cue/{i}/elapsed"),   rosc::OscType::Float(0.0)));
-        msgs.push((format!("/cued/cue/{i}/remaining"), rosc::OscType::Float(-1.0)));
-        msgs.push((format!("/cued/cue/{i}/duration"),  rosc::OscType::Float(-1.0)));
+        msgs.push((format!("/cued/cue/{i}/progress"), rosc::OscType::Float(0.0)));
+        msgs.push((format!("/cued/cue/{i}/elapsed"), rosc::OscType::Float(0.0)));
+        msgs.push((
+            format!("/cued/cue/{i}/remaining"),
+            rosc::OscType::Float(-1.0),
+        ));
+        msgs.push((
+            format!("/cued/cue/{i}/duration"),
+            rosc::OscType::Float(-1.0),
+        ));
     }
     if msgs.is_empty() {
         return;
     }
 
-    let refs: Vec<(&str, rosc::OscType)> = msgs.iter()
-        .map(|(a, v)| (a.as_str(), v.clone()))
-        .collect();
+    let refs: Vec<(&str, rosc::OscType)> =
+        msgs.iter().map(|(a, v)| (a.as_str(), v.clone())).collect();
     send_messages(&refs);
 }
 
@@ -203,8 +248,7 @@ pub fn is_playhead_requested() -> bool {
 /// Used by the event loop's fast-path guard so it does not clear the flags (the
 /// real sends do that) — unlike [`is_playhead_requested`], which consumes.
 pub fn any_request_pending() -> bool {
-    PENDING_LIST_REQUEST.load(Ordering::Relaxed)
-        || PENDING_PLAYHEAD_REQUEST.load(Ordering::Relaxed)
+    PENDING_LIST_REQUEST.load(Ordering::Relaxed) || PENDING_PLAYHEAD_REQUEST.load(Ordering::Relaxed)
 }
 
 /// Send the full ordered cue list to the configured destination.
@@ -226,7 +270,7 @@ pub fn send_cue_list(cues: &[(String, String)]) {
             let entry = match (num.is_empty(), name.is_empty()) {
                 (true, _) => name.clone(),
                 (_, true) => num.clone(),
-                _         => format!("{num} | {name}"),
+                _ => format!("{num} | {name}"),
             };
             format!("\"{}\"", entry.replace('"', "\\\""))
         })
@@ -234,7 +278,7 @@ pub fn send_cue_list(cues: &[(String, String)]) {
     let json = format!("[{}]", entries.join(","));
 
     send_messages(&[
-        ("/cued/cues/count",   rosc::OscType::Int(cues.len() as i32)),
+        ("/cued/cues/count", rosc::OscType::Int(cues.len() as i32)),
         ("/cued/cues/options", rosc::OscType::String(json)),
     ]);
 }
@@ -246,19 +290,29 @@ pub fn send_cue_list(cues: &[(String, String)]) {
 ///   `/cued/playhead/name    <string>`
 pub fn send_playhead(number: &str, name: &str) {
     send_messages(&[
-        ("/cued/playhead/number", rosc::OscType::String(number.to_owned())),
-        ("/cued/playhead/name",   rosc::OscType::String(name.to_owned())),
+        (
+            "/cued/playhead/number",
+            rosc::OscType::String(number.to_owned()),
+        ),
+        (
+            "/cued/playhead/name",
+            rosc::OscType::String(name.to_owned()),
+        ),
     ]);
 }
 
 fn send_messages(messages: &[(&str, rosc::OscType)]) {
     let (host, port) = {
         let Ok(g) = cfg().lock() else { return };
-        if !g.enabled || g.host.is_empty() { return; }
+        if !g.enabled || g.host.is_empty() {
+            return;
+        }
         (g.host.clone(), g.port)
     };
 
-    let Ok(socket) = super::net_interface::udp_send_socket() else { return };
+    let Ok(socket) = super::net_interface::udp_send_socket() else {
+        return;
+    };
     let target = format!("{host}:{port}");
 
     for (addr, arg) in messages {

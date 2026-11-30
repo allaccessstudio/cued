@@ -76,7 +76,13 @@ pub(super) struct DissolveClock {
 
 impl DissolveClock {
     fn new() -> Self {
-        Self { revealed: false, paused: false, running_since: None, banked: Duration::ZERO, started_at: None }
+        Self {
+            revealed: false,
+            paused: false,
+            running_since: None,
+            banked: Duration::ZERO,
+            started_at: None,
+        }
     }
 
     /// The incoming content shows its first frame.
@@ -118,7 +124,10 @@ impl DissolveClock {
     /// Time the dissolve has been running.
     pub(super) fn elapsed(&self, now: Instant) -> Duration {
         self.banked
-            + self.running_since.map(|since| now.saturating_duration_since(since)).unwrap_or_default()
+            + self
+                .running_since
+                .map(|since| now.saturating_duration_since(since))
+                .unwrap_or_default()
     }
 
     pub(super) fn is_running(&self) -> bool {
@@ -145,14 +154,29 @@ pub(super) struct CrossfadeLink {
 }
 
 impl CrossfadeLink {
-    pub(super) fn new(outgoing: Vec<Outgoing>, duration_ms: u32, up: FadeCurve, down: FadeCurve) -> Self {
-        Self { outgoing, duration_ms, up, down, clock: DissolveClock::new() }
+    pub(super) fn new(
+        outgoing: Vec<Outgoing>,
+        duration_ms: u32,
+        up: FadeCurve,
+        down: FadeCurve,
+    ) -> Self {
+        Self {
+            outgoing,
+            duration_ms,
+            up,
+            down,
+            clock: DissolveClock::new(),
+        }
     }
 
     /// Linear progress, `0 → 1`.
     pub(super) fn progress(&self, now: Instant) -> f32 {
         if self.duration_ms == 0 {
-            return if self.clock.revealed && self.clock.started_at.is_some() { 1.0 } else { 0.0 };
+            return if self.clock.revealed && self.clock.started_at.is_some() {
+                1.0
+            } else {
+                0.0
+            };
         }
         let elapsed = self.clock.elapsed(now).as_secs_f64() * 1000.0;
         (elapsed / self.duration_ms as f64).clamp(0.0, 1.0) as f32
@@ -174,7 +198,9 @@ impl CrossfadeLink {
 
     /// `true` when at least one outgoing layer shares the incoming output.
     pub(super) fn dissolves_on_its_output(&self) -> bool {
-        self.outgoing.iter().any(|o| o.departure == Departure::Mixed)
+        self.outgoing
+            .iter()
+            .any(|o| o.departure == Departure::Mixed)
     }
 
     /// Still needs frames: started, unpaused, not landed.
@@ -276,7 +302,10 @@ pub(super) fn plan_dissolves(links: &[MixLink]) -> DissolvePlan {
         passes.push(StackPass { excluded, weight });
     }
 
-    DissolvePlan { passes, approximated }
+    DissolvePlan {
+        passes,
+        approximated,
+    }
 }
 
 /// "Upper layers only" for a dissolve the exact budget cannot afford: the
@@ -301,7 +330,11 @@ fn approximate(link: &MixLink, w: f32) -> Vec<(usize, f32)> {
 /// `accumulated` (`mix(accumulation, composite, factor)`).
 pub(super) fn fold_factor(accumulated: f32, weight: f32) -> f32 {
     let total = accumulated + weight;
-    if total <= 0.0 { 0.0 } else { weight / total }
+    if total <= 0.0 {
+        0.0
+    } else {
+        weight / total
+    }
 }
 
 #[cfg(test)]
@@ -353,7 +386,10 @@ mod tests {
         assert!(!link.is_animating(t0 + Duration::from_secs(10)));
         link.clock.resume(t0 + Duration::from_secs(10));
         let after = link.progress(t0 + Duration::from_millis(10_100));
-        assert!((after - 0.5).abs() < 1e-3, "resumes where it stopped, got {after}");
+        assert!(
+            (after - 0.5).abs() < 1e-3,
+            "resumes where it stopped, got {after}"
+        );
     }
 
     #[test]
@@ -362,7 +398,11 @@ mod tests {
         let mut link = CrossfadeLink::new(Vec::new(), 1000, FadeCurve::Linear, FadeCurve::Linear);
         link.clock.pause(t0);
         link.clock.reveal(t0 + Duration::from_millis(100));
-        assert_eq!(link.phase(), CrossfadePhase::Waiting, "paused: the dissolve has not started");
+        assert_eq!(
+            link.phase(),
+            CrossfadePhase::Waiting,
+            "paused: the dissolve has not started"
+        );
         let resume = t0 + Duration::from_millis(900);
         link.clock.resume(resume);
         assert_eq!(link.phase(), CrossfadePhase::Started { started_at: resume });
@@ -381,27 +421,40 @@ mod tests {
     #[test]
     fn the_curves_shape_the_picture() {
         let t0 = Instant::now();
-        let mut link = CrossfadeLink::new(Vec::new(), 1000, FadeCurve::SCurve, FadeCurve::Exponential);
+        let mut link =
+            CrossfadeLink::new(Vec::new(), 1000, FadeCurve::SCurve, FadeCurve::Exponential);
         link.clock.reveal(t0);
         let quarter = t0 + Duration::from_millis(250);
         let s = FadeCurve::SCurve.apply(0.25) as f32;
-        assert!((link.incoming_weight(quarter) - s).abs() < 1e-4, "the rising curve drives the incoming picture");
+        assert!(
+            (link.incoming_weight(quarter) - s).abs() < 1e-4,
+            "the rising curve drives the incoming picture"
+        );
         let e = FadeCurve::Exponential.apply(0.25) as f32;
-        assert!((link.outgoing_factor(quarter) - (1.0 - e)).abs() < 1e-4, "the falling curve drives a faded one");
+        assert!(
+            (link.outgoing_factor(quarter) - (1.0 - e)).abs() < 1e-4,
+            "the falling curve drives a faded one"
+        );
     }
 
     #[test]
     fn only_an_outgoing_layer_on_the_same_output_is_mixed() {
         let voice = uuid::Uuid::new_v4();
         let elsewhere = CrossfadeLink::new(
-            vec![Outgoing { voice, departure: Departure::Faded { from: 1.0 } }],
+            vec![Outgoing {
+                voice,
+                departure: Departure::Faded { from: 1.0 },
+            }],
             500,
             FadeCurve::Linear,
             FadeCurve::Linear,
         );
         assert!(!elsewhere.dissolves_on_its_output());
         let here = CrossfadeLink::new(
-            vec![Outgoing { voice, departure: Departure::Mixed }],
+            vec![Outgoing {
+                voice,
+                departure: Departure::Mixed,
+            }],
             500,
             FadeCurve::Linear,
             FadeCurve::Linear,
@@ -415,7 +468,13 @@ mod tests {
     fn nothing_to_dissolve_is_one_plain_composite() {
         let plan = plan_dissolves(&[]);
         assert!(plan.is_plain());
-        assert_eq!(plan.passes, vec![StackPass { excluded: vec![], weight: 1.0 }]);
+        assert_eq!(
+            plan.passes,
+            vec![StackPass {
+                excluded: vec![],
+                weight: 1.0
+            }]
+        );
     }
 
     #[test]
@@ -424,8 +483,14 @@ mod tests {
         assert_eq!(
             plan.passes,
             vec![
-                StackPass { excluded: vec![1], weight: 0.75 },
-                StackPass { excluded: vec![0], weight: 0.25 },
+                StackPass {
+                    excluded: vec![1],
+                    weight: 0.75
+                },
+                StackPass {
+                    excluded: vec![0],
+                    weight: 0.25
+                },
             ],
         );
     }
@@ -433,9 +498,21 @@ mod tests {
     #[test]
     fn a_dissolve_at_rest_costs_no_extra_composite() {
         let before = plan_dissolves(&[link(1, &[0], 0.0)]);
-        assert_eq!(before.passes, vec![StackPass { excluded: vec![1], weight: 1.0 }]);
+        assert_eq!(
+            before.passes,
+            vec![StackPass {
+                excluded: vec![1],
+                weight: 1.0
+            }]
+        );
         let landed = plan_dissolves(&[link(1, &[0, 2], 1.0)]);
-        assert_eq!(landed.passes, vec![StackPass { excluded: vec![0, 2], weight: 1.0 }]);
+        assert_eq!(
+            landed.passes,
+            vec![StackPass {
+                excluded: vec![0, 2],
+                weight: 1.0
+            }]
+        );
     }
 
     #[test]
@@ -443,7 +520,11 @@ mod tests {
         let plan = plan_dissolves(&[link(1, &[0], 0.5), link(3, &[2], 0.25)]);
         assert_eq!(plan.passes.len(), 4);
         assert!((total_weight(&plan) - 1.0).abs() < 1e-6);
-        let both_in = plan.passes.iter().find(|p| p.excluded == vec![0, 2]).unwrap();
+        let both_in = plan
+            .passes
+            .iter()
+            .find(|p| p.excluded == vec![0, 2])
+            .unwrap();
         assert!((both_in.weight - 0.125).abs() < 1e-6);
     }
 
@@ -463,7 +544,11 @@ mod tests {
     fn a_third_dissolve_in_flight_is_approximated() {
         let plan = plan_dissolves(&[link(1, &[0], 0.5), link(3, &[2], 0.5), link(5, &[4], 0.3)]);
         assert_eq!(plan.passes.len(), 4, "the exact budget is two dissolves");
-        assert_eq!(plan.approximated, vec![(5, 0.3)], "the incoming layer fades in over the lower outgoing one");
+        assert_eq!(
+            plan.approximated,
+            vec![(5, 0.3)],
+            "the incoming layer fades in over the lower outgoing one"
+        );
         assert!((total_weight(&plan) - 1.0).abs() < 1e-6);
     }
 
@@ -502,7 +587,10 @@ mod tests {
     }
 
     fn render(layers: &[[f32; 4]], plan: &DissolvePlan) -> f32 {
-        plan.passes.iter().map(|p| stack(layers, &p.excluded)[0] * p.weight).sum()
+        plan.passes
+            .iter()
+            .map(|p| stack(layers, &p.excluded)[0] * p.weight)
+            .sum()
     }
 
     #[test]
@@ -514,7 +602,10 @@ mod tests {
         let incoming_bar = [0.0, 0.0, 0.0, 0.0];
         let plan = plan_dissolves(&[link(1, &[0], 0.25)]);
         let pixel = render(&[outgoing, incoming_bar], &plan);
-        assert!((pixel - 0.75).abs() < 1e-5, "true dissolve: 75 % of the old picture, got {pixel}");
+        assert!(
+            (pixel - 0.75).abs() < 1e-5,
+            "true dissolve: 75 % of the old picture, got {pixel}"
+        );
     }
 
     #[test]

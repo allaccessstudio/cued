@@ -46,15 +46,15 @@ impl TextPosition {
     /// ASS `\an` alignment code (1–9).
     fn to_ass_alignment(self) -> u8 {
         match self {
-            TextPosition::BottomLeft   => 1,
+            TextPosition::BottomLeft => 1,
             TextPosition::BottomCenter => 2,
-            TextPosition::BottomRight  => 3,
-            TextPosition::MiddleLeft   => 4,
-            TextPosition::Center       => 5,
-            TextPosition::MiddleRight  => 6,
-            TextPosition::TopLeft      => 7,
-            TextPosition::TopCenter    => 8,
-            TextPosition::TopRight     => 9,
+            TextPosition::BottomRight => 3,
+            TextPosition::MiddleLeft => 4,
+            TextPosition::Center => 5,
+            TextPosition::MiddleRight => 6,
+            TextPosition::TopLeft => 7,
+            TextPosition::TopCenter => 8,
+            TextPosition::TopRight => 9,
         }
     }
 }
@@ -66,7 +66,9 @@ impl TextPosition {
 /// Parse `"#RRGGBB"` into `(r, g, b)`.
 fn parse_hex_color(color: &str) -> Option<(u8, u8, u8)> {
     let hex = color.trim_start_matches('#');
-    if hex.len() != 6 { return None; }
+    if hex.len() != 6 {
+        return None;
+    }
     let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
     let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
     let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
@@ -77,7 +79,13 @@ fn parse_hex_color(color: &str) -> Option<(u8, u8, u8)> {
 ///
 /// Color format in ASS is `&HAABBGGRR&` — note reversed RGB and leading alpha byte
 /// where `00` = fully opaque.
-fn build_ass_text(text: &str, font: &str, size: u32, color: &str, position: TextPosition) -> String {
+fn build_ass_text(
+    text: &str,
+    font: &str,
+    size: u32,
+    color: &str,
+    position: TextPosition,
+) -> String {
     let an = position.to_ass_alignment();
     let (r, g, b) = parse_hex_color(color).unwrap_or((255, 255, 255));
     // ASS primary colour: &H00BBGGRR& (opaque)
@@ -178,7 +186,9 @@ impl TextCue {
             &self.text_color,
             self.position,
         );
-        context.output_engine.show_text_overlay(&ass_text, self.output_id);
+        context
+            .output_engine
+            .show_text_overlay(&ass_text, self.output_id);
 
         self.action_started_at = Some(Instant::now());
         self.in_pre_wait = false;
@@ -194,19 +204,45 @@ impl Default for TextCue {
 }
 
 impl Cue for TextCue {
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Text }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Text
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
     fn load(&mut self, _context: &CueContext) -> Result<()> {
         Ok(())
@@ -281,40 +317,68 @@ impl Cue for TextCue {
         !self.in_pre_wait
     }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     fn duration(&self) -> Option<Duration> {
         self.display_duration_ms.map(Duration::from_millis)
     }
 
     fn elapsed(&self) -> Duration {
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     fn action_elapsed(&self) -> Duration {
-        self.action_started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.action_started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     /// Text overlays stop on the next GO (same as Image/Video visual cues).
     fn validate(
         &self,
         ctx: &crate::cue::validation::ValidationContext,
     ) -> Vec<crate::cue::validation::CueIssue> {
-        ctx.missing_output_issue(self.output_id).into_iter().collect()
+        ctx.missing_output_issue(self.output_id)
+            .into_iter()
+            .collect()
     }
 
-    fn stop_on_next_go(&self) -> bool { true }
+    fn stop_on_next_go(&self) -> bool {
+        true
+    }
 
-    fn play_generation(&self) -> u64 { self.play_generation }
-    fn is_auto_continue_fired(&self) -> bool { self.auto_continue_fired }
-    fn mark_auto_continue_fired(&mut self) { self.auto_continue_fired = true; }
-    fn clear_auto_continue_fired(&mut self) { self.auto_continue_fired = false; }
+    fn play_generation(&self) -> u64 {
+        self.play_generation
+    }
+    fn is_auto_continue_fired(&self) -> bool {
+        self.auto_continue_fired
+    }
+    fn mark_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = true;
+    }
+    fn clear_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = false;
+    }
 
     fn runtime_state(&self) -> RuntimeState {
         RuntimeState {
@@ -507,7 +571,13 @@ mod tests {
 
     #[test]
     fn build_ass_text_multiline() {
-        let ass = build_ass_text("Line 1\nLine 2", "Arial", 60, "#FFFFFF", TextPosition::Center);
+        let ass = build_ass_text(
+            "Line 1\nLine 2",
+            "Arial",
+            60,
+            "#FFFFFF",
+            TextPosition::Center,
+        );
         assert!(ass.contains("Line 1\\NLine 2"));
     }
 

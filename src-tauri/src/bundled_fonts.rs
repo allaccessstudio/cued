@@ -66,7 +66,10 @@ fn user_font_dir() -> Option<std::path::PathBuf> {
 fn register_font(_dest: &std::path::Path) {
     // fontconfig caches the family list; force a rescan of just our dir.
     if let Some(dir) = user_font_dir() {
-        let _ = std::process::Command::new("fc-cache").arg("-f").arg(&dir).output();
+        let _ = std::process::Command::new("fc-cache")
+            .arg("-f")
+            .arg(&dir)
+            .output();
     }
 }
 
@@ -81,7 +84,11 @@ fn register_font(dest: &std::path::Path) {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Graphics::Gdi::AddFontResourceW;
 
-    let wide: Vec<u16> = dest.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = dest
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     unsafe {
         AddFontResourceW(wide.as_ptr());
     }
@@ -90,7 +97,13 @@ fn register_font(dest: &std::path::Path) {
     // font survives a reboot without re-running this installer.
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    if let Ok(fonts_key) = hkcu.create_subkey(r"Software\Microsoft\Windows NT\CurrentVersion\Fonts").map(|(k, _)| k) {
-        let _ = fonts_key.set_value(format!("{FONT_FAMILY} (TrueType)"), &FONT_FILE_NAME.to_string());
+    if let Ok(fonts_key) = hkcu
+        .create_subkey(r"Software\Microsoft\Windows NT\CurrentVersion\Fonts")
+        .map(|(k, _)| k)
+    {
+        let _ = fonts_key.set_value(
+            format!("{FONT_FAMILY} (TrueType)"),
+            &FONT_FILE_NAME.to_string(),
+        );
     }
 }

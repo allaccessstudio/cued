@@ -31,7 +31,9 @@ pub(crate) fn parse_output_id(id: Option<&str>) -> Result<Option<OutputId>, Stri
     match id.map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) => {
-            let id: Uuid = s.parse().map_err(|e: uuid::Error| format!("Invalid output id: {e}"))?;
+            let id: Uuid = s
+                .parse()
+                .map_err(|e: uuid::Error| format!("Invalid output id: {e}"))?;
             Ok((id != MAIN_OUTPUT).then_some(id))
         }
     }
@@ -58,7 +60,9 @@ fn list(ws: &Workspace) -> Vec<VideoOutputInfo> {
 /// Push the workspace's outputs to the engine and tell the UI.
 fn publish(state: &AppState, app_handle: &tauri::AppHandle) {
     if let Ok(ws) = state.workspace.lock() {
-        state.output_engine.sync_outputs_config(&ws.outputs_config());
+        state
+            .output_engine
+            .sync_outputs_config(&ws.outputs_config());
     }
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
 }
@@ -88,7 +92,11 @@ pub fn add_video_output(
     let created = OutputConfig::new(name);
     {
         let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
-        if ws.video_outputs.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
+        if ws
+            .video_outputs
+            .iter()
+            .any(|c| c.name.eq_ignore_ascii_case(name))
+        {
             return Err(format!("An output named '{name}' already exists"));
         }
         ws.video_outputs.push(created.clone());
@@ -119,10 +127,18 @@ pub fn rename_video_output(
     }
     {
         let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
-        if ws.video_outputs.iter().any(|c| c.id != id && c.name.eq_ignore_ascii_case(name)) {
+        if ws
+            .video_outputs
+            .iter()
+            .any(|c| c.id != id && c.name.eq_ignore_ascii_case(name))
+        {
             return Err(format!("An output named '{name}' already exists"));
         }
-        let output = ws.video_outputs.iter_mut().find(|c| c.id == id).ok_or_else(unknown_output)?;
+        let output = ws
+            .video_outputs
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or_else(unknown_output)?;
         output.name = name.to_owned();
         ws.mark_modified();
     }
@@ -145,8 +161,11 @@ pub fn set_video_output_screen(
         match id {
             None => ws.preferences.display.output_screen = screen,
             Some(id) => {
-                let output =
-                    ws.video_outputs.iter_mut().find(|c| c.id == id).ok_or_else(unknown_output)?;
+                let output = ws
+                    .video_outputs
+                    .iter_mut()
+                    .find(|c| c.id == id)
+                    .ok_or_else(unknown_output)?;
                 output.screen = screen;
             }
         }
@@ -215,7 +234,11 @@ mod tests {
         let all = list(&ws);
         assert_eq!(all.len(), 2);
         assert!(all[0].is_main);
-        assert_eq!(all[0].screen, Some(1), "the main output mirrors Preferences → Display");
+        assert_eq!(
+            all[0].screen,
+            Some(1),
+            "the main output mirrors Preferences → Display"
+        );
         assert_eq!(all[1].id, extra.id.to_string());
         assert!(!all[1].is_main);
     }

@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 
 use crate::{
-    preferences::{MachineAudioConfig, NetworkInterfaceConfig, OscReceiveConfig},
     engine::timecode_receiver::TcReceiverConfig,
+    preferences::{MachineAudioConfig, NetworkInterfaceConfig, OscReceiveConfig},
 };
 
 /// Per-OS base directory for machine-level config files.
@@ -134,15 +134,13 @@ pub fn save_network(config: &NetworkInterfaceConfig) -> anyhow::Result<()> {
 // ---------------------------------------------------------------------------
 
 /// Persisted TC machine config (receiver enabled/disabled + source/port).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
 pub struct TcMachineConfig {
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
     pub receiver_config: TcReceiverConfig,
 }
-
 
 // ---------------------------------------------------------------------------
 // MIDI trigger machine config

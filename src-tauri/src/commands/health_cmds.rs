@@ -21,7 +21,10 @@ pub fn restore_audio_device(
 ) -> Result<(), String> {
     // Voices are preserved across the restart, so a running cue keeps playing on
     // the restored device — nothing to reset.
-    state.audio_engine.restore_desired().map_err(|e| e.to_string())?;
+    state
+        .audio_engine
+        .restore_desired()
+        .map_err(|e| e.to_string())?;
     health::clear("audio-device");
 
     let _ = app_handle.emit("health-changed", ());

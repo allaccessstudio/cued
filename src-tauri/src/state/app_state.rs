@@ -11,24 +11,14 @@ use uuid::Uuid;
 
 use crate::{
     cue::{
-        audio_cue::AudioCueFactory,
-        decoded_audio::DecodedAudioMap,
-        fade_cue::FadeCueFactory,
-        group_cue::GroupCueFactory,
-        light_cue::LightCueFactory,
-        midi_cue::MidiCueFactory,
-        image_cue::ImageCueFactory,
-        memo_cue::MemoCueFactory,
-        osc_cue::OscCueFactory,
-        registry::CueRegistry,
-        stop_cue::StopCueFactory,
-        types::CueType,
-        video_cue::VideoCueFactory,
-        wait_cue::WaitCueFactory,
+        audio_cue::AudioCueFactory, decoded_audio::DecodedAudioMap, fade_cue::FadeCueFactory,
+        group_cue::GroupCueFactory, image_cue::ImageCueFactory, light_cue::LightCueFactory,
+        memo_cue::MemoCueFactory, midi_cue::MidiCueFactory, osc_cue::OscCueFactory,
+        registry::CueRegistry, stop_cue::StopCueFactory, types::CueType,
+        video_cue::VideoCueFactory, wait_cue::WaitCueFactory,
     },
     engine::{
-        AudioEngine, DmxEngine, OscServer, OutputEngine,
-        timecode_receiver::TimecodeReceiver,
+        timecode_receiver::TimecodeReceiver, AudioEngine, DmxEngine, OscServer, OutputEngine,
     },
     show::{undo_stack::UndoHistory, Workspace},
 };
@@ -87,23 +77,41 @@ impl AppState {
 
         let mut registry = CueRegistry::new();
         registry.register(CueType::Audio, Box::new(AudioCueFactory));
-        registry.register(CueType::Fade,  Box::new(FadeCueFactory));
-        registry.register(CueType::Midi,  Box::new(MidiCueFactory));
-        registry.register(CueType::MidiFile, Box::new(crate::cue::midi_file_cue::MidiFileCueFactory));
+        registry.register(CueType::Fade, Box::new(FadeCueFactory));
+        registry.register(CueType::Midi, Box::new(MidiCueFactory));
+        registry.register(
+            CueType::MidiFile,
+            Box::new(crate::cue::midi_file_cue::MidiFileCueFactory),
+        );
         registry.register(CueType::Group, Box::new(GroupCueFactory));
         registry.register(CueType::Light, Box::new(LightCueFactory));
         registry.register(CueType::Memo, Box::new(MemoCueFactory));
-        registry.register(CueType::Osc,   Box::new(OscCueFactory));
+        registry.register(CueType::Osc, Box::new(OscCueFactory));
         registry.register(CueType::Stop, Box::new(StopCueFactory));
-        registry.register(CueType::Devamp, Box::new(crate::cue::devamp_cue::DevampCueFactory));
+        registry.register(
+            CueType::Devamp,
+            Box::new(crate::cue::devamp_cue::DevampCueFactory),
+        );
         registry.register(CueType::Video, Box::new(VideoCueFactory));
         registry.register(CueType::Image, Box::new(ImageCueFactory));
-        registry.register(CueType::Mic,      Box::new(crate::cue::mic_cue::MicCueFactory));
-        registry.register(CueType::Timecode, Box::new(crate::cue::timecode_cue::TimecodeCueFactory));
-        registry.register(CueType::Text,     Box::new(crate::cue::text_cue::TextCueFactory));
-        registry.register(CueType::Camera,   Box::new(crate::cue::camera_cue::CameraCueFactory));
+        registry.register(CueType::Mic, Box::new(crate::cue::mic_cue::MicCueFactory));
+        registry.register(
+            CueType::Timecode,
+            Box::new(crate::cue::timecode_cue::TimecodeCueFactory),
+        );
+        registry.register(
+            CueType::Text,
+            Box::new(crate::cue::text_cue::TextCueFactory),
+        );
+        registry.register(
+            CueType::Camera,
+            Box::new(crate::cue::camera_cue::CameraCueFactory),
+        );
         registry.register(CueType::Wait, Box::new(WaitCueFactory));
-        registry.register(CueType::Script, Box::new(crate::cue::script_cue::ScriptCueFactory));
+        registry.register(
+            CueType::Script,
+            Box::new(crate::cue::script_cue::ScriptCueFactory),
+        );
         // Command cues: eight distinct types over one shared implementation.
         for action in crate::cue::control_cue::ALL_CONTROL_ACTIONS {
             registry.register(

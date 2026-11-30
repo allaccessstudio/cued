@@ -31,7 +31,10 @@ struct DedupCache {
 
 impl DedupCache {
     fn new(window: Duration) -> Self {
-        Self { entries: VecDeque::with_capacity(32), window }
+        Self {
+            entries: VecDeque::with_capacity(32),
+            window,
+        }
     }
 
     /// Returns `true` if this fingerprint was already seen within the window
@@ -39,7 +42,11 @@ impl DedupCache {
     fn is_duplicate(&mut self, fp: u64) -> bool {
         let now = Instant::now();
         // Purge stale entries.
-        while self.entries.front().is_some_and(|(t, _)| now.duration_since(*t) > self.window) {
+        while self
+            .entries
+            .front()
+            .is_some_and(|(t, _)| now.duration_since(*t) > self.window)
+        {
             self.entries.pop_front();
         }
         if self.entries.iter().any(|(_, f)| *f == fp) {
@@ -102,7 +109,10 @@ fn server_loop(
         if !config.enabled {
             // Wait for a new config that re-enables the server.
             match config_rx.recv() {
-                Ok(Some(new)) => { config = new; continue; }
+                Ok(Some(new)) => {
+                    config = new;
+                    continue;
+                }
                 _ => return,
             }
         }
@@ -114,13 +124,18 @@ fn server_loop(
                 log::error!("OSC server: failed to bind {addr}: {e}");
                 // Wait a bit then retry or accept a new config.
                 match config_rx.recv_timeout(Duration::from_secs(5)) {
-                    Ok(Some(new)) => { config = new; continue; }
+                    Ok(Some(new)) => {
+                        config = new;
+                        continue;
+                    }
                     Ok(None) => return,
                     Err(_) => continue,
                 }
             }
         };
-        socket.set_read_timeout(Some(Duration::from_millis(100))).ok();
+        socket
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .ok();
 
         log::info!("OSC server listening on {addr}");
         let mut buf = [0u8; 4096];
@@ -131,7 +146,10 @@ fn server_loop(
         loop {
             // Check for config changes before blocking.
             match config_rx.try_recv() {
-                Ok(Some(new)) => { config = new; break; }
+                Ok(Some(new)) => {
+                    config = new;
+                    break;
+                }
                 Ok(None) => return,
                 Err(_) => {}
             }
@@ -160,7 +178,10 @@ fn server_loop(
 }
 
 fn is_timeout(e: &std::io::Error) -> bool {
-    matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock)
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    )
 }
 
 fn is_allowed(allowed_ips: &[String], src_ip: &str) -> bool {
@@ -207,15 +228,15 @@ fn resolve_action(addr: &str, args: &[rosc::OscType]) -> OscAction {
         None => addr,
     };
     let payload = match addr {
-        "/cued/go"              => serde_json::json!({ "command": "go" }),
-        "/cued/stop"            => serde_json::json!({ "command": "stop_all" }),
-        "/cued/hardstop"        => serde_json::json!({ "command": "hard_stop_all" }),
-        "/cued/pause"           => serde_json::json!({ "command": "pause_all" }),
-        "/cued/resume"          => serde_json::json!({ "command": "resume_all" }),
-        "/cued/select/next"     => serde_json::json!({ "command": "select_next" }),
+        "/cued/go" => serde_json::json!({ "command": "go" }),
+        "/cued/stop" => serde_json::json!({ "command": "stop_all" }),
+        "/cued/hardstop" => serde_json::json!({ "command": "hard_stop_all" }),
+        "/cued/pause" => serde_json::json!({ "command": "pause_all" }),
+        "/cued/resume" => serde_json::json!({ "command": "resume_all" }),
+        "/cued/select/next" => serde_json::json!({ "command": "select_next" }),
         "/cued/select/previous" => serde_json::json!({ "command": "select_previous" }),
-        "/cued/pause_toggle"    => serde_json::json!({ "command": "pause_toggle" }),
-        "/cued/cues/request"     => return OscAction::CueListRequest,
+        "/cued/pause_toggle" => serde_json::json!({ "command": "pause_toggle" }),
+        "/cued/cues/request" => return OscAction::CueListRequest,
         "/cued/playhead/request" => return OscAction::PlayheadRequest,
         addr if addr.starts_with("/cued/cue/") => parse_cue_address(addr, args),
         _ => return OscAction::Unmatched,
@@ -258,26 +279,26 @@ fn handle_message(msg: &rosc::OscMessage, app_handle: &tauri::AppHandle) {
 
 fn format_osc_arg(arg: &rosc::OscType) -> String {
     match arg {
-        rosc::OscType::Int(i)    => format!("i:{i}"),
-        rosc::OscType::Float(f)  => format!("f:{f}"),
+        rosc::OscType::Int(i) => format!("i:{i}"),
+        rosc::OscType::Float(f) => format!("f:{f}"),
         rosc::OscType::Double(d) => format!("d:{d}"),
         rosc::OscType::String(s) => format!("s:{s:?}"),
-        rosc::OscType::Bool(b)   => format!("b:{b}"),
-        rosc::OscType::Long(l)   => format!("l:{l}"),
-        rosc::OscType::Blob(b)   => format!("blob({} bytes)", b.len()),
-        rosc::OscType::Nil       => "nil".to_string(),
-        rosc::OscType::Inf       => "inf".to_string(),
-        _                        => "?".to_string(),
+        rosc::OscType::Bool(b) => format!("b:{b}"),
+        rosc::OscType::Long(l) => format!("l:{l}"),
+        rosc::OscType::Blob(b) => format!("blob({} bytes)", b.len()),
+        rosc::OscType::Nil => "nil".to_string(),
+        rosc::OscType::Inf => "inf".to_string(),
+        _ => "?".to_string(),
     }
 }
 
 /// First numeric argument of an OSC message, as f64.
 fn numeric_arg(args: &[rosc::OscType]) -> Option<f64> {
     args.iter().find_map(|a| match a {
-        rosc::OscType::Float(f)  => Some(*f as f64),
+        rosc::OscType::Float(f) => Some(*f as f64),
         rosc::OscType::Double(d) => Some(*d),
-        rosc::OscType::Int(i)    => Some(*i as f64),
-        rosc::OscType::Long(l)   => Some(*l as f64),
+        rosc::OscType::Int(i) => Some(*i as f64),
+        rosc::OscType::Long(l) => Some(*l as f64),
         _ => None,
     })
 }
@@ -320,9 +341,9 @@ fn parse_cue_address(addr: &str, args: &[rosc::OscType]) -> serde_json::Value {
         return serde_json::json!({});
     }
     let command = match action {
-        "go"     => "cue_go",
+        "go" => "cue_go",
         "select" => "cue_select",
-        "stop"   => "cue_stop",
+        "stop" => "cue_stop",
         _ => return serde_json::json!({}),
     };
     serde_json::json!({ "command": command, "cue_number": number })
@@ -338,9 +359,18 @@ mod tests {
 
     #[test]
     fn legacy_inkue_addresses_still_resolve() {
-        assert!(matches!(resolve_action("/cued/go", &[]), OscAction::Command(_)));
-        assert!(matches!(resolve_action("/inkue/go", &[]), OscAction::Command(_)));
-        assert!(matches!(resolve_action("/nope/go", &[]), OscAction::Unmatched));
+        assert!(matches!(
+            resolve_action("/cued/go", &[]),
+            OscAction::Command(_)
+        ));
+        assert!(matches!(
+            resolve_action("/inkue/go", &[]),
+            OscAction::Command(_)
+        ));
+        assert!(matches!(
+            resolve_action("/nope/go", &[]),
+            OscAction::Unmatched
+        ));
     }
 
     #[test]
@@ -394,7 +424,10 @@ mod tests {
         assert_eq!(rel["value"], -10.0);
         assert_eq!(rel["cue_number"], "1.5");
 
-        let pct = parse_cue_address("/cued/cue/Intro/seek/percent", &[rosc::OscType::Double(0.5)]);
+        let pct = parse_cue_address(
+            "/cued/cue/Intro/seek/percent",
+            &[rosc::OscType::Double(0.5)],
+        );
         assert_eq!(pct["seek_mode"], "percent");
         assert_eq!(pct["value"], 0.5);
     }
@@ -403,7 +436,8 @@ mod tests {
     fn parse_cue_seek_without_value_is_ignored() {
         let payload = parse_cue_address("/cued/cue/3/seek", &[rosc::OscType::String("x".into())]);
         assert!(payload.get("command").is_none());
-        let bad_mode = parse_cue_address("/cued/cue/3/seek/backwards", &[rosc::OscType::Float(1.0)]);
+        let bad_mode =
+            parse_cue_address("/cued/cue/3/seek/backwards", &[rosc::OscType::Float(1.0)]);
         assert!(bad_mode.get("command").is_none());
     }
 
@@ -414,11 +448,19 @@ mod tests {
     #[test]
     fn resolve_action_matches_all_command_addresses() {
         for addr in [
-            "/cued/go", "/cued/stop", "/cued/hardstop",
-            "/cued/pause", "/cued/resume", "/cued/pause_toggle",
-            "/cued/select/next", "/cued/select/previous",
-            "/cued/cues/request", "/cued/playhead/request",
-            "/cued/cue/11/go", "/cued/cue/11/select", "/cued/cue/11/stop",
+            "/cued/go",
+            "/cued/stop",
+            "/cued/hardstop",
+            "/cued/pause",
+            "/cued/resume",
+            "/cued/pause_toggle",
+            "/cued/select/next",
+            "/cued/select/previous",
+            "/cued/cues/request",
+            "/cued/playhead/request",
+            "/cued/cue/11/go",
+            "/cued/cue/11/select",
+            "/cued/cue/11/stop",
         ] {
             assert!(is_matched(addr, &[]), "{addr} should match");
         }
@@ -427,7 +469,10 @@ mod tests {
             "/cued/cue/11/seek/relative",
             "/cued/cue/11/seek/percent",
         ] {
-            assert!(is_matched(addr, &[rosc::OscType::Float(1.0)]), "{addr} should match");
+            assert!(
+                is_matched(addr, &[rosc::OscType::Float(1.0)]),
+                "{addr} should match"
+            );
         }
     }
 

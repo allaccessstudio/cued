@@ -85,7 +85,10 @@ fn decode_mono_aac_m4a_reports_one_channel() {
     assert_eq!(channels, 1, "mono AAC in MP4 must report 1 channel");
     assert_eq!(sr, 48_000);
     let secs = samples.len() as f64 / channels as f64 / sr as f64;
-    assert!((secs - 0.5).abs() < 0.05, "0.5 s file decoded to {secs:.3} s");
+    assert!(
+        (secs - 0.5).abs() < 0.05,
+        "0.5 s file decoded to {secs:.3} s"
+    );
     assert!(is_non_silent(&samples));
 }
 
@@ -115,7 +118,9 @@ fn decode_truncated_wav_does_not_panic() {
     std::fs::write(&path, &bytes[..cut]).unwrap();
 
     let path2 = path.clone();
-    let result = with_timeout(60, "decode truncated wav", move || decode_audio_track(&path2));
+    let result = with_timeout(60, "decode truncated wav", move || {
+        decode_audio_track(&path2)
+    });
     match result {
         Ok(Some((samples, _c, _sr))) => {
             let full_frames = 48_000usize;
@@ -142,7 +147,10 @@ fn decode_garbage_file_errors_without_panic() {
 
     let path2 = path.clone();
     let result = with_timeout(90, "decode garbage", move || decode_audio_track(&path2));
-    assert!(result.is_err(), "garbage input must return Err, got {result:?}");
+    assert!(
+        result.is_err(),
+        "garbage input must return Err, got {result:?}"
+    );
 }
 
 #[test]
@@ -153,7 +161,10 @@ fn decode_empty_file_errors_without_panic() {
 
     let path2 = path.clone();
     let result = with_timeout(90, "decode empty", move || decode_audio_track(&path2));
-    assert!(result.is_err(), "empty input must return Err, got {result:?}");
+    assert!(
+        result.is_err(),
+        "empty input must return Err, got {result:?}"
+    );
 }
 
 #[test]
@@ -177,12 +188,17 @@ fn decode_real_fixture(ext: &str) {
         return;
     };
     let path2 = path.clone();
-    let result = with_timeout(120, &format!("decode {ext}"), move || decode_audio_track(&path2));
+    let result = with_timeout(120, &format!("decode {ext}"), move || {
+        decode_audio_track(&path2)
+    });
     let decoded = result.unwrap_or_else(|e| panic!("failed to decode {}: {e}", path.display()));
     let (samples, channels, sr) = decoded.expect("fixture should contain an audio track");
     assert!(sr > 0, "{ext}: sample rate must be > 0");
     assert!(channels >= 1, "{ext}: at least one channel");
-    assert!(!samples.is_empty(), "{ext}: decoded sample buffer must be non-empty");
+    assert!(
+        !samples.is_empty(),
+        "{ext}: decoded sample buffer must be non-empty"
+    );
     assert!(
         is_non_silent(&samples),
         "{ext}: fixture decoded to pure silence — is the file valid?"
@@ -229,26 +245,51 @@ fn loadfile_with_options_works_on_the_installed_libmpv() {
     unsafe {
         let ctx = (lib.mpv_create)();
         assert!(!ctx.is_null());
-        for (k, v) in [("vo", "null"), ("ao", "null"), ("config", "no"), ("load-scripts", "no"), ("terminal", "no")] {
-            let (k, v) = (std::ffi::CString::new(k).unwrap(), std::ffi::CString::new(v).unwrap());
+        for (k, v) in [
+            ("vo", "null"),
+            ("ao", "null"),
+            ("config", "no"),
+            ("load-scripts", "no"),
+            ("terminal", "no"),
+        ] {
+            let (k, v) = (
+                std::ffi::CString::new(k).unwrap(),
+                std::ffi::CString::new(v).unwrap(),
+            );
             (lib.mpv_set_option_string)(ctx, k.as_ptr(), v.as_ptr());
         }
         assert!((lib.mpv_initialize)(ctx) >= 0);
-        let ret = lib.loadfile(ctx, c"av://lavfi:testsrc=duration=1:size=64x64", c"replace", c"audio=no,start=0.2");
-        assert!(ret >= 0, "loadfile with options must be accepted (got {ret})");
+        let ret = lib.loadfile(
+            ctx,
+            c"av://lavfi:testsrc=duration=1:size=64x64",
+            c"replace",
+            c"audio=no,start=0.2",
+        );
+        assert!(
+            ret >= 0,
+            "loadfile with options must be accepted (got {ret})"
+        );
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut loaded = false;
         while std::time::Instant::now() < deadline {
             let ev = (lib.mpv_wait_event)(ctx, 0.5);
-            if ev.is_null() { continue; }
+            if ev.is_null() {
+                continue;
+            }
             match (*ev).event_id {
-                MPV_EVENT_FILE_LOADED => { loaded = true; break; }
+                MPV_EVENT_FILE_LOADED => {
+                    loaded = true;
+                    break;
+                }
                 MPV_EVENT_END_FILE => break,
                 _ => {}
             }
         }
         (lib.mpv_terminate_destroy)(ctx);
-        assert!(loaded, "the file must actually load (FILE_LOADED), not end immediately");
+        assert!(
+            loaded,
+            "the file must actually load (FILE_LOADED), not end immediately"
+        );
     }
 }
 
@@ -264,19 +305,28 @@ fn the_same_file_decodes_once_and_is_shared() {
 
     let a = decode_audio_shared(&path).unwrap().unwrap();
     let b = decode_audio_shared(&path).unwrap().unwrap();
-    assert!(std::sync::Arc::ptr_eq(&a.samples, &b.samples), "second cue reuses the buffer");
+    assert!(
+        std::sync::Arc::ptr_eq(&a.samples, &b.samples),
+        "second cue reuses the buffer"
+    );
 
     // Rewrite the file (different length) → a new decode, not the stale buffer.
     std::thread::sleep(std::time::Duration::from_millis(20));
     write_test_wav(&path, 48_000, 2, 24_000);
     let c = decode_audio_shared(&path).unwrap().unwrap();
-    assert!(!std::sync::Arc::ptr_eq(&a.samples, &c.samples), "a changed file is decoded again");
+    assert!(
+        !std::sync::Arc::ptr_eq(&a.samples, &c.samples),
+        "a changed file is decoded again"
+    );
     assert_eq!(c.samples.len(), 24_000 * 2);
 
     // Once nothing holds a buffer, the cache does not keep it alive.
     let weak = std::sync::Arc::downgrade(&c.samples);
     drop(c);
-    assert!(weak.upgrade().is_none(), "the cache holds only weak references");
+    assert!(
+        weak.upgrade().is_none(),
+        "the cache holds only weak references"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

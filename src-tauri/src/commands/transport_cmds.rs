@@ -13,7 +13,6 @@ use crate::{
     state::AppState,
 };
 
-
 // ---------------------------------------------------------------------------
 // Shared helper
 // ---------------------------------------------------------------------------
@@ -30,19 +29,39 @@ use crate::{
 /// stop paths, which only need the engines and `stop_fade_ms`.
 pub(super) fn make_context(state: &AppState, stop_fade_ms: u32) -> CueContext {
     let (tx, _rx) = crossbeam_channel::unbounded::<CueEvent>();
-    let (patches, default_patch_id, osc_patches, fixtures, groups, input_patches, audio_buffer_size) = state
+    let (
+        patches,
+        default_patch_id,
+        osc_patches,
+        fixtures,
+        groups,
+        input_patches,
+        audio_buffer_size,
+    ) = state
         .workspace
         .try_lock()
-        .map(|ws| (
-            ws.output_patches.clone(),
-            ws.default_output_patch_id,
-            ws.osc_patches.clone(),
-            ws.fixtures.clone(),
-            ws.fixture_groups.clone(),
-            ws.input_patches.clone(),
-            ws.preferences.audio.audio_buffer_size,
-        ))
-        .unwrap_or_else(|_| (Vec::new(), None, Vec::new(), Vec::new(), Vec::new(), Vec::new(), 256));
+        .map(|ws| {
+            (
+                ws.output_patches.clone(),
+                ws.default_output_patch_id,
+                ws.osc_patches.clone(),
+                ws.fixtures.clone(),
+                ws.fixture_groups.clone(),
+                ws.input_patches.clone(),
+                ws.preferences.audio.audio_buffer_size,
+            )
+        })
+        .unwrap_or_else(|_| {
+            (
+                Vec::new(),
+                None,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                256,
+            )
+        });
     CueContext::new(
         state.audio_engine.clone(),
         state.output_engine.clone(),
@@ -160,9 +179,12 @@ pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<()
     }
 
     // Always emit — even when playhead_cue_id is None (cue was last in list).
-    let _ = app_handle.emit("playhead-moved", serde_json::json!({
-        "cue_id": cue_list.playhead_cue_id.map(|u| u.to_string())
-    }));
+    let _ = app_handle.emit(
+        "playhead-moved",
+        serde_json::json!({
+            "cue_id": cue_list.playhead_cue_id.map(|u| u.to_string())
+        }),
+    );
     // Refresh the cue list so the frontend sees updated group inner-playhead state.
     let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
     Ok(())
@@ -200,7 +222,9 @@ pub fn go_cue(
         }
     }
 
-    let result = transport.go_by_id(cue_list, &id).map_err(|e| e.to_string())?;
+    let result = transport
+        .go_by_id(cue_list, &id)
+        .map_err(|e| e.to_string())?;
 
     for stopped_id in &result.stopped {
         let _ = app_handle.emit(
@@ -222,19 +246,19 @@ pub fn go_cue(
             }),
         );
     }
-    let _ = app_handle.emit("playhead-moved", serde_json::json!({
-        "cue_id": cue_list.playhead_cue_id.map(|u| u.to_string())
-    }));
+    let _ = app_handle.emit(
+        "playhead-moved",
+        serde_json::json!({
+            "cue_id": cue_list.playhead_cue_id.map(|u| u.to_string())
+        }),
+    );
     let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
     Ok(())
 }
 
 /// Stop all running cues with a soft fade-out.
 #[tauri::command]
-pub fn stop_all(
-    app_handle: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub fn stop_all(app_handle: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let context = make_context(&state, stop_fade_ms);
@@ -286,7 +310,9 @@ pub fn hard_stop_all(
                 .filter(|c| c.is_running() || c.is_paused())
                 .map(|c| c.id()),
         );
-        transport.hard_stop_all(cue_list).map_err(|e| e.to_string())?;
+        transport
+            .hard_stop_all(cue_list)
+            .map_err(|e| e.to_string())?;
     }
     for id in stopping {
         let _ = app_handle.emit(
@@ -314,7 +340,9 @@ pub fn stop_cue(
     let context = make_context(&state, stop_fade_ms);
     let mut transport = Transport::new(context);
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
-    transport.stop_cue(cue_list, &id).map_err(|e| e.to_string())?;
+    transport
+        .stop_cue(cue_list, &id)
+        .map_err(|e| e.to_string())?;
     let _ = app_handle.emit(
         "cue-state-changed",
         serde_json::json!({
@@ -339,7 +367,9 @@ pub fn pause_cue(
     let context = make_context(&state, stop_fade_ms);
     let mut transport = Transport::new(context);
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
-    transport.pause_cue(cue_list, &id).map_err(|e| e.to_string())?;
+    transport
+        .pause_cue(cue_list, &id)
+        .map_err(|e| e.to_string())?;
     let _ = app_handle.emit(
         "cue-state-changed",
         serde_json::json!({
@@ -379,7 +409,9 @@ pub fn resume_cue(
     let context = make_context(&state, stop_fade_ms);
     let mut transport = Transport::new(context);
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
-    transport.resume_cue(cue_list, &id).map_err(|e| e.to_string())?;
+    transport
+        .resume_cue(cue_list, &id)
+        .map_err(|e| e.to_string())?;
     let _ = app_handle.emit(
         "cue-state-changed",
         serde_json::json!({

@@ -40,7 +40,10 @@ fn collect_media_cues(
 
 /// Create a new empty workspace, discarding the current one.
 #[tauri::command]
-pub fn new_workspace(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
+pub fn new_workspace(
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<(), String> {
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     *ws = Workspace::new("Untitled");
     cue_list_cmds::emit_cue_lists_changed(&app_handle, &ws);
@@ -65,7 +68,8 @@ pub fn new_workspace(state: State<'_, AppState>, app_handle: tauri::AppHandle) -
 pub fn save_workspace(path: String, state: State<'_, AppState>) -> Result<(), String> {
     {
         let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
-        ws.save(Some(PathBuf::from(path))).map_err(|e| e.to_string())?;
+        ws.save(Some(PathBuf::from(path)))
+            .map_err(|e| e.to_string())?;
     }
     // Work is now persisted to the real `.cued` file — drop the crash-recovery
     // snapshot so a crash right after saving does not prompt a redundant restore.
@@ -81,8 +85,7 @@ pub fn load_workspace(
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let loaded = Workspace::load(PathBuf::from(&path), &registry)
-        .map_err(|e| e.to_string())?;
+    let loaded = Workspace::load(PathBuf::from(&path), &registry).map_err(|e| e.to_string())?;
     drop(registry);
 
     install_workspace(state.inner(), &app_handle, loaded)
@@ -114,14 +117,17 @@ pub(crate) fn install_workspace(
         crate::health::set(crate::health::HealthAlert::new(
             "workspace-load-skips",
             crate::health::HealthLevel::Warning,
-            format!("{n} cue(s) could not be loaded (unknown type or corrupt data) and were skipped."),
+            format!(
+                "{n} cue(s) could not be loaded (unknown type or corrupt data) and were skipped."
+            ),
         ));
     } else {
         crate::health::clear("workspace-load-skips");
     }
 
     // Store the new workspace and apply display preferences.
-    let show_floating = loaded.preferences.display.show_output_timer && loaded.preferences.display.timer_floating;
+    let show_floating =
+        loaded.preferences.display.show_output_timer && loaded.preferences.display.timer_floating;
     let output_screen = loaded.preferences.display.output_screen;
     let outputs_config = loaded.outputs_config();
     let dmx_outputs = loaded.universe_outputs.clone();
@@ -137,11 +143,15 @@ pub(crate) fn install_workspace(
     if let Ok(mut undo) = state.undo_stack.lock() {
         undo.clear();
     }
-    state.output_engine.set_floating_timer_visible(show_floating);
+    state
+        .output_engine
+        .set_floating_timer_visible(show_floating);
     // Light the configured output screen right away (black fullscreen surface)
     // instead of waiting for the first visual GO.
     state.output_engine.sync_outputs_config(&outputs_config);
-    state.output_engine.apply_output_screen_on_load(output_screen);
+    state
+        .output_engine
+        .apply_output_screen_on_load(output_screen);
     state.output_engine.apply_extra_screens_on_load();
     // Bind the engine's sinks to the loaded show's universe outputs.
     state.dmx_engine.set_outputs(dmx_outputs);
@@ -186,7 +196,9 @@ pub(crate) fn install_workspace(
         let dirty = Arc::new(AtomicBool::new(false));
 
         // Leave a core free for the audio callback + UI; cap peak decode memory.
-        let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+        let cpus = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2);
         let workers = cpus.saturating_sub(1).clamp(1, 4).min(job_count);
 
         for _ in 0..workers {
@@ -221,7 +233,10 @@ pub(crate) fn install_workspace(
                                             if let Some(cue) = cl.get_mut_recursive(cue_id) {
                                                 if super::cue_file_path_still(cue, &file_path) {
                                                     cue.accept_preloaded_audio(
-                                                        Arc::clone(&samples), channels, sample_rate, duration,
+                                                        Arc::clone(&samples),
+                                                        channels,
+                                                        sample_rate,
+                                                        duration,
                                                     );
                                                     if *is_audio {
                                                         super::clear_decode_failure(*cue_id);
@@ -298,9 +313,7 @@ pub fn collect_and_save_workspace(
 
 /// Return basic workspace metadata for the title bar.
 #[tauri::command]
-pub fn get_workspace_info(
-    state: State<'_, AppState>,
-) -> Result<serde_json::Value, String> {
+pub fn get_workspace_info(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let ws = state.workspace.lock().map_err(|e| e.to_string())?;
     Ok(serde_json::json!({
         "name": ws.metadata.name,
@@ -319,7 +332,9 @@ pub fn get_workspace_info(
 /// someone else could run anything. The UI calls this after opening a file
 /// and asks the operator before such a show is allowed to run programs.
 #[tauri::command]
-pub fn list_armed_script_cues(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+pub fn list_armed_script_cues(
+    state: State<'_, AppState>,
+) -> Result<Vec<serde_json::Value>, String> {
     fn walk(cues: &[Box<dyn crate::cue::traits::Cue>], out: &mut Vec<serde_json::Value>) {
         for cue in cues {
             if cue.cue_type() == crate::cue::types::CueType::Script && !cue.is_disabled() {

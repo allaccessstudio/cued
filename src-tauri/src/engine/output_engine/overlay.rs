@@ -132,7 +132,10 @@ impl Output {
                 let opts = cs("audio=no,loop-file=inf");
                 let ret = lib.loadfile(ctx, &url, c"replace", &opts);
                 if ret < 0 {
-                    log::warn!("[output '{}'] overlay dummy loadfile failed: {ret}", self.name());
+                    log::warn!(
+                        "[output '{}'] overlay dummy loadfile failed: {ret}",
+                        self.name()
+                    );
                 }
             }
         }
@@ -232,7 +235,9 @@ impl Output {
     /// the output's own transform applies, which is exactly what alignment and
     /// colorimetry need.
     pub(super) fn show_pattern(&self, pattern: &TestPattern, width: u32, height: u32) {
-        let Some((lib, ctx)) = self.overlay_mpv() else { return };
+        let Some((lib, ctx)) = self.overlay_mpv() else {
+            return;
+        };
 
         self.test_pattern_active.store(true, Ordering::Relaxed);
         self.overlay_has_dummy.store(false, Ordering::Relaxed);
@@ -259,7 +264,10 @@ impl Output {
             // Version-portable loadfile (the argument list changed in mpv 0.38).
             let ret = lib.loadfile(ctx, &path_cstr, c"replace", &opts);
             if ret < 0 {
-                log::warn!("[output '{}'] test pattern loadfile failed: {ret} ({url})", self.name());
+                log::warn!(
+                    "[output '{}'] test pattern loadfile failed: {ret} ({url})",
+                    self.name()
+                );
             }
         }
         self.set_overlay_alpha(0);
@@ -301,14 +309,42 @@ unsafe fn osd_overlay_set(lib: &MpvLib, ctx: *mut c_void, ass_text: &str) {
         (cs("name"), cs("id"), cs("format"), cs("data"), cs("res_y"));
     let (name_v, format_v) = (cs("osd-overlay"), cs("ass-events"));
 
-    let mut keys: [*const c_char; 5] =
-        [name.as_ptr(), id.as_ptr(), format.as_ptr(), data_k.as_ptr(), res_y.as_ptr()];
+    let mut keys: [*const c_char; 5] = [
+        name.as_ptr(),
+        id.as_ptr(),
+        format.as_ptr(),
+        data_k.as_ptr(),
+        res_y.as_ptr(),
+    ];
     let mut values: [MpvNode; 5] = [
-        MpvNode { u: MpvNodeUnion { string: name_v.as_ptr() },    format: MPV_FORMAT_STRING },
-        MpvNode { u: MpvNodeUnion { int64: TEXT_OSD_OVERLAY_ID }, format: MPV_FORMAT_INT64  },
-        MpvNode { u: MpvNodeUnion { string: format_v.as_ptr() },  format: MPV_FORMAT_STRING },
-        MpvNode { u: MpvNodeUnion { string: data_v.as_ptr() },    format: MPV_FORMAT_STRING },
-        MpvNode { u: MpvNodeUnion { int64: 720 },                 format: MPV_FORMAT_INT64  },
+        MpvNode {
+            u: MpvNodeUnion {
+                string: name_v.as_ptr(),
+            },
+            format: MPV_FORMAT_STRING,
+        },
+        MpvNode {
+            u: MpvNodeUnion {
+                int64: TEXT_OSD_OVERLAY_ID,
+            },
+            format: MPV_FORMAT_INT64,
+        },
+        MpvNode {
+            u: MpvNodeUnion {
+                string: format_v.as_ptr(),
+            },
+            format: MPV_FORMAT_STRING,
+        },
+        MpvNode {
+            u: MpvNodeUnion {
+                string: data_v.as_ptr(),
+            },
+            format: MPV_FORMAT_STRING,
+        },
+        MpvNode {
+            u: MpvNodeUnion { int64: 720 },
+            format: MPV_FORMAT_INT64,
+        },
     ];
     command_node_map(lib, ctx, &mut keys, &mut values);
 }
@@ -320,9 +356,24 @@ unsafe fn osd_overlay_remove(lib: &MpvLib, ctx: *mut c_void) {
 
     let mut keys: [*const c_char; 3] = [name.as_ptr(), id.as_ptr(), format.as_ptr()];
     let mut values: [MpvNode; 3] = [
-        MpvNode { u: MpvNodeUnion { string: name_v.as_ptr() },    format: MPV_FORMAT_STRING },
-        MpvNode { u: MpvNodeUnion { int64: TEXT_OSD_OVERLAY_ID }, format: MPV_FORMAT_INT64  },
-        MpvNode { u: MpvNodeUnion { string: format_v.as_ptr() },  format: MPV_FORMAT_STRING },
+        MpvNode {
+            u: MpvNodeUnion {
+                string: name_v.as_ptr(),
+            },
+            format: MPV_FORMAT_STRING,
+        },
+        MpvNode {
+            u: MpvNodeUnion {
+                int64: TEXT_OSD_OVERLAY_ID,
+            },
+            format: MPV_FORMAT_INT64,
+        },
+        MpvNode {
+            u: MpvNodeUnion {
+                string: format_v.as_ptr(),
+            },
+            format: MPV_FORMAT_STRING,
+        },
     ];
     command_node_map(lib, ctx, &mut keys, &mut values);
 }
@@ -341,8 +392,14 @@ unsafe fn command_node_map(
         values: values.as_mut_ptr(),
         keys: keys.as_mut_ptr(),
     };
-    let arg = MpvNode { u: MpvNodeUnion { list: &mut list }, format: MPV_FORMAT_NODE_MAP };
-    let mut result = MpvNode { u: MpvNodeUnion { int64: 0 }, format: MPV_FORMAT_NONE };
+    let arg = MpvNode {
+        u: MpvNodeUnion { list: &mut list },
+        format: MPV_FORMAT_NODE_MAP,
+    };
+    let mut result = MpvNode {
+        u: MpvNodeUnion { int64: 0 },
+        format: MPV_FORMAT_NONE,
+    };
     let ret = (lib.mpv_command_node)(ctx, &arg, &mut result);
     (lib.mpv_free_node_contents)(&mut result);
     if ret < 0 {

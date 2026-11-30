@@ -149,7 +149,10 @@ impl VideoGeometry {
 
     /// `true` when at least one crop edge is set.
     pub fn has_crop(&self) -> bool {
-        self.crop_left > 0.0 || self.crop_right > 0.0 || self.crop_top > 0.0 || self.crop_bottom > 0.0
+        self.crop_left > 0.0
+            || self.crop_right > 0.0
+            || self.crop_top > 0.0
+            || self.crop_bottom > 0.0
     }
 
     /// mpv `video-zoom` value (log2 of the linear scale factor).
@@ -179,8 +182,12 @@ impl VideoGeometry {
         let (t, b) = (clamp(self.crop_top), clamp(self.crop_bottom));
         let x = (src_w as f64 * l).round() as u32;
         let y = (src_h as f64 * t).round() as u32;
-        let w = ((src_w as f64 * (1.0 - l - r)).round() as u32).max(2).min(src_w - x);
-        let h = ((src_h as f64 * (1.0 - t - b)).round() as u32).max(2).min(src_h - y);
+        let w = ((src_w as f64 * (1.0 - l - r)).round() as u32)
+            .max(2)
+            .min(src_w - x);
+        let h = ((src_h as f64 * (1.0 - t - b)).round() as u32)
+            .max(2)
+            .min(src_h - y);
         Some((w, h, x, y))
     }
 }
@@ -212,7 +219,11 @@ pub struct LayerStyle {
 
 impl Default for LayerStyle {
     fn default() -> Self {
-        Self { layer: None, opacity: 1.0, blend_mode: super::blend::BlendMode::Normal }
+        Self {
+            layer: None,
+            opacity: 1.0,
+            blend_mode: super::blend::BlendMode::Normal,
+        }
     }
 }
 
@@ -507,7 +518,8 @@ mod tests {
         let mut cfg = OutputConfig::new("Façade");
         cfg.screen = Some(1);
         cfg.transform.pan_x = 0.05;
-        let back: OutputConfig = serde_json::from_value(serde_json::to_value(&cfg).unwrap()).unwrap();
+        let back: OutputConfig =
+            serde_json::from_value(serde_json::to_value(&cfg).unwrap()).unwrap();
         assert_eq!(back, cfg);
 
         let minimal: OutputConfig = serde_json::from_value(serde_json::json!({
@@ -561,7 +573,10 @@ mod tests {
 
     #[test]
     fn geometry_zoom_is_log2_of_scale() {
-        let mut g = VideoGeometry { scale: 2.0, ..Default::default() };
+        let mut g = VideoGeometry {
+            scale: 2.0,
+            ..Default::default()
+        };
         assert_eq!(g.mpv_video_zoom(), 1.0);
         g.scale = 0.5;
         assert_eq!(g.mpv_video_zoom(), -1.0);
@@ -609,7 +624,10 @@ mod tests {
 
     #[test]
     fn geometry_crop_zero_source_is_none() {
-        let g = VideoGeometry { crop_left: 0.1, ..Default::default() };
+        let g = VideoGeometry {
+            crop_left: 0.1,
+            ..Default::default()
+        };
         assert_eq!(g.crop_rect_px(0, 1080), None);
     }
 
@@ -666,7 +684,12 @@ mod tests {
 
     #[test]
     fn compose_identity_transform_keeps_cue_props() {
-        let cue = VideoGeometry { pan_x: 0.2, scale: 2.0, rotation: 90, ..Default::default() };
+        let cue = VideoGeometry {
+            pan_x: 0.2,
+            scale: 2.0,
+            rotation: 90,
+            ..Default::default()
+        };
         let props = compose_display_props(&cue, &OutputTransform::default());
         assert_eq!(props.zoom_log2, 1.0);
         assert_eq!(props.pan_x, 0.2);
@@ -676,8 +699,18 @@ mod tests {
 
     #[test]
     fn compose_scales_multiply_and_pans_add() {
-        let cue = VideoGeometry { pan_x: 0.1, pan_y: -0.1, scale: 2.0, ..Default::default() };
-        let t = OutputTransform { pan_x: 0.05, pan_y: 0.05, scale: 0.5, ..Default::default() };
+        let cue = VideoGeometry {
+            pan_x: 0.1,
+            pan_y: -0.1,
+            scale: 2.0,
+            ..Default::default()
+        };
+        let t = OutputTransform {
+            pan_x: 0.05,
+            pan_y: 0.05,
+            scale: 0.5,
+            ..Default::default()
+        };
         let props = compose_display_props(&cue, &t);
         // 2.0 × 0.5 = 1.0 → log2 = 0.
         assert_eq!(props.zoom_log2, 0.0);
@@ -687,29 +720,49 @@ mod tests {
 
     #[test]
     fn compose_rotations_wrap_mod_360() {
-        let cue = VideoGeometry { rotation: 270, ..Default::default() };
-        let t = OutputTransform { rotation: 180.0, ..Default::default() };
+        let cue = VideoGeometry {
+            rotation: 270,
+            ..Default::default()
+        };
+        let t = OutputTransform {
+            rotation: 180.0,
+            ..Default::default()
+        };
         assert_eq!(compose_display_props(&cue, &t).rotation, 90);
     }
 
     #[test]
     fn compose_rounds_fractional_rotation_for_mpv() {
         // The win32 fallback rounds fine rotation to whole degrees.
-        let t = OutputTransform { rotation: 45.6, ..Default::default() };
-        assert_eq!(compose_display_props(&VideoGeometry::default(), &t).rotation, 46);
+        let t = OutputTransform {
+            rotation: 45.6,
+            ..Default::default()
+        };
+        assert_eq!(
+            compose_display_props(&VideoGeometry::default(), &t).rotation,
+            46
+        );
     }
 
     #[test]
     fn compose_degenerate_transform_scale_stays_finite() {
-        let t = OutputTransform { scale: 0.0, ..Default::default() };
+        let t = OutputTransform {
+            scale: 0.0,
+            ..Default::default()
+        };
         let props = compose_display_props(&VideoGeometry::default(), &t);
         assert!(props.zoom_log2.is_finite());
     }
 
     #[test]
     fn test_pattern_urls() {
-        assert!(TestPattern::Grid.mpv_url(1920, 1080).starts_with("av://lavfi:color=c=black:s=1920x1080"));
-        assert_eq!(TestPattern::SmpteBars.mpv_url(1280, 720), "av://lavfi:smptehdbars=s=1280x720:r=1");
+        assert!(TestPattern::Grid
+            .mpv_url(1920, 1080)
+            .starts_with("av://lavfi:color=c=black:s=1920x1080"));
+        assert_eq!(
+            TestPattern::SmpteBars.mpv_url(1280, 720),
+            "av://lavfi:smptehdbars=s=1280x720:r=1"
+        );
         assert_eq!(
             TestPattern::CustomImage("C:\\charts\\macbeth.png".into()).mpv_url(1920, 1080),
             "C:/charts/macbeth.png",

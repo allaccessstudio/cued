@@ -26,8 +26,8 @@
 
 pub mod archive;
 pub mod cues;
-pub mod lights;
 pub mod geometry;
+pub mod lights;
 pub mod outputs;
 pub mod patches;
 
@@ -98,10 +98,12 @@ pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
         .with_context(|| format!("cannot read {}", path.display()))?
         .len();
     if size > MAX_FILE_BYTES {
-        return Err(anyhow!("{} is too large to be a QLab workspace", path.display()));
+        return Err(anyhow!(
+            "{} is too large to be a QLab workspace",
+            path.display()
+        ));
     }
-    let bytes = std::fs::read(path)
-        .with_context(|| format!("cannot read {}", path.display()))?;
+    let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
     let outer = archive::resolve(&bytes)?;
 
     let workspace_name = outer
@@ -144,7 +146,11 @@ pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
     };
     let mut report_cues = Vec::new();
     let mut cue_lists = Vec::new();
-    for list in root.get("cues").and_then(Value::as_array).unwrap_or(&Vec::new()) {
+    for list in root
+        .get("cues")
+        .and_then(Value::as_array)
+        .unwrap_or(&Vec::new())
+    {
         cue_lists.push(map_cue_list(list, &mut ctx, &mut report_cues));
     }
     if cue_lists.is_empty() {
@@ -186,7 +192,10 @@ pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
     }
 
     let report = ImportReport {
-        workspace_name: document["workspace"]["name"].as_str().unwrap_or("").to_string(),
+        workspace_name: document["workspace"]["name"]
+            .as_str()
+            .unwrap_or("")
+            .to_string(),
         cue_count: report_cues.len(),
         cue_list_count: cue_lists.len(),
         needs_attention,
@@ -271,9 +280,20 @@ fn group_mode(code: i64) -> (&'static str, bool) {
 }
 
 fn map_cue(cue: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> Value {
-    let class = cue.get("__class__").and_then(Value::as_str).unwrap_or("?").to_string();
-    let name = cue.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-    let number = cue.get("number").and_then(Value::as_str).filter(|s| !s.is_empty())
+    let class = cue
+        .get("__class__")
+        .and_then(Value::as_str)
+        .unwrap_or("?")
+        .to_string();
+    let name = cue
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let number = cue
+        .get("number")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
         .map(str::to_string);
 
     let mut note: Option<String> = None;
@@ -295,7 +315,8 @@ fn map_cue(cue: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> 
                 .and_then(Value::as_array)
                 .map(|items| items.iter().map(|c| map_cue(c, ctx, report)).collect())
                 .unwrap_or_default();
-            let (mode, loops) = group_mode(cue.get("groupMode").and_then(Value::as_i64).unwrap_or(0));
+            let (mode, loops) =
+                group_mode(cue.get("groupMode").and_then(Value::as_i64).unwrap_or(0));
             let mut group = match cues::memo(cue, "") {
                 Value::Object(map) => map,
                 _ => unreachable!(),
@@ -327,14 +348,19 @@ fn map_cue(cue: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> 
             let text = lights::command_text(cue);
             let (targets, skipped) = ctx.rig.targets(&text);
             if !skipped.is_empty() {
-                note = Some(format!("{} light command line(s) could not be read", skipped.len()));
+                note = Some(format!(
+                    "{} light command line(s) could not be read",
+                    skipped.len()
+                ));
             }
             cues::light(cue, targets, &text, &skipped)
         }
         "TargetCue" => {
             let (mapped, resolved) = cues::target(cue, ctx.numbers);
             if !resolved {
-                note = Some("Target cue imported without its new target — pick it in the Inspector".into());
+                note = Some(
+                    "Target cue imported without its new target — pick it in the Inspector".into(),
+                );
             }
             mapped
         }
@@ -359,7 +385,10 @@ fn map_cue(cue: &Value, ctx: &mut MapContext, report: &mut Vec<ImportedCue>) -> 
     }
 
     // Pictures keep the stage QLab gave them.
-    if matches!(mapped["cue_type"].as_str(), Some("video" | "image" | "camera" | "text")) {
+    if matches!(
+        mapped["cue_type"].as_str(),
+        Some("video" | "image" | "camera" | "text")
+    ) {
         if let Some(fields) = mapped.as_object_mut() {
             fields.insert("output_id".into(), json!(ctx.outputs.output_of(cue)));
         }

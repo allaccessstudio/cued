@@ -57,8 +57,7 @@ fn jpeg_data_url(bytes: &[u8]) -> String {
 /// `seek_into` picks a representative frame ~15 % into the file (videos —
 /// frame 0 is often black); still images always use their single frame.
 pub fn media_thumbnail(lib: &MpvLib, path: &Path, seek_into: bool) -> Result<String> {
-    let key = cache_key(path)
-        .ok_or_else(|| anyhow!("file not accessible: {}", path.display()))?;
+    let key = cache_key(path).ok_or_else(|| anyhow!("file not accessible: {}", path.display()))?;
     let cached = cache_dir().join(&key);
     if let Ok(bytes) = std::fs::read(&cached) {
         return Ok(jpeg_data_url(&bytes));
@@ -115,8 +114,7 @@ pub fn video_filmstrip(
 ) -> Result<Vec<String>> {
     let tiles = tiles.clamp(2, 48);
     let tile_width = tile_width.clamp(80, 640);
-    let key = cache_key(path)
-        .ok_or_else(|| anyhow!("file not accessible: {}", path.display()))?;
+    let key = cache_key(path).ok_or_else(|| anyhow!("file not accessible: {}", path.display()))?;
     let stem = key.trim_end_matches(".jpg").to_string();
     let tile_path =
         |i: usize| cache_dir().join(format!("{stem}-strip{tiles}w{tile_width}-{i}.jpg"));
@@ -138,11 +136,16 @@ pub fn video_filmstrip(
 
     let out_dir = std::env::temp_dir().join(format!("cued-strip-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&out_dir)?;
-    let result = render_frames_into(lib, path, &out_dir, &[
-        ("frames", &tiles.to_string()),
-        ("sstep", &format!("{step_secs:.3}")),
-        ("vf", &format!("scale={tile_width}:-2")),
-    ]);
+    let result = render_frames_into(
+        lib,
+        path,
+        &out_dir,
+        &[
+            ("frames", &tiles.to_string()),
+            ("sstep", &format!("{step_secs:.3}")),
+            ("vf", &format!("scale={tile_width}:-2")),
+        ],
+    );
     let frames = match result {
         Ok(f) => f,
         Err(e) => {
@@ -179,14 +182,12 @@ pub fn video_filmstrip_range(
     if end_s <= start_s || start_s < 0.0 || !start_s.is_finite() || !end_s.is_finite() {
         return Err(anyhow!("invalid filmstrip range {start_s}..{end_s}"));
     }
-    let key = cache_key(path)
-        .ok_or_else(|| anyhow!("file not accessible: {}", path.display()))?;
+    let key = cache_key(path).ok_or_else(|| anyhow!("file not accessible: {}", path.display()))?;
     let stem = key.trim_end_matches(".jpg").to_string();
     // Half-second grid keys: zooming/panning small amounts hits the cache.
     let (gs, ge) = ((start_s * 2.0).round() as i64, (end_s * 2.0).round() as i64);
-    let tile_path = |i: usize| {
-        cache_dir().join(format!("{stem}-r{gs}-{ge}x{tiles}w{tile_width}-{i}.jpg"))
-    };
+    let tile_path =
+        |i: usize| cache_dir().join(format!("{stem}-r{gs}-{ge}x{tiles}w{tile_width}-{i}.jpg"));
 
     let cached: Vec<Vec<u8>> = (0..tiles)
         .map(|i| std::fs::read(tile_path(i)))
@@ -199,12 +200,17 @@ pub fn video_filmstrip_range(
     let step_secs = ((end_s - start_s) / tiles as f64).max(0.033);
     let out_dir = std::env::temp_dir().join(format!("cued-strip-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&out_dir)?;
-    let result = render_frames_into(lib, path, &out_dir, &[
-        ("frames", &tiles.to_string()),
-        ("start", &format!("{start_s:.3}")),
-        ("sstep", &format!("{step_secs:.3}")),
-        ("vf", &format!("scale={tile_width}:-2")),
-    ]);
+    let result = render_frames_into(
+        lib,
+        path,
+        &out_dir,
+        &[
+            ("frames", &tiles.to_string()),
+            ("start", &format!("{start_s:.3}")),
+            ("sstep", &format!("{step_secs:.3}")),
+            ("vf", &format!("scale={tile_width}:-2")),
+        ],
+    );
     let frames = match result {
         Ok(f) => f,
         Err(e) => {

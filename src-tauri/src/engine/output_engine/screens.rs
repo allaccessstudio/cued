@@ -45,7 +45,9 @@ fn normalise(mut screens: Vec<ScreenInfo>) -> Vec<ScreenInfo> {
 fn windows_screens() -> Vec<ScreenInfo> {
     let mut screens: Vec<ScreenInfo> = Vec::new();
     unsafe {
-        use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, MONITORINFO};
+        use windows_sys::Win32::Graphics::Gdi::{
+            EnumDisplayMonitors, GetMonitorInfoW, MONITORINFO,
+        };
         extern "system" fn cb(
             hmon: windows_sys::Win32::Graphics::Gdi::HMONITOR,
             _hdc: windows_sys::Win32::Graphics::Gdi::HDC,
@@ -70,7 +72,12 @@ fn windows_screens() -> Vec<ScreenInfo> {
                 1
             }
         }
-        EnumDisplayMonitors(0, std::ptr::null(), Some(cb), &mut screens as *mut Vec<ScreenInfo> as isize);
+        EnumDisplayMonitors(
+            0,
+            std::ptr::null(),
+            Some(cb),
+            &mut screens as *mut Vec<ScreenInfo> as isize,
+        );
     }
     normalise(screens)
 }
@@ -129,7 +136,9 @@ mod cache {
 
     fn enumerate(app_handle: &tauri::AppHandle) -> Vec<ScreenInfo> {
         use tauri::Manager;
-        let Some(win) = app_handle.get_webview_window("main") else { return Vec::new() };
+        let Some(win) = app_handle.get_webview_window("main") else {
+            return Vec::new();
+        };
         let all = win.available_monitors().unwrap_or_default();
         let primary_pos = win.primary_monitor().ok().flatten().map(|p| *p.position());
         let screens = all
@@ -144,7 +153,9 @@ mod cache {
                     height: size.height,
                     x: pos.x,
                     y: pos.y,
-                    is_primary: primary_pos.map(|pp| pp.x == pos.x && pp.y == pos.y).unwrap_or(i == 0),
+                    is_primary: primary_pos
+                        .map(|pp| pp.x == pos.x && pp.y == pos.y)
+                        .unwrap_or(i == 0),
                 }
             })
             .collect();
@@ -158,7 +169,10 @@ mod cache {
 /// - `target` — the screen to go fullscreen on (`None` = floating window);
 ///   when the configured index is absent, falls back to the primary display.
 /// - `missing` — `true` when a screen was configured but is not connected.
-pub(super) fn resolve(screens: &[ScreenInfo], screen_index: Option<u32>) -> (Option<ScreenInfo>, bool) {
+pub(super) fn resolve(
+    screens: &[ScreenInfo],
+    screen_index: Option<u32>,
+) -> (Option<ScreenInfo>, bool) {
     match screen_index {
         None => (None, false),
         Some(idx) => match screens.iter().find(|s| s.index == idx) {
@@ -219,7 +233,10 @@ mod tests {
         let ordered = normalise(list);
         assert!(ordered[0].is_primary);
         assert_eq!(ordered[0].x, 3840);
-        assert_eq!(ordered.iter().map(|s| s.index).collect::<Vec<_>>(), vec![0, 1, 2]);
+        assert_eq!(
+            ordered.iter().map(|s| s.index).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
         assert!(ordered[1].x < ordered[2].x);
     }
 }

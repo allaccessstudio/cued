@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::{
     engine::{
-        timecode_receiver::{TimecodeReceiver, list_midi_input_ports},
+        timecode_receiver::{list_midi_input_ports, TimecodeReceiver},
         timecode_types::{CueListTcConfig, TcPosition, TcRate, TcTrigger},
     },
     machine_config::{self, TcMachineConfig},
@@ -34,10 +34,7 @@ pub fn get_tc_config() -> TcMachineConfig {
 
 /// Save TC config and hot-apply (start / stop / reconfigure the receiver).
 #[tauri::command]
-pub fn set_tc_config(
-    config: TcMachineConfig,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub fn set_tc_config(config: TcMachineConfig, state: State<'_, AppState>) -> Result<(), String> {
     machine_config::save_tc_config(&config).map_err(|e| e.to_string())?;
 
     let mut slot = state.tc_receiver.lock().map_err(|e| e.to_string())?;
@@ -95,11 +92,17 @@ pub fn set_cue_tc_trigger(
             // s is milliseconds as a string
             let ms: u64 = s.parse().map_err(|_| format!("invalid ms: '{s}'"))?;
             let pos = TcPosition::from_millis(ms, rate);
-            Some(TcTrigger { position: pos, real_time: true })
+            Some(TcTrigger {
+                position: pos,
+                real_time: true,
+            })
         } else {
             let mut pos: TcPosition = s.parse().map_err(|e: String| e)?;
             pos.rate = rate; // apply the chosen rate
-            Some(TcTrigger { position: pos, real_time: false })
+            Some(TcTrigger {
+                position: pos,
+                real_time: false,
+            })
         }
     } else {
         None
@@ -110,8 +113,12 @@ pub fn set_cue_tc_trigger(
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
 
     match trigger {
-        Some(t) => { cue_list.tc_triggers.insert(id, t); }
-        None    => { cue_list.tc_triggers.remove(&id); }
+        Some(t) => {
+            cue_list.tc_triggers.insert(id, t);
+        }
+        None => {
+            cue_list.tc_triggers.remove(&id);
+        }
     }
 
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
@@ -120,10 +127,7 @@ pub fn set_cue_tc_trigger(
 
 /// Return the TC trigger for a cue (if any).
 #[tauri::command]
-pub fn get_cue_tc_trigger(
-    cue_id: String,
-    state: State<'_, AppState>,
-) -> Option<serde_json::Value> {
+pub fn get_cue_tc_trigger(cue_id: String, state: State<'_, AppState>) -> Option<serde_json::Value> {
     let id: Uuid = cue_id.parse().ok()?;
     let ws = state.workspace.lock().ok()?;
     let cl = ws.active_cue_list()?;

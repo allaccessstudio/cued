@@ -128,8 +128,16 @@ impl SliceProgram {
     pub fn new(segments: Vec<SliceSegment>) -> Option<Self> {
         let first = segments.first()?;
         let remaining = first.play_count.saturating_sub(1);
-        let remaining = if first.play_count == u32::MAX { u32::MAX } else { remaining };
-        Some(Self { segments, current: 0, remaining })
+        let remaining = if first.play_count == u32::MAX {
+            u32::MAX
+        } else {
+            remaining
+        };
+        Some(Self {
+            segments,
+            current: 0,
+            remaining,
+        })
     }
 }
 
@@ -167,7 +175,10 @@ impl LevelMatrix {
     /// voice that had none — it is a plain array, so building one inside the
     /// audio callback allocates nothing.
     pub fn silent() -> Self {
-        Self { gains: [[0.0; MATRIX_OUTPUTS]; MATRIX_INPUTS], width: 0 }
+        Self {
+            gains: [[0.0; MATRIX_OUTPUTS]; MATRIX_INPUTS],
+            width: 0,
+        }
     }
 
     /// Build from `[input][output]` linear gains, ignoring anything past the
@@ -290,7 +301,8 @@ impl VoiceInner {
         f32::from_bits(self.patch_gain_bits.load(Ordering::Relaxed))
     }
     pub fn set_patch_gain(&self, g: f32) {
-        self.patch_gain_bits.store(f32::to_bits(g), Ordering::Relaxed);
+        self.patch_gain_bits
+            .store(f32::to_bits(g), Ordering::Relaxed);
     }
 }
 
@@ -481,7 +493,11 @@ impl Voice {
 
     /// Return the total number of frames in the voice.
     pub fn total_frames(&self) -> u64 {
-        if self.channels == 0 { 0 } else { self.samples.len() as u64 / self.channels as u64 }
+        if self.channels == 0 {
+            0
+        } else {
+            self.samples.len() as u64 / self.channels as u64
+        }
     }
 
     /// Current frame position.
@@ -490,13 +506,16 @@ impl Voice {
     }
 
     pub fn set_playing(&self) {
-        self.state.store(VoiceState::Playing as u8, Ordering::Release);
+        self.state
+            .store(VoiceState::Playing as u8, Ordering::Release);
     }
     pub fn set_paused(&self) {
-        self.state.store(VoiceState::Paused as u8, Ordering::Release);
+        self.state
+            .store(VoiceState::Paused as u8, Ordering::Release);
     }
     pub fn set_stopped(&self) {
-        self.state.store(VoiceState::Stopped as u8, Ordering::Release);
+        self.state
+            .store(VoiceState::Stopped as u8, Ordering::Release);
     }
 
     pub fn voice_state(&self) -> VoiceState {

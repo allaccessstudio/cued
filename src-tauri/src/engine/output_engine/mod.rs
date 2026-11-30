@@ -19,6 +19,9 @@
 mod blend;
 mod crossfade;
 mod lifecycle;
+/// macOS-only: AppKit NSWindow creation + control for the GL output path.
+#[cfg(target_os = "macos")]
+mod macos_window;
 mod motion;
 mod mpv_events;
 mod output;
@@ -26,20 +29,17 @@ mod overlay;
 mod render;
 mod screens;
 mod slot;
+mod types;
 mod warp;
 mod window;
-/// macOS-only: AppKit NSWindow creation + control for the GL output path.
-#[cfg(target_os = "macos")]
-mod macos_window;
-mod types;
 
 pub use blend::BlendMode;
 pub use motion::{CurveMotion, LayerMotion, MotionParam, MotionProgram, MotionStop, PathMotion};
+use types::compose_display_props;
 pub use types::{
     ContentRequest, CrossfadePhase, CrossfadeRequest, FitMode, LayerStyle, OutputConfig, OutputId,
     OutputStatus, OutputTransform, ScreenInfo, TestPattern, VideoGeometry, VoiceId, MAIN_OUTPUT,
 };
-use types::compose_display_props;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_void, CString};
@@ -54,9 +54,9 @@ use uuid::Uuid;
 use crate::cue::types::{db_to_linear, FadeSpec};
 use crate::engine::AudioEngine;
 
+use super::mpv_sys::{MpvLib, MPV_FORMAT_INT64};
 use output::{register, Output, OverlayMpv};
 use screens::resolve as resolve_output_screen;
-use super::mpv_sys::{MpvLib, MPV_FORMAT_INT64};
 
 // ---------------------------------------------------------------------------
 // Process-wide state
@@ -122,7 +122,10 @@ impl OutputsConfig {
         if output == MAIN_OUTPUT {
             self.main_screen
         } else {
-            self.extras.iter().find(|c| c.id == output).and_then(|c| c.screen)
+            self.extras
+                .iter()
+                .find(|c| c.id == output)
+                .and_then(|c| c.screen)
         }
     }
 
@@ -309,7 +312,7 @@ impl OutputEngine {
                     return None;
                 }
             };
-            let cmd_cstr     = cs("loadfile");
+            let cmd_cstr = cs("loadfile");
             let replace_cstr = cs("replace");
             let args: [*const std::ffi::c_char; 4] = [
                 cmd_cstr.as_ptr(),
@@ -326,13 +329,17 @@ impl OutputEngine {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 let timeout = remaining.as_secs_f64().max(0.01);
                 let event = (lib.mpv_wait_event)(ctx, timeout);
-                if event.is_null() { break; }
+                if event.is_null() {
+                    break;
+                }
                 let event_id = (*event).event_id;
                 if event_id == MPV_EVENT_FILE_LOADED {
                     let mut val: f64 = 0.0;
                     let name = cs("duration");
                     let ret = (lib.mpv_get_property)(
-                        ctx, name.as_ptr(), MPV_FORMAT_DOUBLE,
+                        ctx,
+                        name.as_ptr(),
+                        MPV_FORMAT_DOUBLE,
                         &mut val as *mut f64 as *mut c_void,
                     );
                     if ret == 0 && val > 0.0 {
@@ -340,8 +347,12 @@ impl OutputEngine {
                     }
                     break;
                 }
-                if event_id == MPV_EVENT_SHUTDOWN { break; }
-                if Instant::now() >= deadline { break; }
+                if event_id == MPV_EVENT_SHUTDOWN {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    break;
+                }
             }
 
             (lib.mpv_terminate_destroy)(ctx);
@@ -359,16 +370,23 @@ impl OutputEngine {
     /// Create an output: native window, GL render thread, overlay mpv context.
     /// Not yet live — [`Self::adopt_output`] makes it so.
     fn spawn_output(&self, id: OutputId, name: &str) -> Result<Arc<Output>> {
-        let lib = self.lib.as_ref().ok_or_else(|| anyhow!("{NO_VIDEO_OUTPUT}"))?;
+        let lib = self
+            .lib
+            .as_ref()
+            .ok_or_else(|| anyhow!("{NO_VIDEO_OUTPUT}"))?;
         let output = Output::new(id, name);
         let ctx = overlay::create_overlay_context(lib)?;
-        let _ = output.overlay.set(OverlayMpv::new(Arc::clone(lib), Arc::clone(&ctx)));
+        let _ = output
+            .overlay
+            .set(OverlayMpv::new(Arc::clone(lib), Arc::clone(&ctx)));
 
         // Create the window and block until mpv's render context is live, so no
         // `loadfile` can race ahead of it.
         if let Err(e) = render::init(&output, &self.app_handle, Arc::clone(lib), Arc::clone(&ctx)) {
             if let Some(overlay) = output.overlay.get() {
-                overlay.destroy_on_drop.store(true, std::sync::atomic::Ordering::Release);
+                overlay
+                    .destroy_on_drop
+                    .store(true, std::sync::atomic::Ordering::Release);
             }
             return Err(e);
         }
@@ -396,7 +414,11 @@ impl OutputEngine {
     /// (this one is destroyed).
     fn adopt_output(&self, output: Arc<Output>) -> Result<Arc<Output>> {
         let wanted = output.id == MAIN_OUTPUT
-            || self.config.lock().map(|c| c.has_extra(output.id)).unwrap_or(false);
+            || self
+                .config
+                .lock()
+                .map(|c| c.has_extra(output.id))
+                .unwrap_or(false);
         let existing = {
             let mut map = self.outputs.lock().unwrap();
             match map.get(&output.id) {
@@ -443,7 +465,9 @@ impl OutputEngine {
     /// Open the extra output `id` on a thread of its own, then light its
     /// screen the way a workspace load does.  One build per output at a time.
     fn create_in_background(&self, id: OutputId) {
-        let Some(engine) = self.me.upgrade() else { return };
+        let Some(engine) = self.me.upgrade() else {
+            return;
+        };
         if self.lib.is_none() || !self.creating.lock().unwrap().insert(id) {
             return;
         }
@@ -453,7 +477,9 @@ impl OutputEngine {
                 let built = engine.build_extra(id);
                 engine.creating.lock().unwrap().remove(&id);
                 match built {
-                    Ok(output) => engine.apply_screen_on_load(&output, engine.configured_screen(id)),
+                    Ok(output) => {
+                        engine.apply_screen_on_load(&output, engine.configured_screen(id))
+                    }
                     Err(e) => log::warn!("[output] could not open output {id}: {e}"),
                 }
             });
@@ -502,7 +528,10 @@ impl OutputEngine {
 
     /// Screen the show assigns to `output`.
     fn configured_screen(&self, output: OutputId) -> Option<u32> {
-        self.config.lock().map(|c| c.screen_of(output)).unwrap_or(None)
+        self.config
+            .lock()
+            .map(|c| c.screen_of(output))
+            .unwrap_or(None)
     }
 
     /// Record what the show says about the outputs and apply it: outputs it
@@ -601,23 +630,26 @@ impl OutputEngine {
 
         let voice_id = Uuid::new_v4();
         let slot = slot::acquire_slot(&output, lib, &self.audio_engine)?;
-        slot::load_into_slot(&slot, slot::SlotLoad {
-            voice_id,
-            audio_voice_id: req.audio_voice_id,
-            url: req.file_path.to_string_lossy().replace('\\', "/"),
-            is_image: req.is_image,
-            fade_in_ms: req.fade_in_ms,
-            loop_count: req.loop_count,
-            start_ms: req.start_ms,
-            end_ms: req.end_ms,
-            display_duration_ms: req.display_duration_ms,
-            hold_last_frame: req.hold_last_frame,
-            live_source: req.live_source,
-            geometry: req.geometry,
-            layer_style: req.layer_style,
-            slices: req.slices,
-            preload: req.preload,
-        });
+        slot::load_into_slot(
+            &slot,
+            slot::SlotLoad {
+                voice_id,
+                audio_voice_id: req.audio_voice_id,
+                url: req.file_path.to_string_lossy().replace('\\', "/"),
+                is_image: req.is_image,
+                fade_in_ms: req.fade_in_ms,
+                loop_count: req.loop_count,
+                start_ms: req.start_ms,
+                end_ms: req.end_ms,
+                display_duration_ms: req.display_duration_ms,
+                hold_last_frame: req.hold_last_frame,
+                live_source: req.live_source,
+                geometry: req.geometry,
+                layer_style: req.layer_style,
+                slices: req.slices,
+                preload: req.preload,
+            },
+        );
 
         Ok(voice_id)
     }
@@ -644,7 +676,9 @@ impl OutputEngine {
     /// zero over `visual_fade_ms` (then unload the slot) and fade its audio
     /// voice out over `audio_fade_ms`.  Other layers are untouched.
     pub fn stop_content(&self, voice_id: VoiceId, visual_fade_ms: u32, audio_fade_ms: u32) {
-        let Some(slot) = output::slot_for_voice(voice_id) else { return };
+        let Some(slot) = output::slot_for_voice(voice_id) else {
+            return;
+        };
 
         // Take the audio voice out of the slot (the engine owns its fade-out;
         // the slot must not hard-cut it again at unload).
@@ -686,7 +720,9 @@ impl OutputEngine {
     /// Called from `update_cue` when the operator edits the Geometry tab of a
     /// cue that is on screen; the load path applies geometry itself.
     pub fn apply_geometry(&self, voice_id: VoiceId, geometry: &VideoGeometry) {
-        let Some(slot) = output::slot_for_voice(voice_id) else { return };
+        let Some(slot) = output::slot_for_voice(voice_id) else {
+            return;
+        };
         apply_scalar_geometry(&slot.lib, slot.mpv_ctx.0, geometry);
         let applied = try_apply_crop(&slot.lib, slot.mpv_ctx.0, geometry);
         if let Ok(mut st) = slot.state.lock() {
@@ -705,7 +741,9 @@ impl OutputEngine {
 
     /// Current animated opacity (0.0–1.0) of a voice's layer.
     pub fn get_voice_opacity(&self, voice_id: VoiceId) -> f32 {
-        output::slot_for_voice(voice_id).map(|s| slot::opacity_of(&s)).unwrap_or(0.0)
+        output::slot_for_voice(voice_id)
+            .map(|s| slot::opacity_of(&s))
+            .unwrap_or(0.0)
     }
 
     /// Directly drive a voice's layer opacity — Fade Cue tick at ~30 fps.
@@ -746,7 +784,9 @@ impl OutputEngine {
     /// action time drops inside the configured fade-out window.  Returns
     /// `false` (and does nothing) when `voice_id` is no longer on screen.
     pub fn begin_eof_fade_out(&self, voice_id: VoiceId, fade_ms: u32) -> bool {
-        let Some(slot) = output::slot_for_voice(voice_id) else { return false };
+        let Some(slot) = output::slot_for_voice(voice_id) else {
+            return false;
+        };
         slot::animate_opacity(&slot, 0.0, fade_ms);
         true
     }
@@ -911,7 +951,9 @@ impl OutputEngine {
 
     pub fn set_voice_volume(&self, voice_id: VoiceId, volume_db: f64) -> Result<()> {
         if let Some(aid) = self.video_audio_voice(voice_id) {
-            let _ = self.audio_engine.set_voice_gain(aid, db_to_linear(volume_db) as f32);
+            let _ = self
+                .audio_engine
+                .set_voice_gain(aid, db_to_linear(volume_db) as f32);
         }
         Ok(())
     }
@@ -995,7 +1037,11 @@ impl OutputEngine {
     ///
     /// Pass `None` (or an empty string) to hide the timer.
     pub fn set_output_timer(&self, text: Option<&str>) {
-        let id = self.config.lock().map(|c| c.timer_output_id()).unwrap_or(MAIN_OUTPUT);
+        let id = self
+            .config
+            .lock()
+            .map(|c| c.timer_output_id())
+            .unwrap_or(MAIN_OUTPUT);
         if let Some(output) = self.live_output(id) {
             output.set_timer_text(text.unwrap_or(""));
         }
@@ -1010,23 +1056,32 @@ impl OutputEngine {
         margin: u32,
     ) {
         use crate::preferences::TimerPosition;
-        let font_changed = FLOAT_TIMER_FONT.get().and_then(|m| m.lock().ok()).map(|mut g| {
-            if *g != font { *g = font.to_owned(); true } else { false }
-        }).unwrap_or(false);
+        let font_changed = FLOAT_TIMER_FONT
+            .get()
+            .and_then(|m| m.lock().ok())
+            .map(|mut g| {
+                if *g != font {
+                    *g = font.to_owned();
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(false);
         if font_changed {
             use tauri::Emitter;
             let _ = self.app_handle.emit("float-timer-font", font);
         }
         let align = match position {
-            TimerPosition::Center      => ("center", "center"),
-            TimerPosition::TopLeft     => ("left",   "top"),
-            TimerPosition::TopRight    => ("right",  "top"),
-            TimerPosition::BottomLeft  => ("left",   "bottom"),
-            TimerPosition::BottomRight => ("right",  "bottom"),
+            TimerPosition::Center => ("center", "center"),
+            TimerPosition::TopLeft => ("left", "top"),
+            TimerPosition::TopRight => ("right", "top"),
+            TimerPosition::BottomLeft => ("left", "bottom"),
+            TimerPosition::BottomRight => ("right", "bottom"),
         };
         let margin = match position {
             TimerPosition::Center => "0".to_string(),
-            _                    => margin.to_string(),
+            _ => margin.to_string(),
         };
         // Every output carries the style, so the timer looks the same
         // whichever one it moves to; outputs opened later get it at creation.
@@ -1034,7 +1089,12 @@ impl OutputEngine {
             output.set_timer_osd_style(font, font_size, align, &margin);
         }
         if let Ok(mut style) = self.timer_style.lock() {
-            *style = Some(TimerOsdStyle { font: font.to_owned(), size: font_size, align, margin });
+            *style = Some(TimerOsdStyle {
+                font: font.to_owned(),
+                size: font_size,
+                align,
+                margin,
+            });
         }
     }
 
@@ -1060,9 +1120,18 @@ impl OutputEngine {
     /// Only emits a Tauri event when the text actually changed.
     pub fn update_floating_timer(&self, text: Option<&str>) {
         let new_text = text.unwrap_or("");
-        let changed = FLOAT_TIMER_TEXT.get().and_then(|m| m.lock().ok()).map(|mut g| {
-            if *g != new_text { *g = new_text.to_owned(); true } else { false }
-        }).unwrap_or(false);
+        let changed = FLOAT_TIMER_TEXT
+            .get()
+            .and_then(|m| m.lock().ok())
+            .map(|mut g| {
+                if *g != new_text {
+                    *g = new_text.to_owned();
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(false);
         if changed {
             use tauri::Emitter;
             let _ = self.app_handle.emit("float-timer-text", new_text);
@@ -1091,7 +1160,10 @@ impl OutputEngine {
     /// has a surface to composite onto and the output shows black rather than
     /// the desktop.
     pub fn show_text_overlay(&self, ass_text: &str, output: Option<OutputId>) {
-        let output = match self.output_for(output).and_then(|o| self.place_output(&o).map(|_| o)) {
+        let output = match self
+            .output_for(output)
+            .and_then(|o| self.place_output(&o).map(|_| o))
+        {
             Ok(o) => o,
             Err(e) => {
                 log::warn!("[output] text overlay not shown: {e}");
@@ -1175,7 +1247,9 @@ impl OutputEngine {
     /// the show wants it (or hide it again when it was hidden before).
     pub fn end_identify(&self, output: Option<OutputId>, was_visible: bool) {
         self.clear_text_overlay(output);
-        let Ok(live) = self.output_for(output) else { return };
+        let Ok(live) = self.output_for(output) else {
+            return;
+        };
         if was_visible {
             let _ = self.place_output(&live);
         } else {
@@ -1247,7 +1321,11 @@ impl OutputEngine {
     /// Light the screens of the extra outputs already open when a workspace
     /// is (re)loaded; those that open later are lit as they open.
     pub fn apply_extra_screens_on_load(&self) {
-        for output in self.live_outputs().into_iter().filter(|o| o.id != MAIN_OUTPUT) {
+        for output in self
+            .live_outputs()
+            .into_iter()
+            .filter(|o| o.id != MAIN_OUTPUT)
+        {
             self.apply_screen_on_load(&output, self.configured_screen(output.id));
         }
     }
@@ -1507,7 +1585,10 @@ mod config_tests {
         extra.transform.pan_x = 0.1;
         let config = OutputsConfig {
             main_screen: Some(1),
-            main_transform: OutputTransform { rotation: 0.5, ..OutputTransform::default() },
+            main_transform: OutputTransform {
+                rotation: 0.5,
+                ..OutputTransform::default()
+            },
             extras: vec![extra.clone()],
             timer_output: None,
         };
@@ -1526,7 +1607,10 @@ mod config_tests {
     fn only_declared_outputs_are_extras_of_the_show() {
         let (config, extra) = config_with_extra();
         assert!(config.has_extra(extra.id));
-        assert!(!config.has_extra(MAIN_OUTPUT), "the main output is not an extra");
+        assert!(
+            !config.has_extra(MAIN_OUTPUT),
+            "the main output is not an extra"
+        );
         assert!(!config.has_extra(Uuid::new_v4()));
     }
 
@@ -1536,7 +1620,11 @@ mod config_tests {
         assert!(missing_screen_on_load(&main, 1).contains("Preferences → Display"));
         let extra = Output::new(Uuid::new_v4(), "Façade");
         let text = missing_screen_on_load(&extra, 2);
-        assert!(text.contains("'Façade'") && text.contains("screen 3") && text.contains("Preferences → Outputs"));
+        assert!(
+            text.contains("'Façade'")
+                && text.contains("screen 3")
+                && text.contains("Preferences → Outputs")
+        );
     }
 
     #[test]
@@ -1544,7 +1632,11 @@ mod config_tests {
         let (config, extra) = config_with_extra();
         assert_eq!(config.screen_of(MAIN_OUTPUT), Some(1));
         assert_eq!(config.screen_of(extra.id), Some(2));
-        assert_eq!(config.screen_of(Uuid::new_v4()), None, "an unknown output is floating");
+        assert_eq!(
+            config.screen_of(Uuid::new_v4()),
+            None,
+            "an unknown output is floating"
+        );
     }
 
     #[test]
@@ -1566,7 +1658,11 @@ mod config_tests {
     #[test]
     fn health_banners_are_per_output() {
         let extra = Uuid::new_v4();
-        assert_eq!(screen_alert_id(MAIN_OUTPUT), "output-screen", "the main banner keeps its id");
+        assert_eq!(
+            screen_alert_id(MAIN_OUTPUT),
+            "output-screen",
+            "the main banner keeps its id"
+        );
         assert_ne!(screen_alert_id(extra), screen_alert_id(MAIN_OUTPUT));
         assert_ne!(screen_alert_id(extra), screen_alert_id(Uuid::new_v4()));
     }
@@ -1575,7 +1671,9 @@ mod config_tests {
     fn a_deleted_output_is_refused_with_an_actionable_message() {
         let (config, extra) = config_with_extra();
         assert!(ensure_output_exists(&config, extra.id).is_ok());
-        let err = ensure_output_exists(&config, Uuid::new_v4()).unwrap_err().to_string();
+        let err = ensure_output_exists(&config, Uuid::new_v4())
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("no longer exists"), "got: {err}");
     }
 

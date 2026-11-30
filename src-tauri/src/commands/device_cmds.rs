@@ -8,7 +8,10 @@ use tauri::{Emitter, Manager, State};
 use uuid::Uuid;
 
 use crate::{
-    engine::{audio_input, device_manager::{DeviceInfo, OutputPatch}},
+    engine::{
+        audio_input,
+        device_manager::{DeviceInfo, OutputPatch},
+    },
     state::AppState,
 };
 
@@ -65,9 +68,7 @@ pub fn list_output_devices(
             return Ok(crate::commands::preferences_cmds::list_asio_drivers_from_registry());
         }
 
-        if cfg!(all(windows, feature = "asio-support"))
-            && matches!(selected, AudioBackend::Asio)
-        {
+        if cfg!(all(windows, feature = "asio-support")) && matches!(selected, AudioBackend::Asio) {
             // ASIO drivers are single-client and already held by the engine's
             // main stream — re-enumerating the ASIO host here fails or hangs.
             // Build the entry from the live stream state instead: same id as
@@ -144,7 +145,13 @@ pub fn set_output_patch(
             existing.device_id = device_id;
             existing.channels = channels;
         }
-        None => ws.output_patches.push(OutputPatch { id, name, device_id, channels, gain_db: 0.0 }),
+        None => ws.output_patches.push(OutputPatch {
+            id,
+            name,
+            device_id,
+            channels,
+            gain_db: 0.0,
+        }),
     }
     // The first patch ever created becomes the default automatically.
     if ws.default_output_patch_id.is_none() {
@@ -209,7 +216,10 @@ pub fn set_output_patch_gain(
         ws.mark_modified();
     }
     let gain = crate::cue::types::db_to_linear(gain_db as f64) as f32;
-    state.audio_engine.set_patch_gain(id, gain).map_err(|e| e.to_string())?;
+    state
+        .audio_engine
+        .set_patch_gain(id, gain)
+        .map_err(|e| e.to_string())?;
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())
 }

@@ -56,9 +56,15 @@ pub(super) fn homography_unit_to_quad(quad: &Quad) -> [f64; 9] {
     if sx.abs() < 1e-12 && sy.abs() < 1e-12 {
         // Parallelogram — plain affine map.
         return [
-            p1[0] - p0[0], p3[0] - p0[0], p0[0],
-            p1[1] - p0[1], p3[1] - p0[1], p0[1],
-            0.0, 0.0, 1.0,
+            p1[0] - p0[0],
+            p3[0] - p0[0],
+            p0[0],
+            p1[1] - p0[1],
+            p3[1] - p0[1],
+            p0[1],
+            0.0,
+            0.0,
+            1.0,
         ];
     }
 
@@ -75,9 +81,15 @@ pub(super) fn homography_unit_to_quad(quad: &Quad) -> [f64; 9] {
     let h = (dx1 * sy - dy1 * sx) / den;
 
     [
-        p1[0] - p0[0] + g * p1[0], p3[0] - p0[0] + h * p3[0], p0[0],
-        p1[1] - p0[1] + g * p1[1], p3[1] - p0[1] + h * p3[1], p0[1],
-        g, h, 1.0,
+        p1[0] - p0[0] + g * p1[0],
+        p3[0] - p0[0] + h * p3[0],
+        p0[0],
+        p1[1] - p0[1] + g * p1[1],
+        p3[1] - p0[1] + h * p3[1],
+        p0[1],
+        g,
+        h,
+        1.0,
     ]
 }
 
@@ -92,9 +104,15 @@ pub(super) fn invert3(m: &[f64; 9]) -> Option<[f64; 9]> {
     }
     let inv_det = 1.0 / det;
     Some([
-        (e * i - f * h) * inv_det, (c * h - b * i) * inv_det, (b * f - c * e) * inv_det,
-        (f * g - d * i) * inv_det, (a * i - c * g) * inv_det, (c * d - a * f) * inv_det,
-        (d * h - e * g) * inv_det, (b * g - a * h) * inv_det, (a * e - b * d) * inv_det,
+        (e * i - f * h) * inv_det,
+        (c * h - b * i) * inv_det,
+        (b * f - c * e) * inv_det,
+        (f * g - d * i) * inv_det,
+        (a * i - c * g) * inv_det,
+        (c * d - a * f) * inv_det,
+        (d * h - e * g) * inv_det,
+        (b * g - a * h) * inv_det,
+        (a * e - b * d) * inv_det,
     ])
 }
 
@@ -139,7 +157,10 @@ mod tests {
     const UNIT: Quad = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
     fn assert_close(a: [f64; 2], b: [f64; 2]) {
-        assert!((a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9, "{a:?} != {b:?}");
+        assert!(
+            (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9,
+            "{a:?} != {b:?}"
+        );
     }
 
     #[test]
@@ -149,7 +170,11 @@ mod tests {
 
     #[test]
     fn quad_pure_pan_shifts_all_corners() {
-        let t = OutputTransform { pan_x: 0.1, pan_y: -0.05, ..Default::default() };
+        let t = OutputTransform {
+            pan_x: 0.1,
+            pan_y: -0.05,
+            ..Default::default()
+        };
         let q = transformed_quad(&t);
         assert_close(q[0], [0.1, -0.05]);
         assert_close(q[2], [1.1, 0.95]);
@@ -157,7 +182,10 @@ mod tests {
 
     #[test]
     fn quad_scale_shrinks_about_centre() {
-        let t = OutputTransform { scale: 0.5, ..Default::default() };
+        let t = OutputTransform {
+            scale: 0.5,
+            ..Default::default()
+        };
         let q = transformed_quad(&t);
         assert_close(q[0], [0.25, 0.25]);
         assert_close(q[2], [0.75, 0.75]);
@@ -165,7 +193,10 @@ mod tests {
 
     #[test]
     fn quad_rotation_90_is_clockwise_on_screen() {
-        let t = OutputTransform { rotation: 90.0, ..Default::default() };
+        let t = OutputTransform {
+            rotation: 90.0,
+            ..Default::default()
+        };
         let q = transformed_quad(&t);
         // TL (−.5,−.5 about centre) → cw 90° in y-down space → (.5,−.5) → TR position.
         assert_close(q[0], [1.0, 0.0]);
@@ -174,7 +205,10 @@ mod tests {
 
     #[test]
     fn quad_fine_rotation_is_supported() {
-        let t = OutputTransform { rotation: 0.5, ..Default::default() };
+        let t = OutputTransform {
+            rotation: 0.5,
+            ..Default::default()
+        };
         let q = transformed_quad(&t);
         // Half a degree moves the TL corner slightly but measurably.
         assert!(q[0][0] != 0.0 && (q[0][0]).abs() < 0.02);
@@ -225,7 +259,10 @@ mod tests {
 
     #[test]
     fn invert3_rejects_singular() {
-        assert_eq!(invert3(&[1.0, 2.0, 3.0, 2.0, 4.0, 6.0, 0.0, 0.0, 1.0]), None);
+        assert_eq!(
+            invert3(&[1.0, 2.0, 3.0, 2.0, 4.0, 6.0, 0.0, 0.0, 1.0]),
+            None
+        );
     }
 
     #[test]

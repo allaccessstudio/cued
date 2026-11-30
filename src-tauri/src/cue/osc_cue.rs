@@ -61,21 +61,49 @@ impl Default for OscCue {
 }
 
 impl Cue for OscCue {
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Osc }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Osc
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
-    fn load(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn load(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn go(&mut self, context: &CueContext) -> Result<()> {
         self.state = CueState::Running;
@@ -105,8 +133,12 @@ impl Cue for OscCue {
         Ok(())
     }
 
-    fn pause(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
-    fn resume(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn pause(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
+    fn resume(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn hard_stop(&mut self, context: &CueContext) -> Result<()> {
         self.stop(context)
@@ -118,21 +150,39 @@ impl Cue for OscCue {
         Ok(())
     }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
-
-    fn duration(&self) -> Option<Duration> { None }
-
-    fn elapsed(&self) -> Duration {
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
     }
 
-    fn action_elapsed(&self) -> Duration { self.elapsed() }
+    fn duration(&self) -> Option<Duration> {
+        None
+    }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn elapsed(&self) -> Duration {
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
+    }
+
+    fn action_elapsed(&self) -> Duration {
+        self.elapsed()
+    }
+
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     fn validate(
         &self,
@@ -148,7 +198,9 @@ impl Cue for OscCue {
                 issues.push(CueIssue::warning("OSC patch not found"));
             }
             if let Err(e) = msg.to_bytes() {
-                issues.push(CueIssue::error(format!("Network message cannot be sent: {e}")));
+                issues.push(CueIssue::error(format!(
+                    "Network message cannot be sent: {e}"
+                )));
             }
         }
         issues

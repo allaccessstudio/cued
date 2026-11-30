@@ -29,7 +29,9 @@ pub fn set_network_config(
 ) -> Result<(), String> {
     crate::machine_config::save_network(&config).map_err(|e| e.to_string())?;
     net_interface::apply(&config);
-    state.osc_server.reconfigure(crate::machine_config::load_osc());
+    state
+        .osc_server
+        .reconfigure(crate::machine_config::load_osc());
     state.dmx_engine.rebind_sinks();
     Ok(())
 }

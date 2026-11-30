@@ -227,7 +227,11 @@ impl VideoCue {
         if end <= start {
             return None;
         }
-        let plays = if self.loop_count == u32::MAX { u32::MAX } else { self.loop_count.saturating_add(1) };
+        let plays = if self.loop_count == u32::MAX {
+            u32::MAX
+        } else {
+            self.loop_count.saturating_add(1)
+        };
         Some((start, end, plays))
     }
 
@@ -251,12 +255,18 @@ impl VideoCue {
 
         // Picture — skipped for hold-last-frame (nothing to fade to).
         if !self.eof_fade_started && !self.hold_last_frame {
-            let fade_ms = self.video_fade_out.as_ref().map(|f| f.duration_ms).unwrap_or(0);
+            let fade_ms = self
+                .video_fade_out
+                .as_ref()
+                .map(|f| f.duration_ms)
+                .unwrap_or(0);
             if let Some(remaining_ms) = eof_fade_remaining_ms(action_elapsed, total, fade_ms) {
                 // Fire exactly once per play, whether or not the engine accepted
                 // it (a `false` return means another cue took over the output).
                 self.eof_fade_started = true;
-                context.output_engine.begin_eof_fade_out(voice_id, remaining_ms);
+                context
+                    .output_engine
+                    .begin_eof_fade_out(voice_id, remaining_ms);
             }
         }
 
@@ -264,14 +274,18 @@ impl VideoCue {
         // fades exactly as an Audio Cue would.  Held last frames still fade:
         // the sound does reach its end even when the picture freezes.
         if !self.eof_audio_fade_started {
-            let Some(fade) = self.fade_out.as_ref() else { return };
+            let Some(fade) = self.fade_out.as_ref() else {
+                return;
+            };
             let (fade_ms, curve) = (fade.duration_ms, Self::engine_curve(fade.curve));
             let Some(remaining_ms) = eof_fade_remaining_ms(action_elapsed, total, fade_ms) else {
                 return;
             };
             self.eof_audio_fade_started = true;
             if let Some(audio_voice) = context.output_engine.video_audio_voice(voice_id) {
-                let _ = context.audio_engine.stop_voice(audio_voice, remaining_ms, curve);
+                let _ = context
+                    .audio_engine
+                    .stop_voice(audio_voice, remaining_ms, curve);
             }
         }
     }
@@ -290,7 +304,13 @@ impl VideoCue {
         };
 
         let gain = db_to_linear(self.volume_db) as f32;
-        let mut voice = Voice::new(samples, self.decoded_channels, self.decoded_sample_rate, gain, 0.0);
+        let mut voice = Voice::new(
+            samples,
+            self.decoded_channels,
+            self.decoded_sample_rate,
+            gain,
+            0.0,
+        );
 
         voice
             .inner
@@ -303,12 +323,19 @@ impl VideoCue {
             let end_frame = (end.as_secs_f64() * self.decoded_sample_rate as f64) as u64;
             // SAFETY: written once before submission; the RT thread never sees
             // this voice until play_voice_paused pushes it.
-            unsafe { *voice.inner.end_frame.get() = Some(end_frame); }
+            unsafe {
+                *voice.inner.end_frame.get() = Some(end_frame);
+            }
         }
         if let Some(start) = self.start_time {
             let start_frame = (start.as_secs_f64() * self.decoded_sample_rate as f64) as u64;
-            voice.frame_pos.store(start_frame, std::sync::atomic::Ordering::Relaxed);
-            voice.inner.loop_start_frame.store(start_frame, std::sync::atomic::Ordering::Relaxed);
+            voice
+                .frame_pos
+                .store(start_frame, std::sync::atomic::Ordering::Relaxed);
+            voice
+                .inner
+                .loop_start_frame
+                .store(start_frame, std::sync::atomic::Ordering::Relaxed);
         }
 
         // Slice program: the paired audio follows the same segments as the
@@ -364,7 +391,9 @@ impl VideoCue {
                 .iter()
                 .position(|p| p.id == patch.id)
                 .map(|i| i as u8);
-            voice.inner.set_patch_gain(crate::cue::types::db_to_linear(patch.gain_db as f64) as f32);
+            voice
+                .inner
+                .set_patch_gain(crate::cue::types::db_to_linear(patch.gain_db as f64) as f32);
             patch_device = Some(patch.device_id.clone());
         }
 
@@ -373,15 +402,16 @@ impl VideoCue {
                 .resolve_patch(self.output_patch_id)
                 .map(|p| p.channels.clone())
                 .unwrap_or_default();
-            if let Some(matrix) =
-                crate::cue::audio_cue::build_level_matrix(spec, &patch_channels)
-            {
+            if let Some(matrix) = crate::cue::audio_cue::build_level_matrix(spec, &patch_channels) {
                 // SAFETY: written once, before the voice reaches the RT thread.
                 unsafe { *voice.inner.level_matrix.get() = Some(matrix) };
             }
         }
 
-        Ok(Some(context.audio_engine.play_voice_paused_routed(voice, patch_device.as_deref())?))
+        Ok(Some(context.audio_engine.play_voice_paused_routed(
+            voice,
+            patch_device.as_deref(),
+        )?))
     }
 
     /// Kick off video playback.  Called directly from `go()` when there is no
@@ -405,14 +435,21 @@ impl VideoCue {
     fn start_video_action(&mut self, context: &CueContext) -> Result<()> {
         let start_ms = self.start_time.map(|d| d.as_millis() as u64);
         let end_ms = self.end_time.map(|d| d.as_millis() as u64);
-        let fade_in_ms = self.video_fade_in.as_ref().map(|f| f.duration_ms as u32).unwrap_or(0);
+        let fade_in_ms = self
+            .video_fade_in
+            .as_ref()
+            .map(|f| f.duration_ms as u32)
+            .unwrap_or(0);
 
         // Submit the audio voice (paused) first so it is ready to resume the
         // instant the video's first frame is presented.
         let audio_voice_id = self.submit_paused_audio(context)?;
 
         let path = self.file_path.as_ref().ok_or_else(|| {
-            anyhow!("VideoCue '{}': no file assigned — set a file in the inspector", self.name)
+            anyhow!(
+                "VideoCue '{}': no file assigned — set a file in the inspector",
+                self.name
+            )
         })?;
 
         let slices: Vec<(f64, f64, u32)> = self
@@ -462,20 +499,48 @@ impl Cue for VideoCue {
     // Identity
     // -----------------------------------------------------------------------
 
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Video }
-    fn output_patch_id(&self) -> Option<uuid::Uuid> { self.output_patch_id }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Video
+    }
+    fn output_patch_id(&self) -> Option<uuid::Uuid> {
+        self.output_patch_id
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
     // -----------------------------------------------------------------------
     // Lifecycle
@@ -516,7 +581,10 @@ impl Cue for VideoCue {
             return Ok(()); // Ignore duplicate GO.
         }
 
-        let has_file = self.file_path.as_ref().is_some_and(|p| !p.as_os_str().is_empty());
+        let has_file = self
+            .file_path
+            .as_ref()
+            .is_some_and(|p| !p.as_os_str().is_empty());
         if !has_file {
             // No file assigned — nothing to play. Complete instantly (same
             // pattern as MemoCue) so Auto-Continue/Auto-Follow can advance
@@ -553,7 +621,10 @@ impl Cue for VideoCue {
         if self.state == CueState::Running || self.preloaded {
             return Ok(());
         }
-        let has_file = self.file_path.as_ref().is_some_and(|p| !p.as_os_str().is_empty());
+        let has_file = self
+            .file_path
+            .as_ref()
+            .is_some_and(|p| !p.as_os_str().is_empty());
         if !has_file {
             return Ok(());
         }
@@ -581,9 +652,19 @@ impl Cue for VideoCue {
         self.in_pre_wait = false;
 
         if let Some(vid) = self.active_voice_id.take() {
-            let visual_fade_ms = self.video_fade_out.as_ref().map(|f| f.duration_ms as u32).unwrap_or(0);
-            let audio_fade_ms  = self.fade_out.as_ref().map(|f| f.duration_ms as u32).unwrap_or(0);
-            context.output_engine.stop_content(vid, visual_fade_ms, audio_fade_ms);
+            let visual_fade_ms = self
+                .video_fade_out
+                .as_ref()
+                .map(|f| f.duration_ms as u32)
+                .unwrap_or(0);
+            let audio_fade_ms = self
+                .fade_out
+                .as_ref()
+                .map(|f| f.duration_ms as u32)
+                .unwrap_or(0);
+            context
+                .output_engine
+                .stop_content(vid, visual_fade_ms, audio_fade_ms);
         }
 
         self.state = CueState::Standby;
@@ -640,14 +721,15 @@ impl Cue for VideoCue {
         if self.action_started_at.is_none() && self.state != CueState::Paused {
             return;
         }
-        let Some(voice_id) = self.active_voice_id else { return };
+        let Some(voice_id) = self.active_voice_id else {
+            return;
+        };
         ctx.output_engine.seek_voice_ms(voice_id, position_ms);
         if self.state == CueState::Paused {
             self.action_elapsed_before_pause = Duration::from_millis(position_ms);
             self.elapsed_before_pause = self.pre_wait + Duration::from_millis(position_ms);
         } else {
-            self.action_started_at =
-                Some(Instant::now() - Duration::from_millis(position_ms));
+            self.action_started_at = Some(Instant::now() - Duration::from_millis(position_ms));
         }
     }
 
@@ -705,10 +787,18 @@ impl Cue for VideoCue {
     // Timing
     // -----------------------------------------------------------------------
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     fn duration(&self) -> Option<Duration> {
         if !self.slices.is_empty() {
@@ -719,10 +809,7 @@ impl Cue for VideoCue {
             } else if segments.iter().any(|&(_, _, c)| c == u32::MAX) {
                 return None;
             } else {
-                let total_ms: u64 = segments
-                    .iter()
-                    .map(|&(s, e, c)| (e - s) * c as u64)
-                    .sum();
+                let total_ms: u64 = segments.iter().map(|&(s, e, c)| (e - s) * c as u64).sum();
                 return Some(Duration::from_millis(total_ms));
             }
         }
@@ -741,7 +828,9 @@ impl Cue for VideoCue {
         if self.state == CueState::Paused {
             return self.elapsed_before_pause;
         }
-        self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+        self.started_at
+            .map(|t| t.elapsed())
+            .unwrap_or(Duration::ZERO)
     }
 
     fn action_elapsed(&self) -> Duration {
@@ -757,8 +846,12 @@ impl Cue for VideoCue {
     // Continue mode
     // -----------------------------------------------------------------------
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
     // -----------------------------------------------------------------------
     // Runtime helpers
@@ -771,13 +864,26 @@ impl Cue for VideoCue {
     fn extract_decoded_audio(&self) -> Option<(Arc<Vec<f32>>, u16, u32, Duration)> {
         let samples = self.decoded_samples.as_ref()?;
         let duration = self.cached_duration?;
-        Some((Arc::clone(samples), self.decoded_channels, self.decoded_sample_rate, duration))
+        Some((
+            Arc::clone(samples),
+            self.decoded_channels,
+            self.decoded_sample_rate,
+            duration,
+        ))
     }
 
-    fn play_generation(&self) -> u64 { self.play_generation }
-    fn is_auto_continue_fired(&self) -> bool { self.auto_continue_fired }
-    fn mark_auto_continue_fired(&mut self) { self.auto_continue_fired = true; }
-    fn clear_auto_continue_fired(&mut self) { self.auto_continue_fired = false; }
+    fn play_generation(&self) -> u64 {
+        self.play_generation
+    }
+    fn is_auto_continue_fired(&self) -> bool {
+        self.auto_continue_fired
+    }
+    fn mark_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = true;
+    }
+    fn clear_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = false;
+    }
 
     fn media_file_path(&self) -> Option<&std::path::Path> {
         self.file_path.as_deref()
@@ -838,7 +944,9 @@ impl Cue for VideoCue {
         &self,
         ctx: &crate::cue::validation::ValidationContext,
     ) -> Vec<crate::cue::validation::CueIssue> {
-        ctx.missing_output_issue(self.output_id).into_iter().collect()
+        ctx.missing_output_issue(self.output_id)
+            .into_iter()
+            .collect()
     }
 
     fn is_visual(&self) -> bool {
@@ -941,28 +1049,40 @@ impl CueFactory for VideoCueFactory {
                 .get("fade_in_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.fade_in = Some(FadeSpec { duration_ms: ms, curve });
+            cue.fade_in = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(ms) = value.get("fade_out_ms").and_then(|v| v.as_u64()) {
             let curve = value
                 .get("fade_out_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.fade_out = Some(FadeSpec { duration_ms: ms, curve });
+            cue.fade_out = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(ms) = value.get("video_fade_in_ms").and_then(|v| v.as_u64()) {
             let curve = value
                 .get("video_fade_in_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.video_fade_in = Some(FadeSpec { duration_ms: ms, curve });
+            cue.video_fade_in = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(ms) = value.get("video_fade_out_ms").and_then(|v| v.as_u64()) {
             let curve = value
                 .get("video_fade_out_curve")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or(FadeCurve::SCurve);
-            cue.video_fade_out = Some(FadeSpec { duration_ms: ms, curve });
+            cue.video_fade_out = Some(FadeSpec {
+                duration_ms: ms,
+                curve,
+            });
         }
         if let Some(ms) = value.get("start_time_ms").and_then(|v| v.as_u64()) {
             cue.start_time = Some(Duration::from_millis(ms));
@@ -1000,7 +1120,9 @@ impl CueFactory for VideoCueFactory {
             }
         }
         if let Some(s) = value.get("slices") {
-            if let Ok(mut slices) = serde_json::from_value::<crate::cue::types::SliceList>(s.clone()) {
+            if let Ok(mut slices) =
+                serde_json::from_value::<crate::cue::types::SliceList>(s.clone())
+            {
                 slices.normalize();
                 cue.slices = slices;
             }
@@ -1030,17 +1152,31 @@ mod tests {
         cue.start_time = Some(Duration::from_secs(2));
         cue.loop_count = 3;
         cue.cached_duration = Some(Duration::from_secs(10));
-        assert_eq!(cue.slice_segments_ms(), vec![(2000, 10_000, 4)], "In → end of file, 4 plays");
+        assert_eq!(
+            cue.slice_segments_ms(),
+            vec![(2000, 10_000, 4)],
+            "In → end of file, 4 plays"
+        );
 
         cue.end_time = Some(Duration::from_secs(6));
         cue.loop_count = u32::MAX;
-        assert_eq!(cue.slice_segments_ms(), vec![(2000, 6000, u32::MAX)], "In → Out, infinite");
+        assert_eq!(
+            cue.slice_segments_ms(),
+            vec![(2000, 6000, u32::MAX)],
+            "In → Out, infinite"
+        );
 
         cue.loop_count = 0;
-        assert!(cue.slice_segments_ms().is_empty(), "no loop → plain playback");
+        assert!(
+            cue.slice_segments_ms().is_empty(),
+            "no loop → plain playback"
+        );
         cue.loop_count = 2;
         cue.start_time = None;
-        assert!(cue.slice_segments_ms().is_empty(), "no In point → loop-file is correct");
+        assert!(
+            cue.slice_segments_ms().is_empty(),
+            "no In point → loop-file is correct"
+        );
     }
 
     use super::*;

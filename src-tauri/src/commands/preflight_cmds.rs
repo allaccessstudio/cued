@@ -47,7 +47,11 @@ pub struct RelinkResult {
 /// Names of MIDI output ports currently available on this machine.
 fn available_midi_ports() -> Vec<String> {
     match midir::MidiOutput::new("Cued-preflight") {
-        Ok(out) => out.ports().iter().filter_map(|p| out.port_name(p).ok()).collect(),
+        Ok(out) => out
+            .ports()
+            .iter()
+            .filter_map(|p| out.port_name(p).ok())
+            .collect(),
         Err(e) => {
             log::warn!("[preflight] MIDI port enumeration failed: {e}");
             Vec::new()
@@ -207,8 +211,8 @@ pub fn relink_media(
         let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
         ws.mark_modified();
 
-        let cue_type = set_cue_media_path(&mut ws, &registry, &id, &new_path)
-            .ok_or("Cue not found")?;
+        let cue_type =
+            set_cue_media_path(&mut ws, &registry, &id, &new_path).ok_or("Cue not found")?;
         to_preload.push((id, cue_type, PathBuf::from(&new_path)));
 
         // Apply the chosen folder to the workspace's other missing files.
@@ -230,11 +234,19 @@ pub fn relink_media(
     }
 
     for (cid, cue_type, path) in &to_preload {
-        spawn_media_preload(state.inner(), &app_handle, *cid, cue_type.clone(), path.clone());
+        spawn_media_preload(
+            state.inner(),
+            &app_handle,
+            *cid,
+            cue_type.clone(),
+            path.clone(),
+        );
     }
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
 
-    Ok(RelinkResult { relinked: to_preload.len() })
+    Ok(RelinkResult {
+        relinked: to_preload.len(),
+    })
 }
 
 /// Background preload after a relink: probe video duration + decode the audio
@@ -287,12 +299,7 @@ pub(crate) fn spawn_media_preload(
                                         / channels.max(1) as f64
                                         / sample_rate.max(1) as f64,
                                 );
-                                cue.accept_preloaded_audio(
-                                    samples,
-                                    channels,
-                                    sample_rate,
-                                    dur,
-                                );
+                                cue.accept_preloaded_audio(samples, channels, sample_rate, dur);
                             }
                         }
                         break 'store;

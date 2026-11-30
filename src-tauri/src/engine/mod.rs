@@ -13,14 +13,13 @@ pub mod audio_host;
 pub mod audio_input;
 pub mod camera_enum;
 pub mod device_manager;
-pub mod timecode_types;
-pub mod timecode_receiver;
-pub mod timecode_generator;
 pub mod ltc;
+pub mod timecode_generator;
+pub mod timecode_receiver;
+pub mod timecode_types;
 
-pub use timecode_types::{TcPosition, TcRate, TcTrigger, TcEvent,
-                         CueListTcConfig, TcOnStop};
 pub use timecode_receiver::TcSource;
+pub use timecode_types::{CueListTcConfig, TcEvent, TcOnStop, TcPosition, TcRate, TcTrigger};
 pub mod dmx_engine;
 pub mod dmx_sink;
 pub mod engine_traits;

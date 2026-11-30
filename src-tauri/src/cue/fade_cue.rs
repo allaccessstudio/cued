@@ -29,7 +29,9 @@ use uuid::Uuid;
 use crate::{
     cue::types::db_to_linear,
     engine::{
-        output_engine::{CrossfadePhase, CurveMotion, MotionParam, MotionProgram, MotionStop, PathMotion},
+        output_engine::{
+            CrossfadePhase, CurveMotion, MotionParam, MotionProgram, MotionStop, PathMotion,
+        },
         ring_command::FadeCurve as EngineFadeCurve,
     },
 };
@@ -189,15 +191,17 @@ impl FadeCue {
     /// moves nothing.
     pub fn motion_program(&self) -> Option<MotionProgram> {
         match self.geometry.as_ref()? {
-            GeometryFade::Curve(g) if !g.is_empty() => Some(MotionProgram::Curve(Box::new(CurveMotion {
-                tx: g.translation.map(|t| t[0]),
-                ty: g.translation.map(|t| t[1]),
-                rotation_deg: g.rotation_deg,
-                scale: g.scale,
-                duration: Duration::from_millis(self.fade_duration_ms),
-                rising: self.shapes.up.to_engine(),
-                falling: self.shapes.for_direction(false).to_engine(),
-            }))),
+            GeometryFade::Curve(g) if !g.is_empty() => {
+                Some(MotionProgram::Curve(Box::new(CurveMotion {
+                    tx: g.translation.map(|t| t[0]),
+                    ty: g.translation.map(|t| t[1]),
+                    rotation_deg: g.rotation_deg,
+                    scale: g.scale,
+                    duration: Duration::from_millis(self.fade_duration_ms),
+                    rising: self.shapes.up.to_engine(),
+                    falling: self.shapes.for_direction(false).to_engine(),
+                })))
+            }
             GeometryFade::Curve(_) => None,
             GeometryFade::Path(p) if p.points.len() >= 2 => Some(MotionProgram::Path(PathMotion {
                 points: p.points.clone(),
@@ -232,9 +236,13 @@ impl FadeCue {
             return;
         }
         self.motion_started = true;
-        let Some(program) = self.motion_program() else { return };
+        let Some(program) = self.motion_program() else {
+            return;
+        };
         for &(vid, _) in &self.visual_targets {
-            context.output_engine.start_voice_motion(vid, self.id, program.clone());
+            context
+                .output_engine
+                .start_voice_motion(vid, self.id, program.clone());
         }
     }
 
@@ -244,7 +252,9 @@ impl FadeCue {
             return;
         }
         for &(vid, _) in &self.visual_targets {
-            context.output_engine.pause_voice_motion(vid, self.id, paused);
+            context
+                .output_engine
+                .pause_voice_motion(vid, self.id, paused);
         }
     }
 
@@ -304,9 +314,14 @@ impl FadeCue {
     /// targets are back on screen (the mix stopped), so this Fade no longer
     /// drives their sound nor stops them at its end.
     fn drop_abandoned_crossfade(&mut self, context: &CueContext) {
-        let Some(incoming) = self.linked_incoming_voice() else { return };
+        let Some(incoming) = self.linked_incoming_voice() else {
+            return;
+        };
         if context.output_engine.crossfade_phase(incoming) == CrossfadePhase::None {
-            log::info!("[fade {}] crossfade abandoned — its incoming cue left", self.id);
+            log::info!(
+                "[fade {}] crossfade abandoned — its incoming cue left",
+                self.id
+            );
             self.crossfade = FadeCrossfade::None;
         }
     }
@@ -323,7 +338,11 @@ impl FadeCue {
         if self.stop_at_end {
             // Immediate cut: the fade already reached the target level.
             for &(vid, _, _) in &self.target_voices {
-                let _ = context.audio_engine.stop_voice(vid, 0, Self::engine_curve(self.legacy_curve()));
+                let _ = context.audio_engine.stop_voice(
+                    vid,
+                    0,
+                    Self::engine_curve(self.legacy_curve()),
+                );
             }
             for &(vid, _) in &self.visual_targets {
                 let _ = context.output_engine.stop_voice(vid, 0);
@@ -355,21 +374,49 @@ impl Cue for FadeCue {
         true
     }
 
-    fn id(&self) -> CueId { self.id }
-    fn cue_type(&self) -> CueType { CueType::Fade }
-    fn name(&self) -> &str { &self.name }
-    fn set_name(&mut self, name: String) { self.name = name; }
-    fn number(&self) -> Option<&str> { self.number.as_deref() }
-    fn set_number(&mut self, number: Option<String>) { self.number = number; }
-    fn notes(&self) -> &str { &self.notes }
-    fn set_notes(&mut self, notes: String) { self.notes = notes; }
-    fn color(&self) -> CueColor { self.color }
-    fn set_color(&mut self, color: CueColor) { self.color = color; }
-    fn is_disabled(&self) -> bool { self.is_disabled }
-    fn set_disabled(&mut self, d: bool) { self.is_disabled = d; }
-    fn state(&self) -> CueState { self.state }
+    fn id(&self) -> CueId {
+        self.id
+    }
+    fn cue_type(&self) -> CueType {
+        CueType::Fade
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+    fn number(&self) -> Option<&str> {
+        self.number.as_deref()
+    }
+    fn set_number(&mut self, number: Option<String>) {
+        self.number = number;
+    }
+    fn notes(&self) -> &str {
+        &self.notes
+    }
+    fn set_notes(&mut self, notes: String) {
+        self.notes = notes;
+    }
+    fn color(&self) -> CueColor {
+        self.color
+    }
+    fn set_color(&mut self, color: CueColor) {
+        self.color = color;
+    }
+    fn is_disabled(&self) -> bool {
+        self.is_disabled
+    }
+    fn set_disabled(&mut self, d: bool) {
+        self.is_disabled = d;
+    }
+    fn state(&self) -> CueState {
+        self.state
+    }
 
-    fn load(&mut self, _context: &CueContext) -> Result<()> { Ok(()) }
+    fn load(&mut self, _context: &CueContext) -> Result<()> {
+        Ok(())
+    }
 
     fn go(&mut self, _context: &CueContext) -> Result<()> {
         self.auto_continue_fired = false;
@@ -406,7 +453,9 @@ impl Cue for FadeCue {
         // A stopped geometry fade leaves the picture where it got to (QLab).
         if self.motion_started {
             for &(vid, _) in &self.visual_targets {
-                context.output_engine.stop_voice_motion(vid, self.id, MotionStop::Hold);
+                context
+                    .output_engine
+                    .stop_voice_motion(vid, self.id, MotionStop::Hold);
             }
         }
         self.state = CueState::Standby;
@@ -511,7 +560,11 @@ impl Cue for FadeCue {
 
         let elapsed_ms = self.action_elapsed().as_millis() as f64;
         let duration_ms = self.fade_duration_ms as f64;
-        let t = if duration_ms <= 0.0 { 1.0_f64 } else { (elapsed_ms / duration_ms).clamp(0.0, 1.0) };
+        let t = if duration_ms <= 0.0 {
+            1.0_f64
+        } else {
+            (elapsed_ms / duration_ms).clamp(0.0, 1.0)
+        };
         if t < 1.0 {
             self.drop_abandoned_crossfade(context);
         }
@@ -525,7 +578,11 @@ impl Cue for FadeCue {
         if self.fade_volume {
             let target_gain = db_to_linear(self.target_volume_db) as f32;
             for &(vid, start_gain, _) in &self.target_voices {
-                let progress = if target_gain >= start_gain { rising_t } else { falling_t };
+                let progress = if target_gain >= start_gain {
+                    rising_t
+                } else {
+                    falling_t
+                };
                 let gain = start_gain + (target_gain - start_gain) * progress;
                 let _ = context.audio_engine.set_voice_gain(vid, gain);
             }
@@ -534,7 +591,11 @@ impl Cue for FadeCue {
         // Interpolate pan for each audio voice when a pan target is set.
         if let Some(target_pan) = self.target_pan {
             for &(vid, _, start_pan) in &self.target_voices {
-                let progress = if target_pan >= start_pan { rising_t } else { falling_t };
+                let progress = if target_pan >= start_pan {
+                    rising_t
+                } else {
+                    falling_t
+                };
                 let pan = start_pan + (target_pan - start_pan) * progress;
                 let _ = context.audio_engine.set_voice_pan(vid, pan);
             }
@@ -547,15 +608,25 @@ impl Cue for FadeCue {
                 let _ = context.audio_engine.set_voice_gain(vid, level * rising_t);
             }
             for &(vid, start) in &link.outgoing_audio {
-                let _ = context.audio_engine.set_voice_gain(vid, start * (1.0 - falling_t));
+                let _ = context
+                    .audio_engine
+                    .set_voice_gain(vid, start * (1.0 - falling_t));
             }
         }
 
         // Interpolate each visual target's layer opacity (per-slot — a Fade
         // on one video no longer dips the whole output to black).
-        let opacity_targets = if self.fade_opacity { self.visual_targets.as_slice() } else { &[] };
+        let opacity_targets = if self.fade_opacity {
+            self.visual_targets.as_slice()
+        } else {
+            &[]
+        };
         for &(vid, start_opacity) in opacity_targets {
-            let progress = if self.visual_target_opacity >= start_opacity { rising_t } else { falling_t };
+            let progress = if self.visual_target_opacity >= start_opacity {
+                rising_t
+            } else {
+                falling_t
+            };
             let opacity = start_opacity + (self.visual_target_opacity - start_opacity) * progress;
             context.output_engine.set_voice_opacity(vid, opacity);
         }
@@ -573,10 +644,18 @@ impl Cue for FadeCue {
         !self.in_pre_wait
     }
 
-    fn pre_wait(&self) -> Duration { self.pre_wait }
-    fn set_pre_wait(&mut self, d: Duration) { self.pre_wait = d; }
-    fn post_wait(&self) -> Duration { self.post_wait }
-    fn set_post_wait(&mut self, d: Duration) { self.post_wait = d; }
+    fn pre_wait(&self) -> Duration {
+        self.pre_wait
+    }
+    fn set_pre_wait(&mut self, d: Duration) {
+        self.pre_wait = d;
+    }
+    fn post_wait(&self) -> Duration {
+        self.post_wait
+    }
+    fn set_post_wait(&mut self, d: Duration) {
+        self.post_wait = d;
+    }
 
     fn duration(&self) -> Option<Duration> {
         // No duration = never time-complete (`show/event_loop.rs`): a looping
@@ -591,7 +670,10 @@ impl Cue for FadeCue {
         match self.state {
             CueState::Running => {
                 self.elapsed_before_pause
-                    + self.started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+                    + self
+                        .started_at
+                        .map(|t| t.elapsed())
+                        .unwrap_or(Duration::ZERO)
             }
             CueState::Paused => self.elapsed_before_pause,
             _ => Duration::ZERO,
@@ -605,27 +687,40 @@ impl Cue for FadeCue {
         match self.state {
             CueState::Running => {
                 self.action_elapsed_before_pause
-                    + self.action_started_at.map(|t| t.elapsed()).unwrap_or(Duration::ZERO)
+                    + self
+                        .action_started_at
+                        .map(|t| t.elapsed())
+                        .unwrap_or(Duration::ZERO)
             }
             CueState::Paused => self.action_elapsed_before_pause,
             _ => Duration::ZERO,
         }
     }
 
-    fn continue_mode(&self) -> ContinueMode { self.continue_mode }
-    fn set_continue_mode(&mut self, mode: ContinueMode) { self.continue_mode = mode; }
+    fn continue_mode(&self) -> ContinueMode {
+        self.continue_mode
+    }
+    fn set_continue_mode(&mut self, mode: ContinueMode) {
+        self.continue_mode = mode;
+    }
 
-    fn is_auto_continue_fired(&self) -> bool { self.auto_continue_fired }
-    fn mark_auto_continue_fired(&mut self) { self.auto_continue_fired = true; }
-    fn clear_auto_continue_fired(&mut self) { self.auto_continue_fired = false; }
+    fn is_auto_continue_fired(&self) -> bool {
+        self.auto_continue_fired
+    }
+    fn mark_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = true;
+    }
+    fn clear_auto_continue_fired(&mut self) {
+        self.auto_continue_fired = false;
+    }
 
     fn take_fade_stop_targets(&mut self) -> Vec<CueId> {
         std::mem::take(&mut self.stop_targets_pending)
     }
 
     fn fade_specification(&self) -> Option<FadeAction> {
-        let visual_alpha = ((1.0 - self.target_brightness_pct.clamp(0.0, 100.0) / 100.0) * 255.0)
-            .round() as u8;
+        let visual_alpha =
+            ((1.0 - self.target_brightness_pct.clamp(0.0, 100.0) / 100.0) * 255.0).round() as u8;
         Some(FadeAction {
             target_cue_ids: self.target_cue_ids.clone(),
             target_gain_linear: db_to_linear(self.target_volume_db) as f32,
@@ -657,7 +752,10 @@ impl Cue for FadeCue {
 
     fn pending_crossfade(&self) -> Option<(CueId, bool)> {
         match self.crossfade {
-            FadeCrossfade::Pending { incoming_cue, incoming_started } => Some((incoming_cue, incoming_started)),
+            FadeCrossfade::Pending {
+                incoming_cue,
+                incoming_started,
+            } => Some((incoming_cue, incoming_started)),
             _ => None,
         }
     }
@@ -713,7 +811,9 @@ impl Cue for FadeCue {
         }
         match &self.geometry {
             Some(GeometryFade::Curve(g)) if g.is_empty() => {
-                issues.push(CueIssue::warning("Geometry fade has nothing checked — it moves nothing"));
+                issues.push(CueIssue::warning(
+                    "Geometry fade has nothing checked — it moves nothing",
+                ));
             }
             Some(GeometryFade::Path(p)) => {
                 if p.points.len() < 2 {
@@ -764,7 +864,9 @@ impl Cue for FadeCue {
     }
 
     fn restore_runtime_extra(&mut self, extra: Box<dyn std::any::Any + Send>) {
-        let Ok(run) = extra.downcast::<FadeRun>() else { return };
+        let Ok(run) = extra.downcast::<FadeRun>() else {
+            return;
+        };
         self.in_pre_wait = run.in_pre_wait;
         self.elapsed_before_pause = run.elapsed_before_pause;
         self.action_elapsed_before_pause = run.action_elapsed_before_pause;
@@ -784,7 +886,11 @@ impl Cue for FadeCue {
         // geometry-only fade opened there would fade its picture to black.
         // While the box is off the value is unused here, so write 100 % and
         // older builds leave the picture visible.
-        let brightness = if self.fade_opacity { self.target_brightness_pct } else { 100.0 };
+        let brightness = if self.fade_opacity {
+            self.target_brightness_pct
+        } else {
+            100.0
+        };
         json!({
             "type": "fade",
             "cue_type": "fade",
@@ -858,13 +964,15 @@ impl CueFactory for FadeCueFactory {
         }
         // New format: target_cue_ids array.
         if let Some(arr) = value.get("target_cue_ids").and_then(|v| v.as_array()) {
-            cue.target_cue_ids = arr.iter()
+            cue.target_cue_ids = arr
+                .iter()
                 .filter_map(|v| v.as_str()?.parse().ok())
                 .collect();
         }
         // target_cue_numbers array.
         if let Some(arr) = value.get("target_cue_numbers").and_then(|v| v.as_array()) {
-            cue.target_cue_numbers = arr.iter()
+            cue.target_cue_numbers = arr
+                .iter()
                 .filter_map(|v| v.as_str().map(|s| s.to_string()))
                 .collect();
         } else if let Some(s) = value.get("target_cue_number").and_then(|v| v.as_str()) {
@@ -877,7 +985,10 @@ impl CueFactory for FadeCueFactory {
         if let Some(pct) = value.get("target_brightness_pct").and_then(|v| v.as_f64()) {
             cue.target_brightness_pct = pct;
         }
-        cue.target_pan = value.get("target_pan").and_then(|v| v.as_f64()).map(|x| x as f32);
+        cue.target_pan = value
+            .get("target_pan")
+            .and_then(|v| v.as_f64())
+            .map(|x| x as f32);
         if let Some(b) = value.get("fade_volume").and_then(|v| v.as_bool()) {
             cue.fade_volume = b;
         }
@@ -982,8 +1093,8 @@ mod tests {
     fn pan_fade_serialize_roundtrip() {
         let factory = FadeCueFactory;
         let mut cue = FadeCue::new();
-        cue.target_pan = Some(1.0);   // full right
-        cue.fade_volume = false;      // pan-only fade
+        cue.target_pan = Some(1.0); // full right
+        cue.fade_volume = false; // pan-only fade
         let json = cue.serialize();
         assert_eq!(json["target_pan"], 1.0);
         assert_eq!(json["fade_volume"], false);
@@ -1058,7 +1169,10 @@ mod tests {
         let out = rebuilt.serialize();
         assert_eq!(out["fade_shapes"]["up"]["kind"], "exponential");
         assert_eq!(out["fade_shapes"]["mirrored"], true);
-        assert_eq!(out["fade_curve"], "exponential", "legacy name still written");
+        assert_eq!(
+            out["fade_curve"], "exponential",
+            "legacy name still written"
+        );
     }
 
     #[test]
@@ -1132,7 +1246,10 @@ mod tests {
         );
     }
 
-    fn validation_context(all: &[Uuid], visual: &[Uuid]) -> crate::cue::validation::ValidationContext {
+    fn validation_context(
+        all: &[Uuid],
+        visual: &[Uuid],
+    ) -> crate::cue::validation::ValidationContext {
         crate::cue::validation::ValidationContext {
             all_cue_ids: all.iter().copied().collect(),
             fixture_ids: Default::default(),
@@ -1145,8 +1262,15 @@ mod tests {
         }
     }
 
-    fn crossfade_issues(cue: &FadeCue, ctx: &crate::cue::validation::ValidationContext) -> Vec<String> {
-        cue.validate(ctx).into_iter().map(|i| i.message).filter(|m| m.contains("rossfade")).collect()
+    fn crossfade_issues(
+        cue: &FadeCue,
+        ctx: &crate::cue::validation::ValidationContext,
+    ) -> Vec<String> {
+        cue.validate(ctx)
+            .into_iter()
+            .map(|i| i.message)
+            .filter(|m| m.contains("rossfade"))
+            .collect()
     }
 
     #[test]
@@ -1155,7 +1279,10 @@ mod tests {
         let mut cue = FadeCue::new();
         cue.target_cue_ids = vec![target];
         cue.crossfade_into = Some(into);
-        assert!(crossfade_issues(&cue, &validation_context(&[target, into], &[target, into])).is_empty());
+        assert!(
+            crossfade_issues(&cue, &validation_context(&[target, into], &[target, into]))
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1164,8 +1291,10 @@ mod tests {
         let mut cue = FadeCue::new();
         cue.crossfade_into = Some(into);
         let issues = cue.validate(&validation_context(&[into], &[]));
-        assert!(issues.iter().any(|i| i.severity == crate::cue::validation::Severity::Error
-            && i.message.contains("no picture")));
+        assert!(issues
+            .iter()
+            .any(|i| i.severity == crate::cue::validation::Severity::Error
+                && i.message.contains("no picture")));
     }
 
     #[test]
@@ -1173,8 +1302,10 @@ mod tests {
         let mut cue = FadeCue::new();
         cue.crossfade_into = Some(Uuid::new_v4());
         let issues = cue.validate(&validation_context(&[], &[]));
-        assert!(issues.iter().any(|i| i.severity == crate::cue::validation::Severity::Error
-            && i.message.contains("not found")));
+        assert!(issues
+            .iter()
+            .any(|i| i.severity == crate::cue::validation::Severity::Error
+                && i.message.contains("not found")));
     }
 
     #[test]
@@ -1205,14 +1336,19 @@ mod tests {
         let incoming_voice = cue.linked_incoming_voice();
 
         let runtime = cue.runtime_state();
-        let extra = cue.take_runtime_extra().expect("a running fade has something to carry");
+        let extra = cue
+            .take_runtime_extra()
+            .expect("a running fade has something to carry");
         let mut rebuilt = FadeCue::new();
         rebuilt.restore_runtime_state(runtime);
         rebuilt.restore_runtime_extra(extra);
 
         assert_eq!(rebuilt.linked_incoming_voice(), incoming_voice);
         assert!(rebuilt.awaiting_picture, "still waiting for its picture");
-        assert!(!rebuilt.in_pre_wait, "waiting for a picture is not a pre-wait");
+        assert!(
+            !rebuilt.in_pre_wait,
+            "waiting for a picture is not a pre-wait"
+        );
     }
 
     #[test]
@@ -1250,7 +1386,10 @@ mod tests {
         let mut cue = FadeCue::new();
         cue.geometry = Some(move_and_turn());
         cue.fade_opacity = false;
-        assert_eq!(cue.target_brightness_pct, 0.0, "the default target is black");
+        assert_eq!(
+            cue.target_brightness_pct, 0.0,
+            "the default target is black"
+        );
         assert_eq!(cue.serialize()["target_brightness_pct"], 100.0);
 
         // An opacity fade keeps its own target.
@@ -1261,10 +1400,14 @@ mod tests {
 
     #[test]
     fn a_show_written_before_geometry_fades_loads_unchanged() {
-        let json = json!({ "type": "fade", "target_brightness_pct": 0.0, "fade_duration_ms": 1000 });
+        let json =
+            json!({ "type": "fade", "target_brightness_pct": 0.0, "fade_duration_ms": 1000 });
         let cue = FadeCueFactory.from_json(json).unwrap().serialize();
         assert_eq!(cue["geometry"], Value::Null);
-        assert_eq!(cue["fade_opacity"], true, "older fades always faded the picture");
+        assert_eq!(
+            cue["fade_opacity"], true,
+            "older fades always faded the picture"
+        );
     }
 
     #[test]
@@ -1287,7 +1430,10 @@ mod tests {
         let Some(MotionProgram::Curve(curve)) = cue.motion_program() else {
             panic!("a curve geometry fade is a curve motion");
         };
-        assert_eq!((curve.tx, curve.ty, curve.rotation_deg, curve.scale), (Some(0.25), Some(-0.1), Some(45.0), None));
+        assert_eq!(
+            (curve.tx, curve.ty, curve.rotation_deg, curve.scale),
+            (Some(0.25), Some(-0.1), Some(45.0), None)
+        );
         assert_eq!(curve.duration, Duration::from_millis(1500));
         assert_eq!(curve.rising, EngineFadeCurve::Linear);
         assert_eq!(curve.falling, EngineFadeCurve::Exponential);
@@ -1300,13 +1446,24 @@ mod tests {
         cue.target_cue_ids = vec![target];
         cue.geometry = Some(GeometryFade::Curve(Default::default()));
         assert!(cue.motion_program().is_none());
-        let issues: Vec<String> =
-            cue.validate(&validation_context(&[target], &[])).into_iter().map(|i| i.message).collect();
-        assert!(issues.iter().any(|m| m.contains("Geometry fade has nothing checked")), "{issues:?}");
+        let issues: Vec<String> = cue
+            .validate(&validation_context(&[target], &[]))
+            .into_iter()
+            .map(|i| i.message)
+            .collect();
+        assert!(
+            issues
+                .iter()
+                .any(|m| m.contains("Geometry fade has nothing checked")),
+            "{issues:?}"
+        );
 
         cue.geometry = Some(move_and_turn());
-        let issues: Vec<String> =
-            cue.validate(&validation_context(&[target], &[])).into_iter().map(|i| i.message).collect();
+        let issues: Vec<String> = cue
+            .validate(&validation_context(&[target], &[]))
+            .into_iter()
+            .map(|i| i.message)
+            .collect();
         assert!(!issues.iter().any(|m| m.contains("Geometry")), "{issues:?}");
     }
 
@@ -1349,7 +1506,10 @@ mod tests {
         assert_eq!(geometry["smooth"], false);
         assert_eq!(geometry["merge"], 0.0);
         assert_eq!(geometry["loop_path"], false);
-        assert_eq!((geometry["x_param"].as_str(), geometry["y_param"].as_str()), (Some("translation_x"), Some("translation_y")));
+        assert_eq!(
+            (geometry["x_param"].as_str(), geometry["y_param"].as_str()),
+            (Some("translation_x"), Some("translation_y"))
+        );
     }
 
     #[test]
@@ -1370,7 +1530,10 @@ mod tests {
         assert!(path.smooth && !path.looping);
         assert_eq!(path.merge, 1.0);
         assert_eq!(path.duration, Duration::from_millis(3000));
-        assert_eq!((path.x_param, path.y_param), (MotionParam::TranslationY, MotionParam::TranslationX));
+        assert_eq!(
+            (path.x_param, path.y_param),
+            (MotionParam::TranslationY, MotionParam::TranslationX)
+        );
     }
 
     #[test]
@@ -1388,7 +1551,12 @@ mod tests {
         }));
         assert!(cue.motion_program().is_none(), "one point is not a path");
         let issues = cue.validate(&validation_context(&[target], &[]));
-        assert!(issues.iter().any(|i| i.message.contains("at least two points")), "{issues:?}");
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.message.contains("at least two points")),
+            "{issues:?}"
+        );
     }
 
     #[test]
@@ -1402,7 +1570,10 @@ mod tests {
         }
         cue.geometry = Some(geometry);
         let issues = cue.validate(&validation_context(&[target], &[]));
-        assert!(issues.iter().any(|i| i.message.contains("same property")), "{issues:?}");
+        assert!(
+            issues.iter().any(|i| i.message.contains("same property")),
+            "{issues:?}"
+        );
         cue.geometry = Some(zigzag(false));
         assert!(cue.validate(&validation_context(&[target], &[])).is_empty());
     }
@@ -1427,6 +1598,9 @@ mod tests {
         let extra = cue.take_runtime_extra().unwrap();
         let mut rebuilt = FadeCue::new();
         rebuilt.restore_runtime_extra(extra);
-        assert!(rebuilt.motion_started, "the rebuilt cue must not start the motion again");
+        assert!(
+            rebuilt.motion_started,
+            "the rebuilt cue must not start the motion again"
+        );
     }
 }

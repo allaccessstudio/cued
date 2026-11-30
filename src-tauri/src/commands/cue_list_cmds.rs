@@ -4,7 +4,13 @@ use serde::Serialize;
 use tauri::{Emitter, State};
 use uuid::Uuid;
 
-use crate::{show::{cue_list::{CueList, CueListMode}, workspace::Workspace}, state::AppState};
+use crate::{
+    show::{
+        cue_list::{CueList, CueListMode},
+        workspace::Workspace,
+    },
+    state::AppState,
+};
 
 /// Compact info about a cue list, sent to the frontend.
 #[derive(Debug, Clone, Serialize)]
@@ -113,7 +119,10 @@ pub fn set_active_cue_list(
     ws.active_cue_list_id = target;
     let new_playhead = ws.active_cue_list().and_then(|cl| cl.playhead_cue_id);
     emit_cue_lists_changed(&handle, &ws);
-    let _ = handle.emit("playhead-moved", serde_json::json!({ "cue_id": new_playhead }));
+    let _ = handle.emit(
+        "playhead-moved",
+        serde_json::json!({ "cue_id": new_playhead }),
+    );
     Ok(())
 }
 

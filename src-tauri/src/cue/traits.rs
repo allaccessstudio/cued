@@ -12,7 +12,9 @@ use serde_json::Value;
 
 use super::{
     context::CueContext,
-    types::{ContinueMode, CueColor, CueId, CueState, CueType, FadeAction, FadeCrossfade, GroupMode},
+    types::{
+        ContinueMode, CueColor, CueId, CueState, CueType, FadeAction, FadeCrossfade, GroupMode,
+    },
 };
 
 // ---------------------------------------------------------------------------
@@ -340,9 +342,7 @@ pub trait Cue: Send {
     /// Used by [`update_cue`](crate::commands::cue_cmds::update_cue) to
     /// preserve decoded samples across cue rebuilds (name/colour/timing
     /// changes must not force a re-decode).  Non-audio cues return `None`.
-    fn extract_decoded_audio(
-        &self,
-    ) -> Option<(std::sync::Arc<Vec<f32>>, u16, u32, Duration)> {
+    fn extract_decoded_audio(&self) -> Option<(std::sync::Arc<Vec<f32>>, u16, u32, Duration)> {
         None
     }
 
@@ -402,7 +402,8 @@ pub trait Cue: Send {
         _voices: Vec<(CueId, f32, f32)>,
         _visual_targets: Vec<(CueId, f32)>,
         _visual_target_opacity: f32,
-    ) {}
+    ) {
+    }
 
     /// Stop Cue only: describes what to stop after `go()` completes.
     ///
@@ -683,7 +684,10 @@ pub trait Cue: Send {
     /// Media-file existence is **not** checked here — the command layer covers
     /// that centrally via [`media_file_path`](Self::media_file_path) so it can
     /// also drive relink.
-    fn validate(&self, _ctx: &super::validation::ValidationContext) -> Vec<super::validation::CueIssue> {
+    fn validate(
+        &self,
+        _ctx: &super::validation::ValidationContext,
+    ) -> Vec<super::validation::CueIssue> {
         Vec::new()
     }
 

@@ -39,7 +39,11 @@ fn color(cue: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or("none")
         .to_lowercase();
-    if COLORS.contains(&name.as_str()) { name } else { "none".into() }
+    if COLORS.contains(&name.as_str()) {
+        name
+    } else {
+        "none".into()
+    }
 }
 
 /// Seconds → milliseconds, treating 0 and absent alike (QLab writes both).
@@ -76,7 +80,11 @@ fn target_ids(cue: &Value) -> Vec<String> {
 }
 
 fn loop_count(cue: &Value) -> u64 {
-    if cue.get("infiniteLoop").and_then(Value::as_bool).unwrap_or(false) {
+    if cue
+        .get("infiniteLoop")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         return u32::MAX as u64;
     }
     let plays = cue.get("playCount").and_then(Value::as_i64).unwrap_or(1);
@@ -89,10 +97,19 @@ fn common(cue: &Value, cue_type: &str) -> Map<String, Value> {
     out.insert("type".into(), json!(cue_type));
     out.insert("cue_type".into(), json!(cue_type));
     out.insert("id".into(), json!(cue_id(cue)));
-    let number = cue.get("number").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let number = cue
+        .get("number")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
     out.insert("number".into(), json!(number));
-    out.insert("name".into(), json!(cue.get("name").and_then(Value::as_str).unwrap_or("")));
-    out.insert("notes".into(), json!(cue.get("notes").and_then(Value::as_str).unwrap_or("")));
+    out.insert(
+        "name".into(),
+        json!(cue.get("name").and_then(Value::as_str).unwrap_or("")),
+    );
+    out.insert(
+        "notes".into(),
+        json!(cue.get("notes").and_then(Value::as_str).unwrap_or("")),
+    );
     out.insert("color".into(), json!(color(cue)));
     out.insert("pre_wait_ms".into(), json!(ms_or_zero(cue, "preWait")));
     out.insert("post_wait_ms".into(), json!(ms_or_zero(cue, "postWait")));
@@ -105,7 +122,11 @@ fn common(cue: &Value, cue_type: &str) -> Map<String, Value> {
 
 /// Append an explanatory line to a cue's notes without losing what is there.
 fn add_note(cue_json: &mut Map<String, Value>, extra: &str) {
-    let existing = cue_json.get("notes").and_then(Value::as_str).unwrap_or("").to_string();
+    let existing = cue_json
+        .get("notes")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let combined = if existing.is_empty() {
         extra.to_string()
     } else {
@@ -138,7 +159,9 @@ pub fn media_path_candidates(cue: &Value) -> Vec<String> {
             out.push(p);
         }
     };
-    let Some(target) = cue.get("fileTarget") else { return Vec::new() };
+    let Some(target) = cue.get("fileTarget") else {
+        return Vec::new();
+    };
     if let Some(rel) = target.get("relativePath").and_then(Value::as_str) {
         push(rel.to_string());
     }
@@ -146,7 +169,10 @@ pub fn media_path_candidates(cue: &Value) -> Vec<String> {
         if let Some(url) = target.get("relative").and_then(Value::as_str) {
             let path = percent_decode(url.strip_prefix("file://").unwrap_or(url));
             // "file://localhost/Users/…" is a valid absolute file URL too.
-            let path = path.strip_prefix("localhost").map(str::to_string).unwrap_or(path);
+            let path = path
+                .strip_prefix("localhost")
+                .map(str::to_string)
+                .unwrap_or(path);
             if is_absolute(&path) {
                 push(relative_from_absolute(&path));
                 push(path);
@@ -163,8 +189,7 @@ pub fn media_path_candidates(cue: &Value) -> Vec<String> {
 }
 
 fn is_absolute(path: &str) -> bool {
-    path.starts_with('/')
-        || path.as_bytes().get(1) == Some(&b':') // C:\…
+    path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') // C:\…
 }
 
 /// Decode `%XX` escapes (NSURL stores "Cue%201.aif"). Invalid escapes and
@@ -197,7 +222,11 @@ fn relative_from_absolute(path: &str) -> String {
             return normalised[index + 1..].to_string();
         }
     }
-    normalised.rsplit('/').next().unwrap_or(&normalised).to_string()
+    normalised
+        .rsplit('/')
+        .next()
+        .unwrap_or(&normalised)
+        .to_string()
 }
 
 // ---------------------------------------------------------------------------
@@ -216,8 +245,14 @@ fn crosspoint(matrix: &Value, row: i64, column: i64) -> Option<f64> {
         if entry.get("row").and_then(Value::as_i64) == Some(row)
             && entry.get("column").and_then(Value::as_i64) == Some(column)
         {
-            let initial = entry.get("initialLevel").and_then(Value::as_f64).unwrap_or(1.0);
-            let trim = entry.get("trimLevel").and_then(Value::as_f64).unwrap_or(1.0);
+            let initial = entry
+                .get("initialLevel")
+                .and_then(Value::as_f64)
+                .unwrap_or(1.0);
+            let trim = entry
+                .get("trimLevel")
+                .and_then(Value::as_f64)
+                .unwrap_or(1.0);
             return Some(initial * trim);
         }
     }
@@ -228,7 +263,9 @@ fn crosspoint(matrix: &Value, row: i64, column: i64) -> Option<f64> {
 /// missing matrix means unity. This is the level a following Fade ramps *from*,
 /// so a wrong value here silently breaks fade-ins.
 pub fn master_db(cue: &Value) -> f64 {
-    let Some(matrix) = cue.get("levels") else { return 0.0 };
+    let Some(matrix) = cue.get("levels") else {
+        return 0.0;
+    };
     match crosspoint(matrix, 0, 0) {
         None => 0.0,
         Some(gain) if gain <= 0.0 => -60.0,
@@ -244,7 +281,11 @@ fn matrix_pan_and_gain(cue: &Value) -> Option<(f64, f64)> {
     let left = crosspoint(matrix, 0, 1)?;
     let right = crosspoint(matrix, 0, 2)?;
     let loudest = left.max(right);
-    let gain_db = if loudest <= 0.0 { -60.0 } else { (20.0 * loudest.log10()).clamp(-60.0, 0.0) };
+    let gain_db = if loudest <= 0.0 {
+        -60.0
+    } else {
+        (20.0 * loudest.log10()).clamp(-60.0, 0.0)
+    };
     Some((pan_from_lr(left, right), gain_db))
 }
 
@@ -269,7 +310,10 @@ pub fn audio(cue: &Value, pan_starts: &std::collections::HashMap<String, f64>) -
     out.insert("end_time_ms".into(), json!(ms(cue, "endTime")));
     out.insert("loop_count".into(), json!(loop_count(cue)));
     out.insert("output_patch_id".into(), Value::Null);
-    out.insert("rate".into(), json!(cue.get("rate").and_then(Value::as_f64).unwrap_or(1.0)));
+    out.insert(
+        "rate".into(),
+        json!(cue.get("rate").and_then(Value::as_f64).unwrap_or(1.0)),
+    );
     Value::Object(out)
 }
 
@@ -279,7 +323,10 @@ pub fn video(cue: &Value) -> Value {
     // A video's audio level lives in the same matrix as an Audio cue's; it was
     // previously forced to unity, so a muted QLab video played at full volume.
     let output_gain_db = matrix_pan_and_gain(cue).map(|(_, g)| g).unwrap_or(0.0);
-    out.insert("volume_db".into(), json!((master_db(cue) + output_gain_db).max(-60.0)));
+    out.insert(
+        "volume_db".into(),
+        json!((master_db(cue) + output_gain_db).max(-60.0)),
+    );
     out.insert("start_time_ms".into(), json!(ms(cue, "startTime")));
     out.insert("end_time_ms".into(), json!(ms(cue, "endTime")));
     out.insert("loop_count".into(), json!(loop_count(cue)));
@@ -297,8 +344,10 @@ pub fn camera(cue: &Value, patches: &Patches) -> Value {
     if !device.is_empty() {
         add_note(
             &mut out,
-            &format!("[QLab camera patch: \"{device}\" — a macOS capture device name; \
-                      re-pick the camera on Windows or Linux]"),
+            &format!(
+                "[QLab camera patch: \"{device}\" — a macOS capture device name; \
+                      re-pick the camera on Windows or Linux]"
+            ),
         );
     }
     Value::Object(out)
@@ -312,7 +361,10 @@ pub fn memo(cue: &Value, text: &str) -> Value {
 
 pub fn wait(cue: &Value) -> Value {
     let mut out = common(cue, "wait");
-    out.insert("wait_duration_ms".into(), json!(ms_or_zero(cue, "duration")));
+    out.insert(
+        "wait_duration_ms".into(),
+        json!(ms_or_zero(cue, "duration")),
+    );
     Value::Object(out)
 }
 
@@ -333,7 +385,10 @@ fn flag(v: &Value) -> Option<bool> {
     match v {
         Value::Bool(b) => Some(*b),
         Value::Number(n) => n.as_i64().map(|i| i != 0),
-        Value::String(s) => Some(matches!(s.to_lowercase().as_str(), "enabled" | "on" | "true" | "yes" | "1")),
+        Value::String(s) => Some(matches!(
+            s.to_lowercase().as_str(),
+            "enabled" | "on" | "true" | "yes" | "1"
+        )),
         _ => None,
     }
 }
@@ -351,7 +406,10 @@ pub fn midi_trigger(cue: &Value) -> Option<Value> {
     if enabled == Some(false) {
         return None;
     }
-    let command = first_key(cue, &["midiCommand", "midiTriggerCommand", "midiTriggerStatus"])?;
+    let command = first_key(
+        cue,
+        &["midiCommand", "midiTriggerCommand", "midiTriggerStatus"],
+    )?;
     let kind = match command {
         Value::String(s) => match s.to_lowercase().replace([' ', '-'], "_").as_str() {
             "note_on" => "note_on",
@@ -377,16 +435,43 @@ pub fn midi_trigger(cue: &Value) -> Option<Value> {
             }
         }
     };
-    if enabled.is_none() && first_key(cue, &["midiByteOne", "midiByte1", "midiTriggerByte1", "midiTriggerByteOne"]).is_none() {
+    if enabled.is_none()
+        && first_key(
+            cue,
+            &[
+                "midiByteOne",
+                "midiByte1",
+                "midiTriggerByte1",
+                "midiTriggerByteOne",
+            ],
+        )
+        .is_none()
+    {
         // A bare default command with no flag and no data is not a trigger.
         return None;
     }
-    let data1 = int_key(cue, &["midiByteOne", "midiByte1", "midiTriggerByte1", "midiTriggerByteOne"])
-        .unwrap_or(0)
-        .clamp(0, 127);
+    let data1 = int_key(
+        cue,
+        &[
+            "midiByteOne",
+            "midiByte1",
+            "midiTriggerByte1",
+            "midiTriggerByteOne",
+        ],
+    )
+    .unwrap_or(0)
+    .clamp(0, 127);
     let data2 = match kind {
-        "control_change" => int_key(cue, &["midiByteTwo", "midiByte2", "midiTriggerByte2", "midiTriggerByteTwo"])
-            .map(|v| v.clamp(0, 127)),
+        "control_change" => int_key(
+            cue,
+            &[
+                "midiByteTwo",
+                "midiByte2",
+                "midiTriggerByte2",
+                "midiTriggerByteTwo",
+            ],
+        )
+        .map(|v| v.clamp(0, 127)),
         _ => None,
     };
     let channel = match int_key(cue, &["midiTriggerChannel", "midiChannel"]).unwrap_or(0) {
@@ -398,9 +483,23 @@ pub fn midi_trigger(cue: &Value) -> Option<Value> {
 
 /// Keys Cued keeps for itself (mirrors `src/lib/hotkeys.ts`).
 const RESERVED_HOTKEYS: [&str; 17] = [
-    "Space", "Escape", "Enter", "Tab", "Backspace", "Delete",
-    "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
-    "S", "P", "[", "]", "F5", "F9", " ",
+    "Space",
+    "Escape",
+    "Enter",
+    "Tab",
+    "Backspace",
+    "Delete",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "S",
+    "P",
+    "[",
+    "]",
+    "F5",
+    "F9",
+    " ",
 ];
 
 /// The cue's hotkey trigger as a Cued combo ("Shift+A", "F1"), or an
@@ -410,14 +509,34 @@ pub fn hotkey(cue: &Value) -> Option<Result<String, String>> {
     if enabled == Some(false) {
         return None;
     }
-    let raw = ["hotkey", "hotkeyString", "hotkeyCharacter", "hotkeyCharacters", "keyEquivalent", "triggerKey"]
-        .iter()
-        .find_map(|k| cue.get(*k).and_then(Value::as_str))
-        .filter(|s| !s.is_empty())?;
-    let mods = int_key(cue, &["hotkeyModifiers", "hotkeyModifierFlags", "keyEquivalentModifierMask", "modifierFlags"])
-        .unwrap_or(0);
+    let raw = [
+        "hotkey",
+        "hotkeyString",
+        "hotkeyCharacter",
+        "hotkeyCharacters",
+        "keyEquivalent",
+        "triggerKey",
+    ]
+    .iter()
+    .find_map(|k| cue.get(*k).and_then(Value::as_str))
+    .filter(|s| !s.is_empty())?;
+    let mods = int_key(
+        cue,
+        &[
+            "hotkeyModifiers",
+            "hotkeyModifierFlags",
+            "keyEquivalentModifierMask",
+            "modifierFlags",
+        ],
+    )
+    .unwrap_or(0);
     // NSEvent modifier flags.
-    let (shift, ctrl, alt, cmd) = (mods & (1 << 17) != 0, mods & (1 << 18) != 0, mods & (1 << 19) != 0, mods & (1 << 20) != 0);
+    let (shift, ctrl, alt, cmd) = (
+        mods & (1 << 17) != 0,
+        mods & (1 << 18) != 0,
+        mods & (1 << 19) != 0,
+        mods & (1 << 20) != 0,
+    );
     let mut chars = raw.chars();
     let first = chars.next()?;
     let key = if chars.next().is_none() {
@@ -443,8 +562,12 @@ pub fn hotkey(cue: &Value) -> Option<Result<String, String>> {
         )));
     }
     let mut combo = Vec::new();
-    if alt { combo.push("Alt".to_string()); }
-    if shift { combo.push("Shift".to_string()); }
+    if alt {
+        combo.push("Alt".to_string());
+    }
+    if shift {
+        combo.push("Shift".to_string());
+    }
     combo.push(key.clone());
     let combo = combo.join("+");
     if !combo.contains('+') && RESERVED_HOTKEYS.contains(&combo.as_str()) {
@@ -459,11 +582,17 @@ pub fn hotkey(cue: &Value) -> Option<Result<String, String>> {
 pub fn collect_numbers(cue: &Value, out: &mut std::collections::HashMap<String, String>) {
     if let (Some(id), Some(number)) = (
         cue.get("uniqueID").and_then(Value::as_str),
-        cue.get("number").and_then(Value::as_str).filter(|s| !s.is_empty()),
+        cue.get("number")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty()),
     ) {
         out.insert(normalise_id(id), number.to_string());
     }
-    for child in cue.get("cues").and_then(Value::as_array).unwrap_or(&Vec::new()) {
+    for child in cue
+        .get("cues")
+        .and_then(Value::as_array)
+        .unwrap_or(&Vec::new())
+    {
         collect_numbers(child, out);
     }
 }
@@ -483,8 +612,12 @@ pub fn target(cue: &Value, numbers: &std::collections::HashMap<String, String>) 
 
     let retargeted_number = retargeted.first().and_then(|id| numbers.get(id)).cloned();
     let id_keys = [
-        "newTargetUniqueID", "newCueTargetUniqueID", "targetTargetUniqueID",
-        "targetCueTargetUniqueID", "retargetUniqueID", "newTargetID",
+        "newTargetUniqueID",
+        "newCueTargetUniqueID",
+        "targetTargetUniqueID",
+        "targetCueTargetUniqueID",
+        "retargetUniqueID",
+        "newTargetID",
     ];
     let new_id = id_keys
         .iter()
@@ -493,12 +626,17 @@ pub fn target(cue: &Value, numbers: &std::collections::HashMap<String, String>) 
         .map(normalise_id)
         .filter(|id| !retargeted.contains(id));
     // QLab's AppleScript calls it `assigned number`.
-    let new_number = ["assignedNumber", "assignedCueNumber", "newTargetCueNumber", "targetCueNumber"]
-        .iter()
-        .filter_map(|k| cue.get(*k).and_then(Value::as_str))
-        .find(|s| !s.is_empty())
-        .filter(|n| Some(*n) != retargeted_number.as_deref())
-        .map(str::to_string);
+    let new_number = [
+        "assignedNumber",
+        "assignedCueNumber",
+        "newTargetCueNumber",
+        "targetCueNumber",
+    ]
+    .iter()
+    .filter_map(|k| cue.get(*k).and_then(Value::as_str))
+    .find(|s| !s.is_empty())
+    .filter(|n| Some(*n) != retargeted_number.as_deref())
+    .map(str::to_string);
 
     let (ids, nums) = match (new_id, new_number) {
         (Some(id), _) => {
@@ -513,7 +651,10 @@ pub fn target(cue: &Value, numbers: &std::collections::HashMap<String, String>) 
     out.insert("new_target_cue_ids".into(), json!(ids));
     out.insert("new_target_cue_numbers".into(), json!(nums));
     if !resolved {
-        add_note(&mut out, "[QLab Target cue: the new target could not be read — set it in the Inspector]");
+        add_note(
+            &mut out,
+            "[QLab Target cue: the new target could not be read — set it in the Inspector]",
+        );
     }
     (Value::Object(out), resolved)
 }
@@ -531,12 +672,18 @@ pub fn light(cue: &Value, targets: Vec<Value>, text: &str, skipped: &[String]) -
         .filter(|k| matches!(*k, "linear" | "s_curve" | "exponential"))
         .unwrap_or("s_curve")
         .to_string();
-    out.insert("fade".into(), json!({ "duration_ms": ms_or_zero(cue, "duration"), "curve": curve }));
+    out.insert(
+        "fade".into(),
+        json!({ "duration_ms": ms_or_zero(cue, "duration"), "curve": curve }),
+    );
     if !text.trim().is_empty() {
         add_note(&mut out, &format!("[QLab light commands]\n{}", text.trim()));
     }
     if !skipped.is_empty() {
-        add_note(&mut out, &format!("[Not translated]\n{}", skipped.join("\n")));
+        add_note(
+            &mut out,
+            &format!("[Not translated]\n{}", skipped.join("\n")),
+        );
     }
     Value::Object(out)
 }
@@ -556,7 +703,10 @@ pub fn devamp(cue: &Value) -> Value {
     out.insert("target_cue_numbers".into(), json!(Vec::<String>::new()));
     out.insert(
         "stop_at_end".into(),
-        json!(cue.get("stopTargetWhenDone").and_then(Value::as_bool).unwrap_or(false)),
+        json!(cue
+            .get("stopTargetWhenDone")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)),
     );
     Value::Object(out)
 }
@@ -628,7 +778,12 @@ fn osc_tokens(raw: &str) -> Vec<(String, bool)> {
 
 pub fn osc(cue: &Value, patches: &Patches) -> Value {
     let mut out = common(cue, "osc");
-    let raw = cue.get("oscString").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let raw = cue
+        .get("oscString")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let patch_id = patches.osc_patch(cue.get("networkPatchID").and_then(Value::as_str));
     let tokens = osc_tokens(&raw);
     let mut parts = tokens.iter();
@@ -643,8 +798,15 @@ pub fn osc(cue: &Value, patches: &Patches) -> Value {
         None => json!([]),
     };
     // Not trimmed: a trailing CR/LF is often part of a device's text protocol.
-    let text = cue.get("plainTextString").and_then(Value::as_str).unwrap_or("");
-    let hex = cue.get("hexCodesString").and_then(Value::as_str).unwrap_or("").trim();
+    let text = cue
+        .get("plainTextString")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let hex = cue
+        .get("hexCodesString")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     // A QLab Network cue sends exactly one kind of payload. With no OSC string,
     // a plain-text or hex payload is the message — import it as a raw UDP
     // datagram to the same patch instead of dropping it.
@@ -684,7 +846,8 @@ fn midi_message_type(status: i64) -> Option<&'static str> {
 /// First of several candidate keys that is present. QLab's OSC dictionary
 /// names these properties; the archive keys are tried under both spellings.
 fn first_key<'a>(cue: &'a Value, keys: &[&str]) -> Option<&'a Value> {
-    keys.iter().find_map(|k| cue.get(*k).filter(|v| !v.is_null()))
+    keys.iter()
+        .find_map(|k| cue.get(*k).filter(|v| !v.is_null()))
 }
 
 fn int_key(cue: &Value, keys: &[&str]) -> Option<i64> {
@@ -722,26 +885,65 @@ pub fn midi(cue: &Value, patches: &Patches) -> Value {
     match int_key(cue, &["messageType", "midiMessageType"]).unwrap_or(1) {
         2 => {
             let mut m = midi_base(port, "msc", channel);
-            m.insert("msc_device_id".into(),
-                json!(int_key(cue, &["deviceID", "mscDeviceID", "deviceId"]).unwrap_or(0).clamp(0, 127)));
-            m.insert("msc_command_format".into(),
-                json!(int_key(cue, &["commandFormat", "mscCommandFormat"]).unwrap_or(1).clamp(0, 127)));
+            m.insert(
+                "msc_device_id".into(),
+                json!(int_key(cue, &["deviceID", "mscDeviceID", "deviceId"])
+                    .unwrap_or(0)
+                    .clamp(0, 127)),
+            );
+            m.insert(
+                "msc_command_format".into(),
+                json!(int_key(cue, &["commandFormat", "mscCommandFormat"])
+                    .unwrap_or(1)
+                    .clamp(0, 127)),
+            );
             let cmd_byte = int_key(cue, &["command", "mscCommand"]).unwrap_or(1);
-            let command = u8::try_from(cmd_byte).ok()
+            let command = u8::try_from(cmd_byte)
+                .ok()
                 .and_then(crate::cue::midi_cue::MscCommand::from_byte);
             if command.is_none() {
-                add_note(&mut out, &format!(
-                    "[QLab MSC command {cmd_byte} (e.g. TIMED_GO / standby / sequence) \
-                     has no Cued equivalent — imported as GO, check it]"));
+                add_note(
+                    &mut out,
+                    &format!(
+                        "[QLab MSC command {cmd_byte} (e.g. TIMED_GO / standby / sequence) \
+                     has no Cued equivalent — imported as GO, check it]"
+                    ),
+                );
             }
-            m.insert("msc_command".into(),
-                json!(command.unwrap_or(crate::cue::midi_cue::MscCommand::Go)));
-            m.insert("msc_q_number".into(), json!(str_key(cue, &["qNumber", "mscQNumber"])));
-            m.insert("msc_q_list".into(), json!(str_key(cue, &["qList", "mscQList"])));
-            m.insert("msc_q_path".into(), json!(str_key(cue, &["qPath", "mscQPath"])));
-            m.insert("msc_macro".into(), json!(int_key(cue, &["macro", "mscMacro"]).unwrap_or(0).clamp(0, 127)));
-            m.insert("msc_control".into(), json!(int_key(cue, &["control", "mscControl"]).unwrap_or(0).clamp(0, 16383)));
-            m.insert("msc_value".into(), json!(int_key(cue, &["value", "mscValue"]).unwrap_or(0).clamp(0, 16383)));
+            m.insert(
+                "msc_command".into(),
+                json!(command.unwrap_or(crate::cue::midi_cue::MscCommand::Go)),
+            );
+            m.insert(
+                "msc_q_number".into(),
+                json!(str_key(cue, &["qNumber", "mscQNumber"])),
+            );
+            m.insert(
+                "msc_q_list".into(),
+                json!(str_key(cue, &["qList", "mscQList"])),
+            );
+            m.insert(
+                "msc_q_path".into(),
+                json!(str_key(cue, &["qPath", "mscQPath"])),
+            );
+            m.insert(
+                "msc_macro".into(),
+                json!(int_key(cue, &["macro", "mscMacro"])
+                    .unwrap_or(0)
+                    .clamp(0, 127)),
+            );
+            m.insert(
+                "msc_control".into(),
+                json!(int_key(cue, &["control", "mscControl"])
+                    .unwrap_or(0)
+                    .clamp(0, 16383)),
+            );
+            m.insert(
+                "msc_value".into(),
+                json!(int_key(cue, &["value", "mscValue"])
+                    .unwrap_or(0)
+                    .clamp(0, 16383)),
+            );
             out.insert("messages".into(), json!([Value::Object(m)]));
             return Value::Object(out);
         }
@@ -749,7 +951,10 @@ pub fn midi(cue: &Value, patches: &Patches) -> Value {
             let hex = str_key(cue, &["sysexMessage", "sysexString", "sysex", "rawString"]);
             let mut m = midi_base(port, "sysex", channel);
             if crate::cue::midi_cue::parse_sysex_hex(&hex).is_none() {
-                add_note(&mut out, "[QLab SysEx message could not be read — re-enter the hex]");
+                add_note(
+                    &mut out,
+                    "[QLab SysEx message could not be read — re-enter the hex]",
+                );
             }
             m.insert("sysex_hex".into(), json!(hex));
             out.insert("messages".into(), json!([Value::Object(m)]));
@@ -799,7 +1004,10 @@ pub fn midi_file(cue: &Value, patches: &Patches) -> Value {
     );
     out.insert(
         "playback_rate".into(),
-        json!(cue.get("playbackRate").and_then(Value::as_f64).unwrap_or(1.0)),
+        json!(cue
+            .get("playbackRate")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0)),
     );
     Value::Object(out)
 }
@@ -814,7 +1022,10 @@ pub fn titles(cue: &Value) -> Value {
         .unwrap_or("Helvetica");
     out.insert(
         "text".into(),
-        json!(cue.get("titlesAttributedString").and_then(Value::as_str).unwrap_or("")),
+        json!(cue
+            .get("titlesAttributedString")
+            .and_then(Value::as_str)
+            .unwrap_or("")),
     );
     out.insert("font".into(), json!(font));
     out.insert("font_size".into(), json!(48));
@@ -826,8 +1037,15 @@ pub fn titles(cue: &Value) -> Value {
 
 pub fn mic(cue: &Value) -> Value {
     let mut out = common(cue, "mic");
-    let count = cue.get("channels").and_then(Value::as_i64).unwrap_or(1).max(1);
-    let offset = cue.get("channelOffset").and_then(Value::as_i64).unwrap_or(0);
+    let count = cue
+        .get("channels")
+        .and_then(Value::as_i64)
+        .unwrap_or(1)
+        .max(1);
+    let offset = cue
+        .get("channelOffset")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     let channels: Vec<i64> = (offset..offset + count).collect();
     out.insert("input_patch_id".into(), Value::Null);
     out.insert("input_channels".into(), json!(channels));
@@ -852,7 +1070,9 @@ pub fn mic(cue: &Value) -> Value {
 
 /// The `live` fade entries a QLab Fade cue actually animates.
 fn live_fade_entries(cue: &Value) -> Vec<&Value> {
-    let Some(entries) = cue.pointer("/fade/entries") else { return Vec::new() };
+    let Some(entries) = cue.pointer("/fade/entries") else {
+        return Vec::new();
+    };
     let values: Vec<&Value> = match entries {
         Value::Object(map) => map.values().collect(),
         Value::Array(items) => items.iter().collect(),
@@ -865,7 +1085,11 @@ fn live_fade_entries(cue: &Value) -> Vec<&Value> {
 }
 
 fn linear_to_db(gain: f64) -> f64 {
-    if gain <= 0.0 { -60.0 } else { (20.0 * gain.log10()).max(-60.0) }
+    if gain <= 0.0 {
+        -60.0
+    } else {
+        (20.0 * gain.log10()).max(-60.0)
+    }
 }
 
 /// Target master level in dB, or `None` when the fade does not touch the
@@ -883,7 +1107,11 @@ fn fade_target_db(cue: &Value) -> Option<f64> {
 /// Cued pan (-1 left … +1 right) from a linear left/right output pair.
 fn pan_from_lr(left: f64, right: f64) -> f64 {
     let total = left + right;
-    if total <= 0.0 { 0.0 } else { ((right - left) / total).clamp(-1.0, 1.0) }
+    if total <= 0.0 {
+        0.0
+    } else {
+        ((right - left) / total).clamp(-1.0, 1.0)
+    }
 }
 
 /// The live row-0 crosspoints on *output* columns, sorted left to right.
@@ -909,7 +1137,10 @@ fn fade_target_pan(cue: &Value) -> Option<f64> {
         return None;
     }
     let value = |e: &Value| e.get("endValue").and_then(Value::as_f64).unwrap_or(0.0);
-    Some(pan_from_lr(value(entries[0]), value(entries[entries.len() - 1])))
+    Some(pan_from_lr(
+        value(entries[0]),
+        value(entries[entries.len() - 1]),
+    ))
 }
 
 /// Starting pan of a QLab pan fade.
@@ -924,7 +1155,10 @@ fn fade_start_pan(cue: &Value) -> Option<f64> {
         return None;
     }
     let value = |e: &Value| e.get("startValue").and_then(Value::as_f64).unwrap_or(0.0);
-    Some(pan_from_lr(value(entries[0]), value(entries[entries.len() - 1])))
+    Some(pan_from_lr(
+        value(entries[0]),
+        value(entries[entries.len() - 1]),
+    ))
 }
 
 /// Walk the cue tree recording each pan fade's start pan against its target,
@@ -937,7 +1171,11 @@ pub fn collect_pan_starts(cue: &Value, out: &mut std::collections::HashMap<Strin
             }
         }
     }
-    for child in cue.get("cues").and_then(Value::as_array).unwrap_or(&Vec::new()) {
+    for child in cue
+        .get("cues")
+        .and_then(Value::as_array)
+        .unwrap_or(&Vec::new())
+    {
         collect_pan_starts(child, out);
     }
 }
@@ -961,7 +1199,10 @@ pub fn fade(cue: &Value, outputs: &VideoOutputs) -> Value {
     out.insert("target_brightness_pct".into(), json!(100.0));
     out.insert("target_pan".into(), json!(target_pan));
     out.insert("fade_volume".into(), json!(target_db.is_some()));
-    out.insert("fade_duration_ms".into(), json!(ms_or_zero(cue, "duration")));
+    out.insert(
+        "fade_duration_ms".into(),
+        json!(ms_or_zero(cue, "duration")),
+    );
     out.insert("fade_curve".into(), json!("s_curve"));
     let (shapes, curve_note) = fade_shapes(cue);
     if let Some(shapes) = shapes {
@@ -972,7 +1213,10 @@ pub fn fade(cue: &Value, outputs: &VideoOutputs) -> Value {
     }
     out.insert(
         "stop_at_end".into(),
-        json!(cue.get("stopTargetWhenDone").and_then(Value::as_bool).unwrap_or(false)),
+        json!(cue
+            .get("stopTargetWhenDone")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)),
     );
     let pictures = geometry::map(cue, outputs);
     if let Some(fades) = pictures.fade_opacity {
@@ -987,8 +1231,16 @@ pub fn fade(cue: &Value, outputs: &VideoOutputs) -> Value {
         add_note(&mut out, note);
     }
     let fades_picture = pictures.fade_opacity == Some(true);
-    if target_db.is_none() && target_pan.is_none() && !moves && !fades_picture && pictures.notes.is_empty() {
-        add_note(&mut out, "[QLab fade with nothing Cued could convert — check its target and settings]");
+    if target_db.is_none()
+        && target_pan.is_none()
+        && !moves
+        && !fades_picture
+        && pictures.notes.is_empty()
+    {
+        add_note(
+            &mut out,
+            "[QLab fade with nothing Cued could convert — check its target and settings]",
+        );
     }
     Value::Object(out)
 }
@@ -1018,10 +1270,18 @@ pub fn fade_shapes(cue: &Value) -> (Option<Value>, Option<String>) {
     let fade = cue.get("fade");
     let find = |keys: &[&str]| -> Option<&Value> {
         keys.iter().find_map(|k| {
-            cue.get(*k).or_else(|| fade.and_then(|f| f.get(*k))).filter(|v| !v.is_null())
+            cue.get(*k)
+                .or_else(|| fade.and_then(|f| f.get(*k)))
+                .filter(|v| !v.is_null())
         })
     };
-    let up_raw = find(&["upShape", "upCurve", "fadeUpShape", "curveShape", "fadeShape"]);
+    let up_raw = find(&[
+        "upShape",
+        "upCurve",
+        "fadeUpShape",
+        "curveShape",
+        "fadeShape",
+    ]);
     let down_raw = find(&["downShape", "downCurve", "fadeDownShape"]);
     if up_raw.is_none() && down_raw.is_none() {
         return (None, None);
@@ -1030,8 +1290,14 @@ pub fn fade_shapes(cue: &Value) -> (Option<Value>, Option<String>) {
     let mut parse = |v: Option<&Value>| v.map(|v| curve_shape(v, &mut notes));
     let up = parse(up_raw);
     let down = parse(down_raw);
-    let locked = find(&["shapesLocked", "curvesLocked", "lockShapes", "lockCurves", "mirrored"])
-        .and_then(Value::as_bool);
+    let locked = find(&[
+        "shapesLocked",
+        "curvesLocked",
+        "lockShapes",
+        "lockCurves",
+        "mirrored",
+    ])
+    .and_then(Value::as_bool);
     let (up, down) = match (up, down) {
         (Some(u), Some(d)) => (u, d),
         (Some(u), None) => (u.clone(), u),
@@ -1040,7 +1306,10 @@ pub fn fade_shapes(cue: &Value) -> (Option<Value>, Option<String>) {
     };
     let mirrored = locked.unwrap_or(up == down);
     let note = (!notes.is_empty()).then(|| notes.join(" "));
-    (Some(json!({ "up": up, "down": down, "mirrored": mirrored })), note)
+    (
+        Some(json!({ "up": up, "down": down, "mirrored": mirrored })),
+        note,
+    )
 }
 
 /// One QLab curve shape → Cued `CurveShape` JSON.
@@ -1067,7 +1336,9 @@ fn curve_shape(raw: &Value, notes: &mut Vec<String>) -> Value {
                 "parametric" => "parametric",
                 "exponential" | "log" | "logarithmic" => "exponential",
                 other => {
-                    notes.push(format!("[QLab curve \"{other}\" not recognised — imported as S-curve]"));
+                    notes.push(format!(
+                        "[QLab curve \"{other}\" not recognised — imported as S-curve]"
+                    ));
                     "s_curve"
                 }
             }
@@ -1075,7 +1346,9 @@ fn curve_shape(raw: &Value, notes: &mut Vec<String>) -> Value {
         Some(Value::Number(n)) if n.as_i64() == Some(0) => "s_curve",
         Some(Value::Number(n)) => {
             if points.is_empty() && intensity.is_none() {
-                notes.push(format!("[QLab curve code {n} is undocumented — imported as S-curve; check the fade]"));
+                notes.push(format!(
+                    "[QLab curve code {n} is undocumented — imported as S-curve; check the fade]"
+                ));
                 "s_curve"
             } else {
                 "parametric"
@@ -1087,7 +1360,11 @@ fn curve_shape(raw: &Value, notes: &mut Vec<String>) -> Value {
         // A point list is a custom curve, whatever the kind code says.
         return json!({ "kind": "linear", "intensity": 0.0, "points": points, "bends": [] });
     }
-    let kind = if kind == "parametric" && intensity.is_none() { "s_curve" } else { kind };
+    let kind = if kind == "parametric" && intensity.is_none() {
+        "s_curve"
+    } else {
+        kind
+    };
     json!({
         "kind": kind,
         "intensity": intensity.unwrap_or(0.0).clamp(-10.0, 10.0),
@@ -1119,7 +1396,10 @@ fn curve_points(raw: &Value) -> Vec<Value> {
     let max_y = pts.iter().map(|p| p.1).fold(0.0_f64, f64::max);
     let sx = if max_x > 1.0 { max_x } else { 1.0 };
     let sy = if max_y > 1.0 { max_y } else { 1.0 };
-    pts.iter_mut().for_each(|p| { p.0 /= sx; p.1 /= sy; });
+    pts.iter_mut().for_each(|p| {
+        p.0 /= sx;
+        p.1 /= sy;
+    });
     pts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     pts.into_iter()
         .filter(|(t, _)| *t > 0.0 && *t < 1.0)
@@ -1159,7 +1439,9 @@ const F53_TICKS_PER_SECOND: f64 = 48_000_000.0;
 /// than real time, so real seconds must be divided by 1.001 to get the label:
 /// 172,972,800,000 ticks = 3603.6 s real = exactly 01:00:00:00 at 29.97.
 pub fn timecode_position(tc: Option<&Value>) -> Value {
-    let Some(tc) = tc else { return default_position() };
+    let Some(tc) = tc else {
+        return default_position();
+    };
     let framerate = tc.get("F53TimecodeFramerate");
     let fps = framerate
         .and_then(|f| f.get("F53FramerateFramesPerSecond"))
@@ -1224,7 +1506,14 @@ pub fn timecode(cue: &Value, patches: &Patches) -> Value {
     let port = patches.midi_port(cue.get("midiPatchID").and_then(Value::as_str));
     let is_ltc = cue.get("outputType").and_then(Value::as_i64).unwrap_or(0) != 0;
     out.insert("tc_type".into(), json!(if is_ltc { "ltc" } else { "mtc" }));
-    out.insert("midi_port".into(), if port.is_empty() { Value::Null } else { json!(port) });
+    out.insert(
+        "midi_port".into(),
+        if port.is_empty() {
+            Value::Null
+        } else {
+            json!(port)
+        },
+    );
     out.insert("output_patch_id".into(), Value::Null);
     out.insert("rate".into(), rate);
     out.insert("start_frame".into(), start);
@@ -1244,7 +1533,10 @@ pub fn unconvertible(cue: &Value, label: &str, detail: &str) -> Value {
         _ => unreachable!("memo always builds an object"),
     };
     let name = cue.get("name").and_then(Value::as_str).unwrap_or("");
-    out.insert("name".into(), json!(format!("[{label}] {name}").trim().to_string()));
+    out.insert(
+        "name".into(),
+        json!(format!("[{label}] {name}").trim().to_string()),
+    );
     if !detail.is_empty() {
         add_note(&mut out, detail);
     }
@@ -1261,8 +1553,14 @@ mod tests {
 
     #[test]
     fn continue_mode_maps_qlabs_integers() {
-        assert_eq!(continue_mode(&json!({ "continueMode": 0 })), "do_not_continue");
-        assert_eq!(continue_mode(&json!({ "continueMode": 1 })), "auto_continue");
+        assert_eq!(
+            continue_mode(&json!({ "continueMode": 0 })),
+            "do_not_continue"
+        );
+        assert_eq!(
+            continue_mode(&json!({ "continueMode": 1 })),
+            "auto_continue"
+        );
         assert_eq!(continue_mode(&json!({ "continueMode": 2 })), "auto_follow");
         assert_eq!(continue_mode(&json!({})), "do_not_continue");
     }
@@ -1286,7 +1584,10 @@ mod tests {
 
     #[test]
     fn infinite_loop_becomes_the_sentinel() {
-        assert_eq!(loop_count(&json!({ "infiniteLoop": true })), u32::MAX as u64);
+        assert_eq!(
+            loop_count(&json!({ "infiniteLoop": true })),
+            u32::MAX as u64
+        );
         assert_eq!(loop_count(&json!({ "playCount": 3 })), 2);
         assert_eq!(loop_count(&json!({})), 0);
     }
@@ -1316,7 +1617,10 @@ mod tests {
         let out = audio(&cue, &Default::default());
         assert_eq!(out["pan"], json!(1.0), "left muted = hard right");
         let vol = out["volume_db"].as_f64().unwrap();
-        assert!((vol + 6.02).abs() < 0.01, "both outputs at most -6 dB, got {vol}");
+        assert!(
+            (vol + 6.02).abs() < 0.01,
+            "both outputs at most -6 dB, got {vol}"
+        );
     }
 
     #[test]
@@ -1334,7 +1638,8 @@ mod tests {
 
     #[test]
     fn a_qlab4_nsurl_gives_a_path_too() {
-        let cue = json!({ "fileTarget": { "__class__": "NSURL", "relative": "file://video/A.mov" } });
+        let cue =
+            json!({ "fileTarget": { "__class__": "NSURL", "relative": "file://video/A.mov" } });
         assert_eq!(media_path(&cue).as_deref(), Some("video/A.mov"));
     }
 
@@ -1350,7 +1655,10 @@ mod tests {
             "relative": "file:///Users/me/Sounds/audio/Rain%20loop.wav" } });
         assert_eq!(
             media_path_candidates(&cue),
-            vec!["audio/Rain loop.wav".to_string(), "/Users/me/Sounds/audio/Rain loop.wav".to_string()]
+            vec![
+                "audio/Rain loop.wav".to_string(),
+                "/Users/me/Sounds/audio/Rain loop.wav".to_string()
+            ]
         );
     }
 
@@ -1378,12 +1686,18 @@ mod tests {
         assert_eq!(message["address"], json!("/cue/1/go"));
         assert_eq!(message["args"][0], json!({ "type": "int", "value": 2 }));
         assert_eq!(message["args"][1], json!({ "type": "float", "value": 0.5 }));
-        assert_eq!(message["args"][2], json!({ "type": "str", "value": "hello" }));
+        assert_eq!(
+            message["args"][2],
+            json!({ "type": "str", "value": "hello" })
+        );
     }
 
     #[test]
     fn quoted_osc_arguments_stay_whole_strings() {
-        let out = osc(&json!({ "oscString": r#"/say "hello world" "42" 7"# }), &Patches::default());
+        let out = osc(
+            &json!({ "oscString": r#"/say "hello world" "42" 7"# }),
+            &Patches::default(),
+        );
         let args = &out["messages"][0]["args"];
         assert_eq!(args[0], json!({ "type": "str", "value": "hello world" }));
         assert_eq!(args[1], json!({ "type": "str", "value": "42" }));
@@ -1392,7 +1706,10 @@ mod tests {
 
     #[test]
     fn a_plain_text_network_cue_becomes_a_udp_message() {
-        let out = osc(&json!({ "oscString": "", "plainTextString": "PWR ON\\r" }), &Patches::default());
+        let out = osc(
+            &json!({ "oscString": "", "plainTextString": "PWR ON\\r" }),
+            &Patches::default(),
+        );
         let m = &out["messages"][0];
         assert_eq!(m["kind"], json!("udp_text"));
         assert_eq!(m["payload"], json!("PWR ON\\r"));
@@ -1419,12 +1736,18 @@ mod tests {
     fn an_unsupported_midi_type_is_reported_not_faked() {
         let out = midi(&json!({ "status": 9 }), &Patches::default());
         assert_eq!(out["messages"], json!([]));
-        assert!(out["notes"].as_str().unwrap().contains("no Cued equivalent"));
+        assert!(out["notes"]
+            .as_str()
+            .unwrap()
+            .contains("no Cued equivalent"));
     }
 
     #[test]
     fn a_pitch_bend_uses_the_14_bit_combo() {
-        let out = midi(&json!({ "status": 6, "byteCombo": 16383 }), &Patches::default());
+        let out = midi(
+            &json!({ "status": 6, "byteCombo": 16383 }),
+            &Patches::default(),
+        );
         assert_eq!(out["messages"][0]["message_type"], json!("pitch_bend"));
         assert_eq!(out["messages"][0]["bend"], json!(8191));
     }
@@ -1447,7 +1770,10 @@ mod tests {
 
     #[test]
     fn a_sysex_cue_keeps_its_hex() {
-        let out = midi(&json!({ "messageType": 3, "sysexMessage": "F0 43 10 F7" }), &Patches::default());
+        let out = midi(
+            &json!({ "messageType": 3, "sysexMessage": "F0 43 10 F7" }),
+            &Patches::default(),
+        );
         assert_eq!(out["messages"][0]["sysex_hex"], json!("F0 43 10 F7"));
         assert!(out["notes"].as_str().unwrap_or("").is_empty());
     }
@@ -1464,7 +1790,10 @@ mod tests {
             },
         });
         let pos = timecode_position(Some(&tc));
-        assert_eq!(pos, json!({ "h": 1, "m": 0, "s": 0, "f": 0, "rate": "29.97" }));
+        assert_eq!(
+            pos,
+            json!({ "h": 1, "m": 0, "s": 0, "f": 0, "rate": "29.97" })
+        );
     }
 
     #[test]
@@ -1479,7 +1808,10 @@ mod tests {
             },
         });
         let pos = timecode_position(Some(&tc));
-        assert_eq!(pos, json!({ "h": 1, "m": 0, "s": 0, "f": 0, "rate": "29.97df" }));
+        assert_eq!(
+            pos,
+            json!({ "h": 1, "m": 0, "s": 0, "f": 0, "rate": "29.97df" })
+        );
     }
 
     #[test]
@@ -1493,7 +1825,10 @@ mod tests {
             },
         });
         let pos = timecode_position(Some(&tc));
-        assert_eq!(pos, json!({ "h": 0, "m": 1, "s": 30, "f": 0, "rate": "25" }));
+        assert_eq!(
+            pos,
+            json!({ "h": 0, "m": 1, "s": 30, "f": 0, "rate": "25" })
+        );
     }
 
     #[test]
@@ -1511,7 +1846,10 @@ mod tests {
         let mut numbers = std::collections::HashMap::new();
         numbers.insert(a.to_string(), "5".to_string());
         numbers.insert(b.to_string(), "9".to_string());
-        let (out, ok) = target(&json!({ "cueTargetUniqueID": a, "newTargetUniqueID": b }), &numbers);
+        let (out, ok) = target(
+            &json!({ "cueTargetUniqueID": a, "newTargetUniqueID": b }),
+            &numbers,
+        );
         assert!(ok);
         assert_eq!(out["cue_type"], json!("target"));
         assert_eq!(out["target_cue_ids"], json!([a]));
@@ -1524,10 +1862,16 @@ mod tests {
         let a = "11111111-1111-1111-1111-111111111111";
         let mut numbers = std::collections::HashMap::new();
         numbers.insert(a.to_string(), "5".to_string());
-        let (out, ok) = target(&json!({ "cueTargetUniqueID": a, "targetCueNumber": "5" }), &numbers);
+        let (out, ok) = target(
+            &json!({ "cueTargetUniqueID": a, "targetCueNumber": "5" }),
+            &numbers,
+        );
         assert!(!ok, "\"5\" is the retargeted cue itself");
         assert_eq!(out["new_target_cue_numbers"], json!([]));
-        let (out, ok) = target(&json!({ "cueTargetUniqueID": a, "targetCueNumber": "7" }), &numbers);
+        let (out, ok) = target(
+            &json!({ "cueTargetUniqueID": a, "targetCueNumber": "7" }),
+            &numbers,
+        );
         assert!(ok);
         assert_eq!(out["new_target_cue_numbers"], json!(["7"]));
     }
@@ -1544,7 +1888,11 @@ mod tests {
         let (s, _) = fade_shapes(&json!({ "fade": { "upShape": {
             "type": 3, "points": ["{0.5, 0.25}", "{0, 0}", "{1, 1}"] } } }));
         let s = s.unwrap();
-        assert_eq!(s["up"]["kind"], json!("linear"), "points make a custom curve");
+        assert_eq!(
+            s["up"]["kind"],
+            json!("linear"),
+            "points make a custom curve"
+        );
         assert_eq!(s["up"]["points"], json!([{ "t": 0.5, "v": 0.25 }]));
         assert_eq!(s["mirrored"], json!(true), "one shape given → locked");
 
@@ -1553,14 +1901,19 @@ mod tests {
 
         let (s, n) = fade_shapes(&json!({ "upShape": 7 }));
         assert_eq!(s.unwrap()["up"]["kind"], json!("s_curve"));
-        assert!(n.unwrap().contains("undocumented"), "unknown codes are flagged, not guessed");
+        assert!(
+            n.unwrap().contains("undocumented"),
+            "unknown codes are flagged, not guessed"
+        );
 
         assert!(fade_shapes(&json!({})).0.is_none());
     }
 
     #[test]
     fn imported_fade_shapes_load_into_a_real_fade_cue() {
-        let shapes = fade_shapes(&json!({ "upShape": { "points": [[0.25, 0.75]] } })).0.unwrap();
+        let shapes = fade_shapes(&json!({ "upShape": { "points": [[0.25, 0.75]] } }))
+            .0
+            .unwrap();
         let parsed: crate::cue::curve::FadeShapes = serde_json::from_value(shapes).unwrap();
         assert!((parsed.up.sample(0.25) - 0.75).abs() < 1e-9);
     }
@@ -1568,39 +1921,68 @@ mod tests {
     #[test]
     fn midi_triggers_import_in_cueds_shape() {
         let t = midi_trigger(&json!({ "midiTrigger": true, "midiCommand": 1,
-            "midiByteOne": 60, "midiByteTwo": 100, "midiTriggerChannel": -1 })).unwrap();
-        assert_eq!(t, json!({ "message_type": "note_on", "channel": 0, "data1": 60, "data2": null }));
+            "midiByteOne": 60, "midiByteTwo": 100, "midiTriggerChannel": -1 }))
+        .unwrap();
+        assert_eq!(
+            t,
+            json!({ "message_type": "note_on", "channel": 0, "data1": 60, "data2": null })
+        );
         let parsed: crate::engine::midi_trigger::MidiTrigger = serde_json::from_value(t).unwrap();
         assert!(parsed.matches(&[0x95, 60, 1]), "any channel, any velocity");
 
         let cc = midi_trigger(&json!({ "midiTrigger": 1, "midiCommand": 0xB0,
-            "midiByteOne": 64, "midiByteTwo": 127, "midiTriggerChannel": 3 })).unwrap();
+            "midiByteOne": 64, "midiByteTwo": 127, "midiTriggerChannel": 3 }))
+        .unwrap();
         assert_eq!(cc["message_type"], json!("control_change"));
         assert_eq!(cc["data2"], json!(127));
         assert_eq!(cc["channel"], json!(3));
 
-        assert!(midi_trigger(&json!({ "midiTrigger": false, "midiCommand": 1, "midiByteOne": 1 })).is_none());
-        assert!(midi_trigger(&json!({ "midiTrigger": true, "midiCommand": 6, "midiByteOne": 1 })).is_none(),
-            "pitch bend cannot trigger");
+        assert!(
+            midi_trigger(&json!({ "midiTrigger": false, "midiCommand": 1, "midiByteOne": 1 }))
+                .is_none()
+        );
+        assert!(
+            midi_trigger(&json!({ "midiTrigger": true, "midiCommand": 6, "midiByteOne": 1 }))
+                .is_none(),
+            "pitch bend cannot trigger"
+        );
         assert!(midi_trigger(&json!({})).is_none());
     }
 
     #[test]
     fn hotkeys_import_and_protect_the_transport() {
-        assert_eq!(hotkey(&json!({ "hotkeyTrigger": true, "hotkey": "a" })), Some(Ok("A".into())));
+        assert_eq!(
+            hotkey(&json!({ "hotkeyTrigger": true, "hotkey": "a" })),
+            Some(Ok("A".into()))
+        );
         assert_eq!(
             hotkey(&json!({ "hotkey": "a", "hotkeyModifiers": (1 << 17) | (1 << 19) })),
             Some(Ok("Alt+Shift+A".into()))
         );
-        assert_eq!(hotkey(&json!({ "hotkey": "\u{F705}" })), Some(Ok("F2".into())));
-        assert!(matches!(hotkey(&json!({ "hotkey": " " })), Some(Err(_))), "Space is GO");
-        assert!(matches!(hotkey(&json!({ "hotkey": "x", "hotkeyModifiers": 1 << 20 })), Some(Err(_))));
-        assert_eq!(hotkey(&json!({ "hotkeyTrigger": false, "hotkey": "a" })), None);
+        assert_eq!(
+            hotkey(&json!({ "hotkey": "\u{F705}" })),
+            Some(Ok("F2".into()))
+        );
+        assert!(
+            matches!(hotkey(&json!({ "hotkey": " " })), Some(Err(_))),
+            "Space is GO"
+        );
+        assert!(matches!(
+            hotkey(&json!({ "hotkey": "x", "hotkeyModifiers": 1 << 20 })),
+            Some(Err(_))
+        ));
+        assert_eq!(
+            hotkey(&json!({ "hotkeyTrigger": false, "hotkey": "a" })),
+            None
+        );
         assert_eq!(hotkey(&json!({})), None);
     }
 
     #[test]
     fn wait_seconds_become_milliseconds() {
-        assert_eq!(wait(&json!({ "duration": 1.5 }))["wait_duration_ms"], json!(1500));
+        assert_eq!(
+            wait(&json!({ "duration": 1.5 }))["wait_duration_ms"],
+            json!(1500)
+        );
     }
 }

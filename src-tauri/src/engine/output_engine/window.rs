@@ -80,7 +80,9 @@ mod winit_backend {
 
     impl NativeWindow {
         pub(in crate::engine::output_engine) fn new() -> Self {
-            Self { window: Mutex::new(None) }
+            Self {
+                window: Mutex::new(None),
+            }
         }
 
         fn get(&self) -> Option<Arc<Window>> {
@@ -108,10 +110,16 @@ mod winit_backend {
         /// Close the window for good (its output is being destroyed).  The
         /// last reference is dropped on the event-loop thread, which owns it.
         pub(in crate::engine::output_engine) fn destroy(&self) {
-            let Some(window) = self.window.lock().ok().and_then(|mut w| w.take()) else { return };
+            let Some(window) = self.window.lock().ok().and_then(|mut w| w.take()) else {
+                return;
+            };
             window.set_visible(false);
             let proxy = LOOP_PROXY.lock().ok().and_then(|p| p.clone());
-            let sent = proxy.is_some_and(|proxy| proxy.send_event(UserEvent::DestroyWindow { window }).is_ok());
+            let sent = proxy.is_some_and(|proxy| {
+                proxy
+                    .send_event(UserEvent::DestroyWindow { window })
+                    .is_ok()
+            });
             if !sent {
                 log::warn!("[window] output event loop gone — window dropped off its thread");
             }
@@ -275,11 +283,26 @@ mod winit_backend {
 
             let result = (|| -> Result<(Arc<Window>, SendableHandles)> {
                 let window = Arc::new(
-                    el.create_window(attrs).map_err(|e| anyhow!("create_window: {e}"))?,
+                    el.create_window(attrs)
+                        .map_err(|e| anyhow!("create_window: {e}"))?,
                 );
-                let rwh = window.window_handle().map_err(|e| anyhow!("window_handle: {e}"))?.as_raw();
-                let rdh = el.display_handle().map_err(|e| anyhow!("display_handle: {e}"))?.as_raw();
-                Ok((window, SendableHandles { rwh, rdh, width: 1920, height: 1080 }))
+                let rwh = window
+                    .window_handle()
+                    .map_err(|e| anyhow!("window_handle: {e}"))?
+                    .as_raw();
+                let rdh = el
+                    .display_handle()
+                    .map_err(|e| anyhow!("display_handle: {e}"))?
+                    .as_raw();
+                Ok((
+                    window,
+                    SendableHandles {
+                        rwh,
+                        rdh,
+                        width: 1920,
+                        height: 1080,
+                    },
+                ))
             })();
 
             match result {
@@ -334,7 +357,9 @@ mod winit_backend {
                 self.modifiers = m.state();
                 return;
             }
-            let Some(ctx) = self.windows.get_mut(&id) else { return };
+            let Some(ctx) = self.windows.get_mut(&id) else {
+                return;
+            };
             let window = Arc::clone(&ctx.window);
             match event {
                 WindowEvent::CloseRequested => {
@@ -345,7 +370,11 @@ mod winit_backend {
                     ctx.output.set_surface_size(size.width, size.height);
                 }
 
-                WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
+                WindowEvent::KeyboardInput {
+                    event,
+                    is_synthetic,
+                    ..
+                } => {
                     // The output window would swallow these otherwise — GO / panic
                     // must keep working while the operator has it focused. Forward
                     // to the main webview, which replays them into the regular
@@ -476,7 +505,8 @@ mod winit_backend {
             use winit::platform::x11::EventLoopBuilderExtX11;
             b.with_any_thread(true).with_x11();
             log::info!("[render] output window backend: X11/XWayland (default)");
-            b.build().map_err(|e| anyhow!("EventLoop (Linux/XWayland): {e}"))
+            b.build()
+                .map_err(|e| anyhow!("EventLoop (Linux/XWayland): {e}"))
         } else {
             use winit::platform::wayland::EventLoopBuilderExtWayland;
             EventLoopBuilderExtWayland::with_any_thread(&mut b, true);
@@ -491,7 +521,8 @@ mod winit_backend {
                      Install the 'libxkbcommon-x11-0' package to enable the smoother XWayland path."
                 );
             }
-            b.build().map_err(|e| anyhow!("EventLoop (Linux/Wayland): {e}"))
+            b.build()
+                .map_err(|e| anyhow!("EventLoop (Linux/Wayland): {e}"))
         }
     }
 
@@ -500,7 +531,9 @@ mod winit_backend {
 
     /// Start the event-loop thread on first use and return its proxy.
     fn event_loop_proxy(app_handle: &tauri::AppHandle) -> Result<EventLoopProxy<UserEvent>> {
-        let mut guard = LOOP_PROXY.lock().map_err(|_| anyhow!("window loop lock poisoned"))?;
+        let mut guard = LOOP_PROXY
+            .lock()
+            .map_err(|_| anyhow!("window loop lock poisoned"))?;
         if let Some(proxy) = guard.as_ref() {
             return Ok(proxy.clone());
         }
@@ -555,7 +588,10 @@ mod winit_backend {
         let proxy = event_loop_proxy(app_handle)?;
         let (reply, answer) = channel();
         proxy
-            .send_event(UserEvent::CreateWindow { output: Arc::clone(output), reply })
+            .send_event(UserEvent::CreateWindow {
+                output: Arc::clone(output),
+                reply,
+            })
             .map_err(|_| anyhow!("output window loop is gone"))?;
         answer
             .recv()
@@ -603,9 +639,18 @@ mod winit_backend {
         fn resize_direction_picks_corners_before_edges() {
             let size = PhysicalSize::new(800, 600);
             let dir = |x, y| resize_direction(PhysicalPosition::new(x, y), size, 8.0);
-            assert!(matches!(dir(2.0, 2.0), Some(winit::window::ResizeDirection::NorthWest)));
-            assert!(matches!(dir(798.0, 598.0), Some(winit::window::ResizeDirection::SouthEast)));
-            assert!(matches!(dir(400.0, 2.0), Some(winit::window::ResizeDirection::North)));
+            assert!(matches!(
+                dir(2.0, 2.0),
+                Some(winit::window::ResizeDirection::NorthWest)
+            ));
+            assert!(matches!(
+                dir(798.0, 598.0),
+                Some(winit::window::ResizeDirection::SouthEast)
+            ));
+            assert!(matches!(
+                dir(400.0, 2.0),
+                Some(winit::window::ResizeDirection::North)
+            ));
             assert!(dir(400.0, 300.0).is_none());
         }
     }

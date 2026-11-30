@@ -69,7 +69,11 @@ impl OscMessage {
             }
             NetMessageKind::UdpText => {
                 let bytes = unescape_text(&self.payload);
-                if bytes.is_empty() { Err(NetMessageError::Empty) } else { Ok(bytes) }
+                if bytes.is_empty() {
+                    Err(NetMessageError::Empty)
+                } else {
+                    Ok(bytes)
+                }
             }
             NetMessageKind::UdpHex => parse_hex(&self.payload),
         }
@@ -187,7 +191,12 @@ mod tests {
         let msg = OscMessage {
             patch_id: Uuid::nil(),
             address: "/test/addr".to_string(),
-            args: vec![OscArg::Int(1), OscArg::Float(2.0), OscArg::Str("x".into()), OscArg::Bool(false)],
+            args: vec![
+                OscArg::Int(1),
+                OscArg::Float(2.0),
+                OscArg::Str("x".into()),
+                OscArg::Bool(false),
+            ],
             ..Default::default()
         };
         let json = serde_json::to_string(&msg).unwrap();
@@ -200,24 +209,40 @@ mod tests {
     fn old_messages_default_to_osc() {
         let back: OscMessage = serde_json::from_str(
             r#"{"patch_id":"00000000-0000-0000-0000-000000000000","address":"/a","args":[]}"#,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(back.kind, NetMessageKind::Osc);
         assert!(back.to_bytes().unwrap().starts_with(b"/a"));
     }
 
     #[test]
     fn udp_text_unescapes() {
-        let msg = OscMessage { kind: NetMessageKind::UdpText, payload: r"PWR ON\r\x41\q".into(), ..Default::default() };
+        let msg = OscMessage {
+            kind: NetMessageKind::UdpText,
+            payload: r"PWR ON\r\x41\q".into(),
+            ..Default::default()
+        };
         assert_eq!(msg.to_bytes().unwrap(), b"PWR ON\rA\\q".to_vec());
-        let empty = OscMessage { kind: NetMessageKind::UdpText, ..Default::default() };
+        let empty = OscMessage {
+            kind: NetMessageKind::UdpText,
+            ..Default::default()
+        };
         assert!(empty.to_bytes().is_err());
     }
 
     #[test]
     fn udp_hex_parses() {
-        let msg = OscMessage { kind: NetMessageKind::UdpHex, payload: "0x0D, 0A ff".into(), ..Default::default() };
+        let msg = OscMessage {
+            kind: NetMessageKind::UdpHex,
+            payload: "0x0D, 0A ff".into(),
+            ..Default::default()
+        };
         assert_eq!(msg.to_bytes().unwrap(), vec![0x0D, 0x0A, 0xFF]);
-        let bad = OscMessage { kind: NetMessageKind::UdpHex, payload: "0D 0".into(), ..Default::default() };
+        let bad = OscMessage {
+            kind: NetMessageKind::UdpHex,
+            payload: "0D 0".into(),
+            ..Default::default()
+        };
         assert!(bad.to_bytes().is_err());
     }
 }

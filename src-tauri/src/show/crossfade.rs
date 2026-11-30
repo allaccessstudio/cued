@@ -38,7 +38,10 @@ pub fn on_fade_go(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId) -> V
         }
         Some(incoming_cue) => {
             if let Some(fade) = cue_list.get_mut(&fade_id) {
-                fade.set_crossfade(FadeCrossfade::Pending { incoming_cue, incoming_started: false });
+                fade.set_crossfade(FadeCrossfade::Pending {
+                    incoming_cue,
+                    incoming_started: false,
+                });
             }
             advance(cue_list, ctx, fade_id)
         }
@@ -54,13 +57,18 @@ pub fn advance_pending(cue_list: &mut CueList, ctx: &CueContext) -> Vec<CueId> {
         .filter(|c| c.is_running() && c.pending_crossfade().is_some())
         .map(|c| c.id())
         .collect();
-    pending.into_iter().flat_map(|fade_id| advance(cue_list, ctx, fade_id)).collect()
+    pending
+        .into_iter()
+        .flat_map(|fade_id| advance(cue_list, ctx, fade_id))
+        .collect()
 }
 
 /// One step of setting up a crossfade: start the incoming cue, wait for its
 /// picture, link the dissolve — or give up and fade the plain way.
 fn advance(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId) -> Vec<CueId> {
-    let Some(fade) = cue_list.get(&fade_id) else { return Vec::new() };
+    let Some(fade) = cue_list.get(&fade_id) else {
+        return Vec::new();
+    };
     // The Fade's own pre-wait comes first.
     if !fade.is_action_started() {
         return Vec::new();
@@ -92,13 +100,19 @@ fn advance(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId) -> Vec<CueI
             }
             started.push(incoming_cue);
             if let Some(fade) = cue_list.get_mut(&fade_id) {
-                fade.set_crossfade(FadeCrossfade::Pending { incoming_cue, incoming_started: true });
+                fade.set_crossfade(FadeCrossfade::Pending {
+                    incoming_cue,
+                    incoming_started: true,
+                });
             }
         }
     }
 
     // No picture yet (its pre-wait): try again on the next tick.
-    let Some(incoming_voice) = cue_list.get_recursive(&incoming_cue).and_then(|c| c.playing_voice_id()) else {
+    let Some(incoming_voice) = cue_list
+        .get_recursive(&incoming_cue)
+        .and_then(|c| c.playing_voice_id())
+    else {
         return started;
     };
     if !link(cue_list, ctx, fade_id, &spec, incoming_cue, incoming_voice) {
@@ -137,7 +151,9 @@ fn link(
     let mut outgoing_voices: Vec<VoiceId> = Vec::new();
     let mut outgoing_audio: Vec<(VoiceId, f32)> = Vec::new();
     for &target_id in spec.target_cue_ids.iter().filter(|&&t| t != incoming_cue) {
-        let Some(target) = cue_list.get_recursive(&target_id) else { continue };
+        let Some(target) = cue_list.get_recursive(&target_id) else {
+            continue;
+        };
         let pictures = target.visual_voice_ids();
         if pictures.is_empty() {
             continue;
@@ -178,7 +194,12 @@ fn link(
 
 /// Nothing to dissolve into: every target is faded the plain way, from now —
 /// except the cue the crossfade would have brought in, never faded by it.
-fn give_up(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId, spec: &FadeAction) -> Vec<CueId> {
+fn give_up(
+    cue_list: &mut CueList,
+    ctx: &CueContext,
+    fade_id: CueId,
+    spec: &FadeAction,
+) -> Vec<CueId> {
     let incoming: Vec<CueId> = spec.crossfade_into.into_iter().collect();
     set_plain_fade(cue_list, ctx, fade_id, spec, &incoming);
     if let Some(fade) = cue_list.get_mut(&fade_id) {
@@ -189,12 +210,20 @@ fn give_up(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId, spec: &Fade
 
 /// Hand the Fade the voices of its targets (all but `skip`): audio voices with
 /// their current gain and pan, visual layers with their current opacity.
-fn set_plain_fade(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId, spec: &FadeAction, skip: &[CueId]) {
+fn set_plain_fade(
+    cue_list: &mut CueList,
+    ctx: &CueContext,
+    fade_id: CueId,
+    spec: &FadeAction,
+    skip: &[CueId],
+) {
     let mut audio: Vec<(VoiceId, f32, f32)> = Vec::new();
     let mut visual: Vec<(VoiceId, f32)> = Vec::new();
     for target_id in spec.target_cue_ids.iter().filter(|t| !skip.contains(t)) {
         // Recursive lookup so a Fade can target a cue nested in a group.
-        let Some(target) = cue_list.get_recursive(target_id) else { continue };
+        let Some(target) = cue_list.get_recursive(target_id) else {
+            continue;
+        };
         let pictures = target.visual_voice_ids();
         for voice in audio_voices_of(target, ctx, &pictures) {
             let gain = ctx.audio_engine.get_voice_gain(voice);
@@ -221,10 +250,21 @@ fn set_plain_fade(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId, spec
 /// The audio voices a target owns: its own (recursively, for a group) and the
 /// sound track of each of its videos.  `pictures` are its visual voices, which
 /// `all_voice_ids` also reports but which carry no sound themselves.
-fn audio_voices_of(target: &dyn crate::cue::traits::Cue, ctx: &CueContext, pictures: &[VoiceId]) -> Vec<VoiceId> {
-    let mut voices: Vec<VoiceId> =
-        target.all_voice_ids().into_iter().filter(|v| !pictures.contains(v)).collect();
-    voices.extend(pictures.iter().filter_map(|&picture| ctx.output_engine.video_audio_voice(picture)));
+fn audio_voices_of(
+    target: &dyn crate::cue::traits::Cue,
+    ctx: &CueContext,
+    pictures: &[VoiceId],
+) -> Vec<VoiceId> {
+    let mut voices: Vec<VoiceId> = target
+        .all_voice_ids()
+        .into_iter()
+        .filter(|v| !pictures.contains(v))
+        .collect();
+    voices.extend(
+        pictures
+            .iter()
+            .filter_map(|&picture| ctx.output_engine.video_audio_voice(picture)),
+    );
     voices
 }
 
