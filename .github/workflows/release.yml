@@ -66,7 +66,7 @@ jobs:
         run: |
           brew install mpv
           CUED_MPV_DEST="$PWD/libmpv-x86_64" bash scripts/bundle_macos_libs.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: libmpv-macos-x86_64
           path: libmpv-x86_64
@@ -75,7 +75,7 @@ jobs:
       # went into the bundled dylibs.
       - name: Record Homebrew versions (x86_64)
         run: brew info --json=v2 --installed > homebrew-x86_64.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: homebrew-versions-x86_64
           path: homebrew-x86_64.json
@@ -178,7 +178,7 @@ jobs:
 
       - name: Upload Homebrew versions (macOS)
         if: matrix.platform == 'macos-latest'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: homebrew-versions-arm64
           path: homebrew-arm64.json
@@ -335,7 +335,7 @@ jobs:
           -IdentityName "${{ vars.MSIX_IDENTITY_NAME }}"
           -Publisher "${{ vars.MSIX_PUBLISHER }}"
           -PublisherDisplayName "${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cued-msix
           path: dist-msix/*.msix
