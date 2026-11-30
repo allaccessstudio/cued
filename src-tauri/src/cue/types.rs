@@ -66,6 +66,9 @@ pub enum CueType {
 
     /// Runs an external command or script (QLab's Script Cue, made portable).
     Script,
+    /// Drives a running Microsoft PowerPoint slide show.
+    #[serde(rename = "powerpoint")]
+    PowerPoint,
 }
 
 impl std::fmt::Display for CueType {
@@ -98,6 +101,7 @@ impl std::fmt::Display for CueType {
             CueType::Disarm => write!(f, "disarm"),
             CueType::Target => write!(f, "target"),
             CueType::Script => write!(f, "script"),
+            CueType::PowerPoint => write!(f, "powerpoint"),
         }
     }
 }

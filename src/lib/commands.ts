@@ -246,6 +246,12 @@ export const saveWorkspace = (path: string) =>
   invoke<void>("save_workspace", { path });
 export const loadWorkspace = (path: string) =>
   invoke<void>("load_workspace", { path });
+/** Render a PowerPoint deck's slides (with transitions and animations) via
+ *  PowerPoint and append them as cues. Resolves to the number of slides. */
+export const importPowerpoint = (path: string) => invoke<number>("import_powerpoint", { path, options: null });
+/** Whether this OS can drive PowerPoint (Windows / macOS). */
+export const powerpointSupported = () => invoke<boolean>("powerpoint_supported");
+
 export const importQlabWorkspace = (path: string) =>
   invoke<ImportReport>("import_qlab_workspace", { path });
 export const getWorkspaceInfo = () => invoke<WorkspaceInfo>("get_workspace_info");

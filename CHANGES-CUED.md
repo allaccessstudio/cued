@@ -224,6 +224,33 @@ green tint with D3D11 hwdec, software-decode fallback (1.3.2) · #7 megathread
   *Not measured* — the build machine has no audio device; worth a listen on
   real hardware.
 
+## Round 6 — PowerPoint
+
+- **File → Import PowerPoint…** (.pptx, .ppt, .pptm, .ppsx, .pps): Cued asks
+  the PowerPoint installed on the machine to render every slide, with its
+  **transition and animations**, to a video, then appends one Group per
+  slide: the slide's Video cue (holds its last frame) plus a Stop cue that
+  removes the previous slide half a second later. Each slide's video opens on
+  the previous slide's picture, so the transition plays out of the real
+  previous slide, not from black. Click-triggered animations play in
+  sequence, 1 s apart. Videos go in "<deck> (Cued slides)" next to the deck;
+  the original file is never modified.
+  Windows drives PowerPoint through COM (Windows PowerShell 5.1), macOS
+  through AppleScript; other systems get a clear message.
+- **PowerPoint cue** (Add cue → PowerPoint): Next, Previous, Go to slide N,
+  First, Last, Start/End slide show, on a running PowerPoint (its own
+  window, so animations are exactly PowerPoint's). Commands go through one
+  persistent PowerShell (Windows) so GO never waits ~0.5 s for PowerShell
+  to start; failures raise a health warning.
+- **Not yet tested with real PowerPoint** — the build machine is Linux.
+  Verified: command generation, exporter-output parsing, cue building
+  through the real registry, the cue's Inspector, and the Linux error path in
+  the running app. The macOS AppleScript side is the least certain (the
+  PowerPoint for Mac dictionary is thinly documented).
+- Also: the error toast said "Failed to load audio file" for every error
+  (QLab import, Collect and Save…); it now shows what actually failed. The
+  Script cue was missing from the new Add cue palette.
+
 ## Known gaps vs QLab (not done yet)
 
 - **QLab Target cues in *patch* mode**, which retarget an audio patch rather

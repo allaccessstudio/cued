@@ -23,6 +23,7 @@ pub mod midi_cue;
 pub mod midi_file_cue;
 pub mod osc_cue;
 pub mod osc_types;
+pub mod powerpoint_cue;
 pub mod registry;
 pub mod script_cue;
 pub mod stop_cue;

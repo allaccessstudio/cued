@@ -18,7 +18,7 @@ import { TransportBar } from "./components/Transport/TransportBar";
 import { useTauriEvents } from "./hooks/useTauriEvents";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useWorkspaceStore } from "./stores/workspaceStore";
-import { addCue, collectAndSave, importQlabWorkspace, saveWorkspace, loadWorkspace, newWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery } from "./lib/commands";
+import { addCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, newWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery } from "./lib/commands";
 import { AboutDialog } from "./components/About/AboutDialog";
 import { UpdateDialog } from "./components/Update/UpdateDialog";
 import { useUpdateStore } from "./stores/updateStore";
@@ -400,6 +400,7 @@ function FileMenu({
   onOpen,
   onNew,
   onImportQlab,
+  onImportPowerpoint,
   onCollect,
   onCheck,
   onLogs,
@@ -413,6 +414,7 @@ function FileMenu({
   onOpen: () => void;
   onNew: () => void;
   onImportQlab: () => void;
+  onImportPowerpoint: () => void;
   onCollect: () => void;
   onCheck: () => void;
   onLogs: () => void;
@@ -456,6 +458,7 @@ function FileMenu({
     { type: "item", label: "Collect and Save…",                            action: act(onCollect) },
     { type: "separator" },
     { type: "item", label: "Import QLab Workspace… (BETA)",                action: act(onImportQlab) },
+    { type: "item", label: "Import PowerPoint…",                           action: act(onImportPowerpoint) },
     { type: "separator" },
     { type: "item", label: "Check Workspace…",                             action: act(onCheck) },
     { type: "item", label: "Logs…",                                        action: act(onLogs) },
@@ -977,11 +980,42 @@ export default function App() {
           await confirmScriptCues(`qlab:${path}`);
           setSearchQuery("");
         } catch (err) {
-          setLoadError(String(err));
+          setLoadError(`QLab import failed: ${String(err)}`);
         }
       })();
     });
   }, [guardUnsaved]);
+
+  // PowerPoint → one Video cue per slide, rendered by PowerPoint itself so
+  // transitions and animations are kept. Appends to the current list.
+  const [pptProgress, setPptProgress] = useState<{ done: number; total: number } | null>(null);
+  const handleImportPowerpoint = useCallback(async () => {
+    if (!(await powerpointSupported().catch(() => false))) {
+      setLoadError(
+        "Importing PowerPoint with animations needs Microsoft PowerPoint, which runs on Windows and macOS. " +
+          "On this computer, export the slides from PowerPoint or LibreOffice as images or video and add them as cues.",
+      );
+      return;
+    }
+    const path = await openDialog({
+      multiple: false,
+      filters: [{ name: "PowerPoint", extensions: ["pptx", "ppt", "pptm", "ppsx", "pps"] }],
+    });
+    if (typeof path !== "string") return;
+    setPptProgress({ done: 0, total: 0 });
+    const un = await listen<{ done: number; total: number }>("powerpoint-import-progress", (e) =>
+      setPptProgress(e.payload),
+    );
+    try {
+      await importPowerpoint(path);
+      await refreshCues();
+    } catch (err) {
+      setLoadError(`PowerPoint import failed: ${String(err)}`);
+    } finally {
+      un();
+      setPptProgress(null);
+    }
+  }, [refreshCues]);
 
   const handleCollectAndSave = useCallback(async () => {
     const dir = await openDialog({ directory: true });
@@ -990,7 +1024,7 @@ export default function App() {
       const report = await collectAndSave(dir);
       setCollectReport(report);
     } catch (err) {
-      setLoadError(String(err));
+      setLoadError(`Collect and Save failed: ${String(err)}`);
     }
   }, []);
 
@@ -1054,7 +1088,7 @@ export default function App() {
   // -------------------------------------------------------------------------
 
   const handleLoadError = useCallback((_cueId: string, error: string) => {
-    setLoadError(error);
+    setLoadError(`Couldn't load a cue's media file: ${error}`);
   }, []);
 
   useTauriEvents({ onLoadError: handleLoadError });
@@ -1171,6 +1205,14 @@ export default function App() {
     await refreshCues();
   };
 
+  /** Add a cue of `type` after the selection (types with no setup dialog). */
+  const addAfterSelection = async (type: CueType) => {
+    const { selectedCueId, cues } = useWorkspaceStore.getState();
+    const idx = cues.findIndex((c) => c.id === selectedCueId);
+    await addCue(type, idx >= 0 ? idx + 1 : -1).catch(console.error);
+    await refreshCues();
+  };
+
   const handleAddMidiFile = async () => {
     const { selectedCueId, cues } = useWorkspaceStore.getState();
     const idx = cues.findIndex((c) => c.id === selectedCueId);
@@ -1247,6 +1289,8 @@ export default function App() {
     { type: "midi_file", label: "MIDI File", hint: "Play a .mid file", group: "Show control", keywords: "smf sequence", onAdd: handleAddMidiFile },
     { type: "osc", label: "Network", hint: "Send OSC or UDP", group: "Show control", keywords: "osc udp network", onAdd: handleAddOsc },
     { type: "timecode", label: "Timecode", hint: "Generate LTC or MTC", group: "Show control", keywords: "tc ltc mtc smpte", onAdd: handleAddTimecode },
+    { type: "powerpoint", label: "PowerPoint", hint: "Next / go to slide in PowerPoint", group: "Show control", keywords: "ppt pptx slides keynote presentation", onAdd: () => void addAfterSelection("powerpoint") },
+    { type: "script", label: "Script", hint: "Run a program or script", group: "Show control", keywords: "shell command applescript", onAdd: () => void addAfterSelection("script") },
     ...COMMAND_CUE_TYPES.map(({ type, label, hint }) => ({
       type, label, hint, group: "Cues that act on cues" as const, keywords: "command",
       onAdd: () => void handleAddCommand(type),
@@ -1296,7 +1340,33 @@ export default function App() {
         </div>
       )}
 
-      {/* Audio file load error toast */}
+      {/* PowerPoint import progress */}
+      {pptProgress && (
+        <div
+          role="status"
+          style={{
+            position: "fixed", bottom: 104, left: "50%", transform: "translateX(-50%)",
+            zIndex: 99998, background: "var(--wc-bg-surface)", border: "1px solid var(--wc-border-strong)",
+            borderRadius: 10, padding: "10px 16px", minWidth: 320, boxShadow: "var(--wc-shadow-pop)",
+            color: "var(--wc-text)", fontSize: 13,
+          }}
+        >
+          {pptProgress.total === 0
+            ? "Opening the presentation in PowerPoint…"
+            : `PowerPoint is rendering slide ${Math.min(pptProgress.done + 1, pptProgress.total)} of ${pptProgress.total}…`}
+          <div style={{ height: 4, borderRadius: 2, background: "var(--wc-border)", marginTop: 8, overflow: "hidden" }}>
+            <div
+              style={{
+                height: "100%", background: "var(--wc-accent)",
+                width: pptProgress.total ? `${(pptProgress.done / pptProgress.total) * 100}%` : "8%",
+                transition: "width 0.3s",
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Error toast (file loads, imports) */}
       {loadError && (
         <div
           style={{
@@ -1307,10 +1377,8 @@ export default function App() {
             boxShadow: "0 8px 24px rgba(0,0,0,0.8)",
           }}
         >
-          <span style={{ color: "#fca5a5", fontSize: 13, flex: 1 }}>
-            <strong style={{ color: "#fecaca" }}>Failed to load audio file.</strong>
-            <br />
-            <span style={{ opacity: 0.85, fontFamily: "monospace", fontSize: 11 }}>{loadError}</span>
+          <span role="alert" style={{ color: "#fecaca", fontSize: 13, flex: 1, lineHeight: 1.45 }}>
+            {loadError}
           </span>
           <button
             onClick={() => setLoadError(null)}
@@ -1378,6 +1446,7 @@ export default function App() {
           onOpen={() => void handleOpen()}
           onNew={() => void handleNew()}
           onImportQlab={() => void handleImportQlab()}
+          onImportPowerpoint={() => void handleImportPowerpoint()}
           onCollect={() => void handleCollectAndSave()}
           onCheck={() => setPreflightOpen(true)}
           onLogs={() => setLogsOpen(true)}

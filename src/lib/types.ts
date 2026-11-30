@@ -2,7 +2,7 @@
 
 export type CueId = string; // UUID as string
 
-export type CueType = "audio" | "memo" | "wait" | "group" | "fade" | "stop" | "devamp" | "video" | "image" | "osc" | "midi" | "midi_file" | "light" | "mic" | "timecode" | "text" | "camera" | "script" | CommandCueType;
+export type CueType = "audio" | "memo" | "wait" | "group" | "fade" | "stop" | "devamp" | "video" | "image" | "osc" | "midi" | "midi_file" | "light" | "mic" | "timecode" | "text" | "camera" | "script" | "powerpoint" | CommandCueType;
 
 /** Cues whose action is performed on *other* cues (QLab's control cues).
  *  Distinct types — own colour, own row label, 1:1 with QLab on import — over
@@ -59,6 +59,7 @@ export const CUE_TYPE_COLORS: Record<CueType, string> = {
   disarm:   "#f97316",
   target:   "#c084fc",          // violet — rewires another cue
   script:   "#94a3b8",       // slate — a utility cue, not a stage element
+  powerpoint: "#ea580c",     // burnt orange — slides
 };
 
 /** Kinds of fade curve. `linear` is the hand-editable one: points set where
@@ -161,6 +162,17 @@ export interface MidiTriggerConfig {
 
 /** Memo Cue payload. A Memo performs no action; `memo_text` is its whole
  *  point — the note the operator reads in the cue list. */
+/** What a PowerPoint cue does to the running slide show. */
+export type PptAction = "next" | "previous" | "go_to_slide" | "first" | "last" | "start_show" | "end_show";
+
+/** PowerPoint cue payload. */
+export interface PowerPointCueData extends CueSummary {
+  notes: string;
+  ppt_action: PptAction;
+  /** 1-based; used by "go_to_slide". */
+  ppt_slide: number;
+}
+
 export interface MemoCueData extends CueSummary {
   notes: string;
   memo_text: string;

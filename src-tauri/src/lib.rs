@@ -7,6 +7,7 @@ pub mod engine;
 pub mod health;
 pub mod logger;
 pub mod machine_config;
+pub mod powerpoint;
 pub mod preferences;
 pub mod qlab_import;
 pub mod recovery;
@@ -61,6 +62,7 @@ use commands::{
         add_video_output, delete_video_output, list_video_outputs, rename_video_output,
         set_video_output_screen,
     },
+    powerpoint_cmds::{import_powerpoint, powerpoint_supported},
     preferences_cmds::{
         clear_test_pattern, get_asio_output_pairs, get_available_backends,
         get_machine_audio_config, get_output_screen, get_output_transform, get_preferences,
@@ -631,6 +633,8 @@ pub fn run() {
             get_cue_hotkey,
             get_cue_wallclock_trigger,
             set_cue_wallclock_trigger,
+            import_powerpoint,
+            powerpoint_supported,
             set_cue_hotkey,
             list_hotkey_triggers,
             list_midi_input_ports,

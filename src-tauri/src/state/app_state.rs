@@ -112,6 +112,10 @@ impl AppState {
             CueType::Script,
             Box::new(crate::cue::script_cue::ScriptCueFactory),
         );
+        registry.register(
+            CueType::PowerPoint,
+            Box::new(crate::cue::powerpoint_cue::PowerPointCueFactory),
+        );
         // Command cues: eight distinct types over one shared implementation.
         for action in crate::cue::control_cue::ALL_CONTROL_ACTIONS {
             registry.register(

@@ -211,6 +211,10 @@ pub fn full_registry() -> CueRegistry {
         Box::new(cued_lib::cue::script_cue::ScriptCueFactory),
     );
     r.register(
+        CueType::PowerPoint,
+        Box::new(cued_lib::cue::powerpoint_cue::PowerPointCueFactory),
+    );
+    r.register(
         CueType::MidiFile,
         Box::new(cued_lib::cue::midi_file_cue::MidiFileCueFactory),
     );
@@ -225,7 +229,7 @@ pub fn full_registry() -> CueRegistry {
 
 /// Every built-in cue type — the single source of truth for "what should the
 /// registry contain".
-pub const ALL_CUE_TYPES: [CueType; 26] = [
+pub const ALL_CUE_TYPES: [CueType; 27] = [
     CueType::Audio,
     CueType::Memo,
     CueType::Wait,
@@ -253,6 +257,7 @@ pub const ALL_CUE_TYPES: [CueType; 26] = [
     CueType::Disarm,
     CueType::Script,
     CueType::MidiFile,
+    CueType::PowerPoint,
 ];
 
 // ---------------------------------------------------------------------------

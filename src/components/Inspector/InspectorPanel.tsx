@@ -6,7 +6,7 @@
 // type are shown.
 
 import { useEffect, useState } from "react";
-import type { ScriptCueData, AudioCueData, CameraCueData, CueSummary, CueType, DevampCueData, FadeCueData, ImageCueData, LightCueData, MemoCueData, MicCueData, MidiCueData, MidiFileCueData, OscCueData, StopCueData, TextCueData, TimecodeCueData, VideoCueData, WaitCueData } from "../../lib/types";
+import type { ScriptCueData, AudioCueData, CameraCueData, CueSummary, CueType, DevampCueData, FadeCueData, ImageCueData, LightCueData, MemoCueData, PowerPointCueData, MicCueData, MidiCueData, MidiFileCueData, OscCueData, StopCueData, TextCueData, TimecodeCueData, VideoCueData, WaitCueData } from "../../lib/types";
 import { isCommandCueType } from "../../lib/types";
 import { getCue, updateCue, setAudioFile, setVideoFile, setImageFile, setMidiFile } from "../../lib/commands";
 import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, IMAGE_EXTENSIONS, MIDI_EXTENSIONS } from "../../lib/mediaTypes";
@@ -26,6 +26,7 @@ import { GeometryTab } from "./GeometryTab";
 import { MidiTab } from "./MidiTab";
 import { MidiFileTab } from "./MidiFileTab";
 import { MemoTab } from "./MemoTab";
+import { PowerPointTab } from "./PowerPointTab";
 import { OscTab } from "./OscTab";
 import { LightTab } from "./LightTab";
 import { MicTab } from "./MicTab";
@@ -51,7 +52,7 @@ interface Props {
 type Tab =
   | "basics" | "time" | "levels" | "fade" | "layer" | "geometry" | "messages"
   | "fade-cue" | "stop" | "devamp" | "group" | "light" | "mic" | "timecode"
-  | "text" | "camera" | "triggers" | "command" | "script" | "midi-file" | "memo";
+  | "text" | "camera" | "triggers" | "command" | "script" | "midi-file" | "memo" | "powerpoint";
 
 type CueData =
   | AudioCueData | VideoCueData | ImageCueData | WaitCueData | FadeCueData
@@ -63,7 +64,7 @@ const CUE_ICONS: Partial<Record<CueType, string>> = {
   midi: "🎹", osc: "📡", stop: "⏹", light: "💡", mic: "🎤", timecode: "🕐",
   text: "🔤", camera: "📷", devamp: "🔁",
   start: "▶", pause: "⏸", resume: "⏯", load: "⏏", reset: "⏮",
-  goto: "↪", arm: "🔓", disarm: "🔒", target: "🎯", script: "⚙", midi_file: "🎼", memo: "📝",
+  goto: "↪", arm: "🔓", disarm: "🔒", target: "🎯", script: "⚙", midi_file: "🎼", memo: "📝", powerpoint: "▤",
 };
 
 /** Ordered tab list for a cue type: identity first, the type's main tab next,
@@ -88,6 +89,7 @@ function tabsFor(type: CueType): { id: Tab; label: string }[] {
   if (type === "timecode") tabs.push({ id: "timecode", label: "Timecode" });
   if (type === "text") tabs.push({ id: "text", label: "Text" });
   if (type === "script") tabs.push({ id: "script", label: "Script" });
+  if (type === "powerpoint") tabs.push({ id: "powerpoint", label: "PowerPoint" });
   tabs.push({ id: "time", label: "Time" });
   if (isAV) tabs.push({ id: "levels", label: "Levels" });
   if (hasAvFade) tabs.push({ id: "fade", label: "Fade" });
@@ -322,6 +324,9 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
         )}
         {activeTab === "midi-file" && isMidiFile && (
           <MidiFileTab cue={cueData as unknown as MidiFileCueData} onSave={save} />
+        )}
+        {activeTab === "powerpoint" && type === "powerpoint" && (
+          <PowerPointTab cue={cueData as unknown as PowerPointCueData} onSave={save} />
         )}
         {activeTab === "memo" && type === "memo" && (
           <MemoTab cue={cueData as unknown as MemoCueData} onSave={save} />

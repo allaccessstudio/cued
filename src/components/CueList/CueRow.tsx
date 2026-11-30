@@ -42,6 +42,7 @@ const INLINE_INPUT_STYLE: React.CSSProperties = {
 const CUE_TYPE_ICONS: Record<string, string> = {
   audio: "🔊",
   memo: "📝",
+  powerpoint: "▤",
   wait: "⏱",
   group: "📁",
   fade: "📉",
@@ -283,7 +284,8 @@ function CueRowImpl({
   // A Memo has no file, so its note takes the Target column — that note is the
   // entire content of the cue, and it is where an imported "[Unconverted …]"
   // placeholder explains itself.
-  const targetText = cue.cue_type === "memo" ? cue.memo_text ?? "" : filename;
+  // A PowerPoint cue reports its action ("Go to slide 4") the same way.
+  const targetText = cue.cue_type === "memo" || cue.cue_type === "powerpoint" ? cue.memo_text ?? "" : filename;
 
   const renderCell = (id: string) => {
     switch (id) {

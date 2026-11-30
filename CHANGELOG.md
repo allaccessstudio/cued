@@ -18,6 +18,10 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - OSC passcode (`/connect <passcode>`, QLab-compatible).
 - Opt-in MIDI Machine Control transport (Play / Stop / Pause).
 - Wall clock trigger: start a cue at a time of day on chosen weekdays.
+- PowerPoint: import a deck as video cues with transitions and animations
+  (rendered by PowerPoint), and a PowerPoint cue that drives a live slide show.
+- Cleaner interface: one-row header with an Add cue palette, "Next on GO" in
+  the transport, sentence-case labels.
 - Project website with download links and the privacy policy.
 
 ### Changed
