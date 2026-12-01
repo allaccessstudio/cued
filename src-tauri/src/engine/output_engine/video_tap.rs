@@ -102,9 +102,7 @@ pub fn create_sink(name: &str) -> Result<Box<dyn FrameSink>> {
     }
     #[cfg(target_os = "macos")]
     {
-        return Err(anyhow::anyhow!(
-            "Syphon output is not available in this build yet"
-        ));
+        return Ok(Box::new(super::syphon::SyphonSender::new(name)?));
     }
     #[allow(unreachable_code)]
     Err(anyhow::anyhow!(

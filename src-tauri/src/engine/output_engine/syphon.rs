@@ -125,6 +125,9 @@ fn region(w: u32, h: u32) -> MtlRegion {
     }
 }
 
+/// A texture and the command buffer that last published it.
+type FrameSlot = Option<(Retained<AnyObject>, Option<Retained<AnyObject>>)>;
+
 /// One Syphon server.
 pub struct SyphonSender {
     name: String,
@@ -132,7 +135,7 @@ pub struct SyphonSender {
     queue: Retained<AnyObject>,
     server: Retained<AnyObject>,
     /// Two textures (and the command buffer that last used each).
-    textures: [Option<(Retained<AnyObject>, Option<Retained<AnyObject>>)>; 2],
+    textures: [FrameSlot; 2],
     size: (u32, u32),
     next: usize,
 }
