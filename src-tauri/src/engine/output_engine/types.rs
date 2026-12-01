@@ -255,7 +255,12 @@ fn one() -> f64 {
 
 impl Default for ColorAdjust {
     fn default() -> Self {
-        Self { brightness: 0.0, contrast: 1.0, saturation: 1.0, hue: 0.0 }
+        Self {
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            hue: 0.0,
+        }
     }
 }
 
@@ -284,7 +289,11 @@ impl ColorAdjust {
         let k = 1.0f32 / 3.0f32.sqrt();
         let (sn, cs) = h.sin_cos();
         let dot = k * (rgb[0] + rgb[1] + rgb[2]);
-        let cross = [k * (rgb[2] - rgb[1]), k * (rgb[0] - rgb[2]), k * (rgb[1] - rgb[0])];
+        let cross = [
+            k * (rgb[2] - rgb[1]),
+            k * (rgb[0] - rgb[2]),
+            k * (rgb[1] - rgb[0]),
+        ];
         let mut v = [0.0f32; 3];
         for i in 0..3 {
             v[i] = rgb[i] * cs + cross[i] * sn + k * dot * (1.0 - cs);
@@ -313,23 +322,50 @@ mod color_adjust_tests {
         assert!(close(c.apply([0.2, 0.5, 0.9]), [0.2, 0.5, 0.9]));
         let json = serde_json::to_value(LayerStyle::default()).unwrap();
         assert!(json.get("color").is_none());
-        let old: LayerStyle = serde_json::from_str(r#"{"opacity":1.0,"blend_mode":"normal"}"#).unwrap();
+        let old: LayerStyle =
+            serde_json::from_str(r#"{"opacity":1.0,"blend_mode":"normal"}"#).unwrap();
         assert!(old.color.is_identity());
     }
 
     #[test]
     fn saturation_zero_is_greyscale_and_hue_120_cycles_primaries() {
-        let grey = ColorAdjust { saturation: 0.0, ..Default::default() }.apply([1.0, 0.0, 0.0]);
+        let grey = ColorAdjust {
+            saturation: 0.0,
+            ..Default::default()
+        }
+        .apply([1.0, 0.0, 0.0]);
         assert!((grey[0] - grey[1]).abs() < 1e-4 && (grey[1] - grey[2]).abs() < 1e-4);
-        let rot = ColorAdjust { hue: 120.0, ..Default::default() }.apply([1.0, 0.0, 0.0]);
+        let rot = ColorAdjust {
+            hue: 120.0,
+            ..Default::default()
+        }
+        .apply([1.0, 0.0, 0.0]);
         assert!(close(rot, [0.0, 1.0, 0.0]), "{rot:?}");
     }
 
     #[test]
     fn brightness_and_contrast_clamp_and_bad_values_fall_back() {
-        assert!(close(ColorAdjust { brightness: 1.0, ..Default::default() }.apply([0.5; 3]), [1.0; 3]));
-        assert!(close(ColorAdjust { contrast: 0.0, ..Default::default() }.apply([0.1, 0.9, 0.3]), [0.5; 3]));
-        let bad = ColorAdjust { contrast: f64::NAN, brightness: 9.0, ..Default::default() };
+        assert!(close(
+            ColorAdjust {
+                brightness: 1.0,
+                ..Default::default()
+            }
+            .apply([0.5; 3]),
+            [1.0; 3]
+        ));
+        assert!(close(
+            ColorAdjust {
+                contrast: 0.0,
+                ..Default::default()
+            }
+            .apply([0.1, 0.9, 0.3]),
+            [0.5; 3]
+        ));
+        let bad = ColorAdjust {
+            contrast: f64::NAN,
+            brightness: 9.0,
+            ..Default::default()
+        };
         assert_eq!(bad.shader_params()[..2], [1.0, 1.0]);
     }
 }

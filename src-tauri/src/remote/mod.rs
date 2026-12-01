@@ -47,7 +47,11 @@ fn default_port() -> u16 {
 
 impl Default for RemoteConfig {
     fn default() -> Self {
-        Self { enabled: false, port: DEFAULT_PORT, passcode: String::new() }
+        Self {
+            enabled: false,
+            port: DEFAULT_PORT,
+            passcode: String::new(),
+        }
     }
 }
 
@@ -69,7 +73,8 @@ pub fn configure(app: &tauri::AppHandle, config: RemoteConfig) -> Result<(), Str
         return Err("set a passcode to turn the remote on".into());
     }
     let addr = SocketAddr::new(crate::engine::net_interface::bind_ip(), config.port);
-    let listener = TcpListener::bind(addr).map_err(|e| format!("cannot use port {}: {e}", config.port))?;
+    let listener =
+        TcpListener::bind(addr).map_err(|e| format!("cannot use port {}: {e}", config.port))?;
     listener.set_nonblocking(true).ok();
     log::info!("[remote] serving on {addr}");
     let app = app.clone();
@@ -136,7 +141,12 @@ pub fn read_request(r: &mut impl BufRead) -> std::io::Result<Request> {
         .min(64 * 1024);
     let mut body = vec![0u8; len];
     r.read_exact(&mut body)?;
-    Ok(Request { method, path, headers, body: String::from_utf8_lossy(&body).into() })
+    Ok(Request {
+        method,
+        path,
+        headers,
+        body: String::from_utf8_lossy(&body).into(),
+    })
 }
 
 fn respond(w: &mut impl Write, status: &str, ctype: &str, body: &[u8]) -> std::io::Result<()> {
@@ -152,7 +162,9 @@ fn respond(w: &mut impl Write, status: &str, ctype: &str, body: &[u8]) -> std::i
 
 /// `Some(remaining lockout)` while `ip` is locked out.
 fn locked_out(ip: IpAddr) -> bool {
-    let Ok(mut f) = fails().lock() else { return false };
+    let Ok(mut f) = fails().lock() else {
+        return false;
+    };
     match f.get(&ip) {
         Some((n, since)) if *n >= MAX_FAILS => {
             if since.elapsed() < LOCKOUT {
@@ -174,25 +186,49 @@ fn note_fail(ip: IpAddr) {
     }
 }
 
-fn handle(app: &tauri::AppHandle, stream: TcpStream, ip: IpAddr, passcode: &str) -> std::io::Result<()> {
+fn handle(
+    app: &tauri::AppHandle,
+    stream: TcpStream,
+    ip: IpAddr,
+    passcode: &str,
+) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut w = stream;
     let req = read_request(&mut reader)?;
 
     if req.method == "GET" && (req.path == "/" || req.path == "/index.html") {
-        return respond(&mut w, "200 OK", "text/html; charset=utf-8", PAGE.as_bytes());
+        return respond(
+            &mut w,
+            "200 OK",
+            "text/html; charset=utf-8",
+            PAGE.as_bytes(),
+        );
     }
     if !req.path.starts_with("/api/") {
         return respond(&mut w, "404 Not Found", "text/plain", b"not found");
     }
     if locked_out(ip) {
-        return respond(&mut w, "429 Too Many Requests", "application/json", br#"{"error":"too many wrong passcodes, wait 30 s"}"#);
+        return respond(
+            &mut w,
+            "429 Too Many Requests",
+            "application/json",
+            br#"{"error":"too many wrong passcodes, wait 30 s"}"#,
+        );
     }
-    let given = req.headers.get("x-cued-passcode").map(String::as_str).unwrap_or("");
+    let given = req
+        .headers
+        .get("x-cued-passcode")
+        .map(String::as_str)
+        .unwrap_or("");
     if !crate::engine::osc_server::secret_eq(given.trim(), passcode.trim()) {
         note_fail(ip);
-        return respond(&mut w, "401 Unauthorized", "application/json", br#"{"error":"wrong passcode"}"#);
+        return respond(
+            &mut w,
+            "401 Unauthorized",
+            "application/json",
+            br#"{"error":"wrong passcode"}"#,
+        );
     }
     if let Ok(mut f) = fails().lock() {
         f.remove(&ip);
@@ -204,8 +240,18 @@ fn handle(app: &tauri::AppHandle, stream: TcpStream, ip: IpAddr, passcode: &str)
         _ => Err("unknown request".into()),
     };
     match result {
-        Ok(v) => respond(&mut w, "200 OK", "application/json", v.to_string().as_bytes()),
-        Err(e) => respond(&mut w, "400 Bad Request", "application/json", serde_json::json!({ "error": e }).to_string().as_bytes()),
+        Ok(v) => respond(
+            &mut w,
+            "200 OK",
+            "application/json",
+            v.to_string().as_bytes(),
+        ),
+        Err(e) => respond(
+            &mut w,
+            "400 Bad Request",
+            "application/json",
+            serde_json::json!({ "error": e }).to_string().as_bytes(),
+        ),
     }
 }
 
@@ -219,9 +265,15 @@ fn state_name(s: CueState) -> &'static str {
 
 /// Snapshot for the page: standby cue, running cues, the active list.
 pub fn state_json(app: &tauri::AppHandle) -> serde_json::Value {
-    let Some(state) = app.try_state::<AppState>() else { return serde_json::json!({}) };
-    let Ok(ws) = state.workspace.lock() else { return serde_json::json!({}) };
-    let Some(list) = ws.active_cue_list() else { return serde_json::json!({}) };
+    let Some(state) = app.try_state::<AppState>() else {
+        return serde_json::json!({});
+    };
+    let Ok(ws) = state.workspace.lock() else {
+        return serde_json::json!({});
+    };
+    let Some(list) = ws.active_cue_list() else {
+        return serde_json::json!({});
+    };
     let playhead = list.playhead_cue_id;
     let cues: Vec<serde_json::Value> = list
         .cues
@@ -254,13 +306,23 @@ fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
         "/api/stop" => transport_cmds::stop_all(app.clone(), st()),
         "/api/panic" => transport_cmds::hard_stop_all(app.clone(), st()),
         "/api/pause" | "/api/resume" => {
-            let want = if path == "/api/pause" { CueState::Running } else { CueState::Paused };
+            let want = if path == "/api/pause" {
+                CueState::Running
+            } else {
+                CueState::Paused
+            };
             let ids: Vec<String> = st()
                 .workspace
                 .lock()
                 .map_err(|e| e.to_string())?
                 .active_cue_list()
-                .map(|l| l.cues.iter().filter(|c| c.state() == want).map(|c| c.id().to_string()).collect())
+                .map(|l| {
+                    l.cues
+                        .iter()
+                        .filter(|c| c.state() == want)
+                        .map(|c| c.id().to_string())
+                        .collect()
+                })
                 .unwrap_or_default();
             for id in ids {
                 if path == "/api/pause" {
@@ -302,7 +364,10 @@ mod tests {
         assert_eq!(req.headers.get("x-cued-passcode").unwrap(), "pw");
         assert_eq!(req.body, "{\"cue_id\":\"\"}");
         let get = read_request(&mut BufReader::new("GET / HTTP/1.1\r\n\r\n".as_bytes())).unwrap();
-        assert_eq!((get.method.as_str(), get.path.as_str(), get.body.as_str()), ("GET", "/", ""));
+        assert_eq!(
+            (get.method.as_str(), get.path.as_str(), get.body.as_str()),
+            ("GET", "/", "")
+        );
     }
 
     #[test]
@@ -319,6 +384,9 @@ mod tests {
     #[test]
     fn page_talks_only_to_its_own_api() {
         assert!(PAGE.contains("\"/api/\"") && PAGE.contains("X-Cued-Passcode"));
-        assert!(!PAGE.contains("http://") && !PAGE.contains("https://"), "no external resources");
+        assert!(
+            !PAGE.contains("http://") && !PAGE.contains("https://"),
+            "no external resources"
+        );
     }
 }

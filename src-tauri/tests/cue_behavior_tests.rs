@@ -1088,5 +1088,8 @@ fn load_to_time_leaves_an_audio_cue_paused_at_the_point() {
 
     cue.resume(&ctx).unwrap();
     std::thread::sleep(Duration::from_millis(30));
-    assert!(cue.elapsed() >= Duration::from_millis(6_000), "resumes from the loaded point");
+    assert!(
+        cue.elapsed() >= Duration::from_millis(6_000),
+        "resumes from the loaded point"
+    );
 }

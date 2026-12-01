@@ -449,12 +449,14 @@ fn render_thread_main(
             let sflags = unsafe { (lib.mpv_render_context_update)(rc) };
             let s_new_frame = sflags & MPV_RENDER_UPDATE_FRAME != 0;
             let (opacity, _still_animating) = slot::tick_slot(s);
-            let Some((voice, layer_key, blend_mode, color)) = s
-                .state
-                .lock()
-                .ok()
-                .map(|st| (st.voice_id, st.layer_key, st.blend_mode.shader_id(), st.color))
-            else {
+            let Some((voice, layer_key, blend_mode, color)) = s.state.lock().ok().map(|st| {
+                (
+                    st.voice_id,
+                    st.layer_key,
+                    st.blend_mode.shader_id(),
+                    st.color,
+                )
+            }) else {
                 continue;
             };
             let Some(voice) = voice else {
