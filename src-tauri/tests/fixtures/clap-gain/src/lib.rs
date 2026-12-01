@@ -133,9 +133,64 @@ static PARAMS: clap_plugin_params = clap_plugin_params {
     flush: None,
 };
 
+// ── clap.gui (logs calls; no drawing) ──────────────────────────────────────
+pub(crate) fn gui_log(line: &str) {
+    if let Some(path) = std::env::var_os("CUED_FIXTURE_GUI_LOG") {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
+unsafe extern "C" fn gui_supported(_p: *const clap_plugin, _api: *const c_char, floating: bool) -> bool {
+    !floating
+}
+unsafe extern "C" fn gui_create(_p: *const clap_plugin, api: *const c_char, _floating: bool) -> bool {
+    gui_log(&format!("clap create {}", CStr::from_ptr(api).to_string_lossy()));
+    true
+}
+unsafe extern "C" fn gui_destroy(_p: *const clap_plugin) {
+    gui_log("clap destroy");
+}
+unsafe extern "C" fn gui_get_size(_p: *const clap_plugin, w: *mut u32, h: *mut u32) -> bool {
+    *w = 320;
+    *h = 200;
+    true
+}
+unsafe extern "C" fn gui_set_parent(_p: *const clap_plugin, win: *const clap_sys::ext::gui::clap_window) -> bool {
+    let w = &*win;
+    gui_log(&format!("clap parent {} {}", CStr::from_ptr(w.api).to_string_lossy(), w.specific.ptr as usize));
+    true
+}
+unsafe extern "C" fn gui_show(_p: *const clap_plugin) -> bool {
+    gui_log("clap show");
+    true
+}
+static GUI: clap_sys::ext::gui::clap_plugin_gui = clap_sys::ext::gui::clap_plugin_gui {
+    is_api_supported: Some(gui_supported),
+    get_preferred_api: None,
+    create: Some(gui_create),
+    destroy: Some(gui_destroy),
+    set_scale: None,
+    get_size: Some(gui_get_size),
+    can_resize: None,
+    get_resize_hints: None,
+    adjust_size: None,
+    set_size: None,
+    set_parent: Some(gui_set_parent),
+    set_transient: None,
+    suggest_title: None,
+    show: Some(gui_show),
+    hide: None,
+};
+
 unsafe extern "C" fn get_extension(_p: *const clap_plugin, id: *const c_char) -> *const c_void {
-    if CStr::from_ptr(id) == CLAP_EXT_PARAMS {
+    let id = CStr::from_ptr(id);
+    if id == CLAP_EXT_PARAMS {
         return &PARAMS as *const _ as *const c_void;
+    }
+    if id == clap_sys::ext::gui::CLAP_EXT_GUI {
+        return &GUI as *const _ as *const c_void;
     }
     std::ptr::null()
 }

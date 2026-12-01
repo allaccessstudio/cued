@@ -136,6 +136,17 @@ impl PluginBus {
             .map(|_| ())
     }
 
+    /// Open insert `slot`'s own editor window (in the helper).
+    pub fn open_editor(&self, slot: usize) -> Result<()> {
+        self.request(&HelperCommand::OpenEditor { slot })
+            .map(|_| ())
+    }
+
+    pub fn close_editor(&self, slot: usize) -> Result<()> {
+        self.request(&HelperCommand::CloseEditor { slot })
+            .map(|_| ())
+    }
+
     pub fn set_bypass(&self, slot: usize, on: bool) -> Result<()> {
         self.request(&HelperCommand::Bypass { slot, on })
             .map(|_| ())

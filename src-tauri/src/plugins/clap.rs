@@ -210,6 +210,9 @@ pub struct ClapInstance {
     channels: usize,
     max_frames: u32,
     pending: Box<EventList>,
+    /// Parameter changes from the main thread, taken by the audio thread
+    /// with `try_lock` at the start of each block.
+    inbox: std::sync::Mutex<Vec<(u32, f64)>>,
     steady: i64,
     // Kept alive while the instance exists.
     lib: Arc<ClapLibrary>,
@@ -279,6 +282,7 @@ impl ClapInstance {
             params,
             channels,
             max_frames,
+            inbox: std::sync::Mutex::new(Vec::with_capacity(64)),
             pending: Box::new(EventList {
                 events: Vec::with_capacity(64),
             }),
@@ -319,8 +323,18 @@ impl ClapInstance {
             .collect()
     }
 
-    /// Queue a parameter change for the next block.
-    pub fn set_param(&mut self, id: u32, value: f64) {
+    /// Queue a parameter change for the next block (any thread).
+    pub fn set_param(&self, id: u32, value: f64) {
+        if let Ok(mut q) = self.inbox.lock() {
+            if let Some(e) = q.iter_mut().find(|e| e.0 == id) {
+                e.1 = value;
+            } else if q.len() < 64 {
+                q.push((id, value));
+            }
+        }
+    }
+
+    fn queue_event(&mut self, id: u32, value: f64) {
         let ev = clap_event_param_value {
             header: clap_event_header {
                 size: std::mem::size_of::<clap_event_param_value>() as u32,
@@ -353,6 +367,17 @@ impl ClapInstance {
         output: &mut [&mut [f32]],
         frames: usize,
     ) -> bool {
+        let mut taken = [(0u32, 0f64); 64];
+        let mut n = 0;
+        if let Ok(mut q) = self.inbox.try_lock() {
+            for (i, e) in q.drain(..).enumerate().take(64) {
+                taken[i] = e;
+                n = i + 1;
+            }
+        }
+        for &(id, v) in &taken[..n] {
+            self.queue_event(id, v);
+        }
         let frames = frames.min(self.max_frames as usize);
         let ch = self.channels.min(input.len()).min(output.len());
         let mut in_ptrs: Vec<*mut f32> =
@@ -401,6 +426,96 @@ impl ClapInstance {
         self.pending.events.clear();
         self.steady += frames as i64;
         status != CLAP_PROCESS_ERROR
+    }
+
+    fn gui(&self) -> Option<&clap_sys::ext::gui::clap_plugin_gui> {
+        let p = unsafe { &*self.plugin };
+        let g = p
+            .get_extension
+            .map(|f| unsafe { f(self.plugin, clap_sys::ext::gui::CLAP_EXT_GUI.as_ptr()) })?;
+        if g.is_null() {
+            None
+        } else {
+            Some(unsafe { &*(g as *const clap_sys::ext::gui::clap_plugin_gui) })
+        }
+    }
+
+    fn gui_api(parent: &super::NativeParent) -> &'static CStr {
+        use clap_sys::ext::gui::{
+            CLAP_WINDOW_API_COCOA, CLAP_WINDOW_API_WIN32, CLAP_WINDOW_API_X11,
+        };
+        match parent {
+            super::NativeParent::X11(_) => CLAP_WINDOW_API_X11,
+            super::NativeParent::Win32(_) => CLAP_WINDOW_API_WIN32,
+            super::NativeParent::Cocoa(_) => CLAP_WINDOW_API_COCOA,
+        }
+    }
+
+    /// Whether the plug-in has an editor for this kind of window.
+    pub fn has_editor(&self, kind: &super::NativeParent) -> bool {
+        let Some(g) = self.gui() else { return false };
+        g.is_api_supported
+            .is_some_and(|f| unsafe { f(self.plugin, Self::gui_api(kind).as_ptr(), false) })
+    }
+
+    /// Create the embedded editor; returns its size in pixels (main thread).
+    pub fn editor_create(&self, kind: &super::NativeParent) -> Result<(u32, u32)> {
+        let g = self
+            .gui()
+            .ok_or_else(|| anyhow!("this plug-in has no editor"))?;
+        let api = Self::gui_api(kind);
+        if !g
+            .create
+            .is_some_and(|f| unsafe { f(self.plugin, api.as_ptr(), false) })
+        {
+            bail!("the plug-in could not create its editor");
+        }
+        let (mut w, mut h) = (400u32, 300u32);
+        if let Some(f) = g.get_size {
+            unsafe { f(self.plugin, &mut w, &mut h) };
+        }
+        Ok((w.max(50), h.max(30)))
+    }
+
+    /// Put the editor into `parent` and show it (main thread).
+    pub fn editor_attach(&self, parent: super::NativeParent) -> Result<()> {
+        use clap_sys::ext::gui::{clap_window, clap_window_handle};
+        let g = self
+            .gui()
+            .ok_or_else(|| anyhow!("this plug-in has no editor"))?;
+        let specific = match parent {
+            super::NativeParent::X11(id) => clap_window_handle { x11: id as _ },
+            super::NativeParent::Win32(h) => clap_window_handle { win32: h },
+            super::NativeParent::Cocoa(v) => clap_window_handle { cocoa: v },
+        };
+        let win = clap_window {
+            api: Self::gui_api(&parent).as_ptr(),
+            specific,
+        };
+        if !g
+            .set_parent
+            .is_some_and(|f| unsafe { f(self.plugin, &win) })
+        {
+            bail!("the plug-in could not attach its editor");
+        }
+        if let Some(f) = g.show {
+            unsafe { f(self.plugin) };
+        }
+        Ok(())
+    }
+
+    /// Close the editor (main thread).
+    pub fn editor_close(&self) {
+        if let Some(g) = self.gui() {
+            unsafe {
+                if let Some(f) = g.hide {
+                    f(self.plugin);
+                }
+                if let Some(f) = g.destroy {
+                    f(self.plugin);
+                }
+            }
+        }
     }
 
     /// The library this instance came from.

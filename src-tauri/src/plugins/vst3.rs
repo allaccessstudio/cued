@@ -25,6 +25,7 @@ use vst3::Steinberg::{
     IBStream, IBStreamTrait, IPluginBaseTrait, IPluginFactory, IPluginFactoryTrait, PClassInfo,
     PFactoryInfo, TUID,
 };
+use vst3::Steinberg::{IPlugView, IPlugViewTrait, ViewRect};
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
 use super::clap::{ParamInfo, PluginInfo};
@@ -448,6 +449,8 @@ pub struct Vst3Instance {
     connected: Option<(ComPtr<IConnectionPoint>, ComPtr<IConnectionPoint>)>,
     changes: ComWrapper<Changes>,
     changes_ptr: ComPtr<IParameterChanges>,
+    /// Parameter changes from the main thread (see ClapInstance).
+    inbox: Mutex<Vec<(u32, f64)>>,
     _host: ComWrapper<HostApp>,
     _handler: ComWrapper<Handler>,
     channels: usize,
@@ -554,6 +557,7 @@ impl Vst3Instance {
                 connected,
                 changes,
                 changes_ptr,
+                inbox: Mutex::new(Vec::with_capacity(64)),
                 _host: host,
                 _handler: handler,
                 channels,
@@ -592,12 +596,18 @@ impl Vst3Instance {
     }
 
     /// Queue a parameter change (normalized) for the next block.
-    pub fn set_param(&mut self, id: u32, value: f64) {
+    pub fn set_param(&self, id: u32, value: f64) {
         let v = value.clamp(0.0, 1.0);
         if let Some(c) = &self.controller {
             unsafe { c.setParamNormalized(id, v) };
         }
-        self.changes.push(id, v);
+        if let Ok(mut q) = self.inbox.lock() {
+            if let Some(e) = q.iter_mut().find(|e| e.0 == id) {
+                e.1 = v;
+            } else if q.len() < 64 {
+                q.push((id, v));
+            }
+        }
     }
 
     /// Process one planar block.
@@ -607,6 +617,11 @@ impl Vst3Instance {
         output: &mut [&mut [f32]],
         frames: usize,
     ) -> bool {
+        if let Ok(mut q) = self.inbox.try_lock() {
+            for (id, v) in q.drain(..) {
+                self.changes.push(id, v);
+            }
+        }
         let frames = frames.min(self.max_frames);
         let ch = self.channels.min(input.len()).min(output.len()).min(8);
         let mut in_ptrs = [std::ptr::null_mut::<f32>(); 8];
@@ -666,6 +681,66 @@ impl Drop for Vst3Instance {
             self.controller = None;
             self.component.terminate();
         }
+    }
+}
+
+impl Vst3Instance {
+    fn platform_type(parent: &super::NativeParent) -> &'static std::ffi::CStr {
+        match parent {
+            super::NativeParent::X11(_) => c"X11EmbedWindowID",
+            super::NativeParent::Win32(_) => c"HWND",
+            super::NativeParent::Cocoa(_) => c"NSView",
+        }
+    }
+
+    /// Create the plug-in's editor view; returns it with its size.
+    pub fn editor_create(
+        &self,
+        kind: &super::NativeParent,
+    ) -> Result<(ComPtr<IPlugView>, (u32, u32))> {
+        let c = self
+            .controller
+            .as_ref()
+            .ok_or_else(|| anyhow!("this plug-in has no editor"))?;
+        unsafe {
+            let view = ComPtr::from_raw(c.createView(c"editor".as_ptr()))
+                .ok_or_else(|| anyhow!("this plug-in has no editor"))?;
+            if view.isPlatformTypeSupported(Self::platform_type(kind).as_ptr()) != kResultOk {
+                bail!("the plug-in's editor doesn't support this kind of window");
+            }
+            let mut r = ViewRect {
+                left: 0,
+                top: 0,
+                right: 400,
+                bottom: 300,
+            };
+            view.getSize(&mut r);
+            Ok((
+                view,
+                (
+                    ((r.right - r.left).max(50)) as u32,
+                    ((r.bottom - r.top).max(30)) as u32,
+                ),
+            ))
+        }
+    }
+
+    /// Attach `view` to `parent` (main thread).
+    pub fn editor_attach(view: &ComPtr<IPlugView>, parent: super::NativeParent) -> Result<()> {
+        let ptr = match parent {
+            super::NativeParent::X11(id) => id as usize as *mut c_void,
+            super::NativeParent::Win32(h) => h,
+            super::NativeParent::Cocoa(v) => v,
+        };
+        if unsafe { view.attached(ptr, Self::platform_type(&parent).as_ptr()) } != kResultOk {
+            bail!("the plug-in could not attach its editor");
+        }
+        Ok(())
+    }
+
+    /// Detach `view` (main thread).
+    pub fn editor_close(view: &ComPtr<IPlugView>) {
+        unsafe { view.removed() };
     }
 }
 

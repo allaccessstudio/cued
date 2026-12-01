@@ -431,3 +431,13 @@ example; Test send shows the projector's reply; failures raise a warning).
   Tested with the test plug-in's VST3 class, directly and in a CLAP→VST3 chain
   inside the real helper (0.8 × 0.5 × 0.5 = 0.2), and in the app. Not yet tried
   with commercial VST3s; plug-in windows aren't shown yet.
+- **Plug-in editors:** *Open editor* on an output insert shows the plug-in's own
+  interface (CLAP and VST3) in a window owned by the helper process, so an
+  editor crash can't take the show down either. The helper now runs plug-in
+  main-thread work (loading, editors, parameters) on its own main thread, with
+  audio on a separate thread that never takes a lock the editor holds. Tested
+  under X11 with the test plug-in: real windows at the size each plug-in
+  requests, handed to the plug-in, and closed cleanly; also from the app. On
+  Linux, editors need X11 and `libxkbcommon-x11`, and plug-ins that need host
+  timers or file-descriptor callbacks for their GUI may not redraw yet. Not yet
+  tried with commercial plug-ins on Windows or macOS.

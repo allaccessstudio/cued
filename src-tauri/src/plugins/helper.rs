@@ -10,7 +10,7 @@
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,8 @@ pub enum Command {
     SetChain { chain: Vec<InsertSpec> },
     SetParam { slot: usize, id: u32, value: f64 },
     Bypass { slot: usize, on: bool },
+    OpenEditor { slot: usize },
+    CloseEditor { slot: usize },
     Quit,
 }
 
@@ -58,12 +60,6 @@ impl Effect {
         match self {
             Effect::Clap(i) => i.params(),
             Effect::Vst3(i) => i.params(),
-        }
-    }
-    fn set_param(&mut self, id: u32, v: f64) {
-        match self {
-            Effect::Clap(i) => i.set_param(id, v),
-            Effect::Vst3(i) => i.set_param(id, v),
         }
     }
     fn process(
@@ -116,9 +112,446 @@ impl Libraries {
     }
 }
 
-struct Slot {
-    inst: Effect,
-    bypass: bool,
+/// One insert, shared by the main thread (editor, parameters) and the
+/// audio thread (processing). Only the audio thread calls `process`; the
+/// main thread uses the `&self` methods, which are safe to call alongside it
+/// (parameter changes go through a lock the audio thread only `try_lock`s;
+/// editor calls go to the plug-in's main-thread API).
+struct SlotCell {
+    effect: std::cell::UnsafeCell<Effect>,
+    bypass: std::sync::atomic::AtomicBool,
+    name: String,
+}
+unsafe impl Send for SlotCell {}
+unsafe impl Sync for SlotCell {}
+
+impl SlotCell {
+    fn effect(&self) -> &Effect {
+        unsafe { &*self.effect.get() }
+    }
+}
+
+type ChainList = Vec<Arc<SlotCell>>;
+
+impl Effect {
+    fn set_param_shared(&self, id: u32, v: f64) {
+        match self {
+            Effect::Clap(i) => i.set_param(id, v),
+            Effect::Vst3(i) => i.set_param(id, v),
+        }
+    }
+}
+
+/// An open editor window.
+struct Editor {
+    slot: Arc<SlotCell>,
+    window: winit::window::Window,
+    vst3_view: Option<vst3::ComPtr<vst3::Steinberg::IPlugView>>,
+}
+
+impl Editor {
+    fn close(self) {
+        match self.slot.effect() {
+            Effect::Clap(i) => i.editor_close(),
+            Effect::Vst3(_) => {
+                if let Some(v) = &self.vst3_view {
+                    Vst3Instance::editor_close(v);
+                }
+            }
+        }
+        drop(self.window);
+    }
+}
+
+enum UserEvent {
+    Command(Command, std::sync::mpsc::Sender<serde_json::Value>),
+}
+
+struct App {
+    chain: Arc<arc_swap::ArcSwap<ChainList>>,
+    libs: Libraries,
+    rate: f64,
+    max: usize,
+    editors: Vec<(usize, Editor)>,
+    /// Old chains waiting for the audio thread to let go before teardown.
+    retired: Vec<Arc<ChainList>>,
+}
+
+/// The kind of window this platform's editors embed into.
+fn platform_kind() -> super::NativeParent {
+    if cfg!(windows) {
+        super::NativeParent::Win32(std::ptr::null_mut())
+    } else if cfg!(target_os = "macos") {
+        super::NativeParent::Cocoa(std::ptr::null_mut())
+    } else {
+        super::NativeParent::X11(0)
+    }
+}
+
+fn native_parent(window: &winit::window::Window) -> anyhow::Result<super::NativeParent> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let h = window.window_handle().map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(match h.as_raw() {
+        // c_ulong is 32-bit on Windows, so the conversion isn't always a no-op.
+        #[allow(clippy::useless_conversion)]
+        RawWindowHandle::Xlib(x) => super::NativeParent::X11(u64::from(x.window)),
+        RawWindowHandle::Xcb(x) => super::NativeParent::X11(x.window.get() as u64),
+        RawWindowHandle::Win32(w) => {
+            super::NativeParent::Win32(w.hwnd.get() as *mut std::ffi::c_void)
+        }
+        RawWindowHandle::AppKit(a) => super::NativeParent::Cocoa(a.ns_view.as_ptr()),
+        _ => anyhow::bail!("plug-in editors need an X11, Windows or macOS window"),
+    })
+}
+
+impl App {
+    fn close_editors(&mut self) {
+        for (_, e) in self.editors.drain(..) {
+            e.close();
+        }
+    }
+
+    fn open_editor(
+        &mut self,
+        slot: usize,
+        el: Option<&winit::event_loop::ActiveEventLoop>,
+    ) -> anyhow::Result<serde_json::Value> {
+        if let Some((_, e)) = self.editors.iter().find(|(s, _)| *s == slot) {
+            e.window.focus_window();
+            return Ok(json!({ "ok": true }));
+        }
+        let el = el.ok_or_else(|| anyhow::anyhow!("plug-in editors need a display"))?;
+        let cell = self
+            .chain
+            .load()
+            .get(slot)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("no such insert"))?;
+        let kind = platform_kind();
+        let (size, vst3_view) = match cell.effect() {
+            Effect::Clap(i) => (i.editor_create(&kind)?, None),
+            Effect::Vst3(i) => {
+                let (v, size) = i.editor_create(&kind)?;
+                (size, Some(v))
+            }
+        };
+        let size: winit::dpi::Size = if cfg!(target_os = "macos") {
+            winit::dpi::LogicalSize::new(size.0, size.1).into()
+        } else {
+            winit::dpi::PhysicalSize::new(size.0, size.1).into()
+        };
+        let attrs = winit::window::Window::default_attributes()
+            .with_title(format!("{} — Cued", cell.name))
+            .with_inner_size(size)
+            .with_resizable(false);
+        let window = el.create_window(attrs)?;
+        let parent = native_parent(&window)?;
+        let attached = match cell.effect() {
+            Effect::Clap(i) => i.editor_attach(parent),
+            Effect::Vst3(_) => {
+                Vst3Instance::editor_attach(vst3_view.as_ref().expect("view"), parent)
+            }
+        };
+        if let Err(e) = attached {
+            match cell.effect() {
+                Effect::Clap(i) => i.editor_close(),
+                Effect::Vst3(_) => {}
+            }
+            return Err(e);
+        }
+        self.editors.push((
+            slot,
+            Editor {
+                slot: cell,
+                window,
+                vst3_view,
+            },
+        ));
+        Ok(json!({ "ok": true }))
+    }
+
+    fn handle(
+        &mut self,
+        cmd: Command,
+        el: Option<&winit::event_loop::ActiveEventLoop>,
+    ) -> serde_json::Value {
+        match cmd {
+            Command::Quit => std::process::exit(0),
+            Command::SetChain { chain: specs } => {
+                self.close_editors();
+                let mut built: ChainList = Vec::new();
+                let mut params: Vec<Vec<ParamInfo>> = Vec::new();
+                let mut errors: Vec<Option<String>> = Vec::new();
+                for s in &specs {
+                    match self.libs.instantiate(s, self.rate, self.max as u32) {
+                        Ok(inst) => {
+                            for (id, v) in &s.params {
+                                inst.set_param_shared(*id, *v);
+                            }
+                            let mut p = inst.params();
+                            for pi in &mut p {
+                                if let Some(v) = s.params.get(&pi.id) {
+                                    pi.value = *v;
+                                }
+                            }
+                            params.push(p);
+                            errors.push(None);
+                            built.push(Arc::new(SlotCell {
+                                effect: std::cell::UnsafeCell::new(inst),
+                                bypass: std::sync::atomic::AtomicBool::new(s.bypass),
+                                name: if s.name.is_empty() {
+                                    s.id.clone()
+                                } else {
+                                    s.name.clone()
+                                },
+                            }));
+                        }
+                        Err(e) => {
+                            params.push(vec![]);
+                            errors.push(Some(e.to_string()));
+                        }
+                    }
+                }
+                let old = self.chain.swap(Arc::new(built));
+                self.retired.push(old);
+                self.reap();
+                json!({ "ok": true, "params": params, "errors": errors })
+            }
+            Command::SetParam { slot, id, value } => {
+                if let Some(c) = self.chain.load().get(slot) {
+                    c.effect().set_param_shared(id, value);
+                }
+                json!({ "ok": true })
+            }
+            Command::Bypass { slot, on } => {
+                if let Some(c) = self.chain.load().get(slot) {
+                    c.bypass.store(on, std::sync::atomic::Ordering::Relaxed);
+                }
+                json!({ "ok": true })
+            }
+            Command::OpenEditor { slot } => match self.open_editor(slot, el) {
+                Ok(v) => v,
+                Err(e) => json!({ "error": e.to_string() }),
+            },
+            Command::CloseEditor { slot } => {
+                if let Some(i) = self.editors.iter().position(|(s, _)| *s == slot) {
+                    self.editors.remove(i).1.close();
+                }
+                json!({ "ok": true })
+            }
+        }
+    }
+
+    /// Tear down retired chains the audio thread no longer holds (plug-ins
+    /// are destroyed on the main thread, as CLAP and VST3 require).
+    fn reap(&mut self) {
+        self.retired.retain(|c| Arc::strong_count(c) > 1);
+    }
+}
+
+impl winit::application::ApplicationHandler<UserEvent> for App {
+    fn resumed(&mut self, _el: &winit::event_loop::ActiveEventLoop) {}
+
+    fn user_event(&mut self, el: &winit::event_loop::ActiveEventLoop, event: UserEvent) {
+        let UserEvent::Command(cmd, reply) = event;
+        let v = self.handle(cmd, Some(el));
+        let _ = reply.send(v);
+    }
+
+    fn window_event(
+        &mut self,
+        _el: &winit::event_loop::ActiveEventLoop,
+        id: winit::window::WindowId,
+        event: winit::event::WindowEvent,
+    ) {
+        if let winit::event::WindowEvent::CloseRequested = event {
+            if let Some(i) = self.editors.iter().position(|(_, e)| e.window.id() == id) {
+                self.editors.remove(i).1.close();
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, el: &winit::event_loop::ActiveEventLoop) {
+        self.reap();
+        if self.retired.is_empty() {
+            el.set_control_flow(winit::event_loop::ControlFlow::Wait);
+        } else {
+            el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                std::time::Instant::now() + Duration::from_millis(20),
+            ));
+        }
+    }
+}
+
+fn host(exchange: &Path, rate: f64) -> i32 {
+    let ex = match Exchange::open(exchange) {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("plug-in host: {e}");
+            return 2;
+        }
+    };
+    let max = ex.max_frames();
+    let chain: Arc<arc_swap::ArcSwap<ChainList>> =
+        Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new()));
+
+    // Audio thread.
+    {
+        let chain = Arc::clone(&chain);
+        std::thread::Builder::new()
+            .name("cued-plugin-audio".into())
+            .spawn(move || serve_audio(ex, chain))
+            .expect("audio thread");
+    }
+
+    let mut app = App {
+        chain,
+        libs: Libraries::default(),
+        rate,
+        max,
+        editors: Vec::new(),
+        retired: Vec::new(),
+    };
+
+    // A window event loop on the main thread when there is a display.
+    let event_loop = {
+        let mut b = winit::event_loop::EventLoop::<UserEvent>::with_user_event();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            // Plug-in editors on Linux embed into X11 windows.
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            b.with_x11();
+        }
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || b.build()))
+            .ok()
+            .and_then(|r| r.ok())
+    };
+
+    match event_loop {
+        Some(el) => {
+            let proxy = el.create_proxy();
+            spawn_control(move |cmd| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                if proxy.send_event(UserEvent::Command(cmd, tx)).is_err() {
+                    std::process::exit(0);
+                }
+                rx.recv()
+                    .unwrap_or_else(|_| json!({ "error": "helper stopped" }))
+            });
+            let _ = el.run_app(&mut app);
+            0
+        }
+        None => {
+            // Headless: commands on this thread, no editors.
+            let (tx, rx) =
+                std::sync::mpsc::channel::<(Command, std::sync::mpsc::Sender<serde_json::Value>)>();
+            spawn_control(move |cmd| {
+                let (rtx, rrx) = std::sync::mpsc::channel();
+                if tx.send((cmd, rtx)).is_err() {
+                    std::process::exit(0);
+                }
+                rrx.recv()
+                    .unwrap_or_else(|_| json!({ "error": "helper stopped" }))
+            });
+            loop {
+                match rx.recv_timeout(Duration::from_millis(50)) {
+                    Ok((cmd, reply)) => {
+                        let v = app.handle(cmd, None);
+                        let _ = reply.send(v);
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => app.reap(),
+                    Err(_) => return 0,
+                }
+            }
+        }
+    }
+}
+
+/// Read JSON-line commands from stdin, answer each via `run`.
+fn spawn_control(run: impl Fn(Command) -> serde_json::Value + Send + 'static) {
+    std::thread::Builder::new()
+        .name("cued-plugin-control".into())
+        .spawn(move || {
+            let stdin = std::io::stdin();
+            let mut out = std::io::stdout();
+            for line in stdin.lock().lines() {
+                let Ok(line) = line else { break };
+                let reply = match serde_json::from_str::<Command>(&line) {
+                    Ok(cmd) => run(cmd),
+                    Err(e) => json!({ "error": e.to_string() }),
+                };
+                let _ = writeln!(out, "{reply}");
+                let _ = out.flush();
+            }
+            // The show process went away.
+            std::process::exit(0);
+        })
+        .expect("control thread");
+}
+
+/// Planar scratch for the chain (stereo: inserts run on channels 1–2).
+struct Scratch {
+    a: [Vec<f32>; 2],
+    b: [Vec<f32>; 2],
+}
+
+fn serve_audio(ex: Exchange, chain: Arc<arc_swap::ArcSwap<ChainList>>) {
+    let max = ex.max_frames();
+    let channels = ex.channels();
+    let mut scratch = Scratch {
+        a: [vec![0.0; max], vec![0.0; max]],
+        b: [vec![0.0; max], vec![0.0; max]],
+    };
+    let mut idle_spins = 0u32;
+    loop {
+        let served = ex.serve(&mut |input: &[f32], output: &mut [f32], frames: usize| {
+            output.copy_from_slice(input);
+            if channels < 2 {
+                return;
+            }
+            let list = chain.load();
+            if list
+                .iter()
+                .all(|s| s.bypass.load(std::sync::atomic::Ordering::Relaxed))
+            {
+                return;
+            }
+            for f in 0..frames {
+                scratch.a[0][f] = input[f * channels];
+                scratch.a[1][f] = input[f * channels + 1];
+            }
+            for slot in list
+                .iter()
+                .filter(|s| !s.bypass.load(std::sync::atomic::Ordering::Relaxed))
+            {
+                let [a0, a1] = &mut scratch.a;
+                let [b0, b1] = &mut scratch.b;
+                // Only this thread calls `process` (see SlotCell).
+                let effect = unsafe { &mut *slot.effect.get() };
+                if effect.process(
+                    &mut [&mut a0[..frames], &mut a1[..frames]],
+                    &mut [&mut b0[..frames], &mut b1[..frames]],
+                    frames,
+                ) {
+                    std::mem::swap(&mut scratch.a, &mut scratch.b);
+                }
+            }
+            for f in 0..frames {
+                output[f * channels] = scratch.a[0][f];
+                output[f * channels + 1] = scratch.a[1][f];
+            }
+        });
+        if served {
+            idle_spins = 0;
+        } else {
+            idle_spins = idle_spins.saturating_add(1);
+            if idle_spins < 200 {
+                std::hint::spin_loop();
+            } else {
+                std::thread::sleep(Duration::from_micros(250));
+            }
+        }
+    }
 }
 
 /// Entry point for the helper modes; returns the process exit code, or
@@ -147,142 +580,4 @@ fn scan_one(path: &Path) -> i32 {
     };
     println!("{out}");
     0
-}
-
-/// Planar scratch for the chain (stereo: inserts run on channels 1–2).
-struct Scratch {
-    a: [Vec<f32>; 2],
-    b: [Vec<f32>; 2],
-}
-
-fn host(exchange: &Path, rate: f64) -> i32 {
-    let ex = match Exchange::open(exchange) {
-        Ok(e) => e,
-        Err(e) => {
-            eprintln!("plug-in host: {e}");
-            return 2;
-        }
-    };
-    let max = ex.max_frames();
-    let chain: Arc<Mutex<Vec<Slot>>> = Arc::default();
-
-    // Control: stdin JSON lines → replies on stdout.
-    {
-        let chain = Arc::clone(&chain);
-        std::thread::spawn(move || {
-            let stdin = std::io::stdin();
-            let mut out = std::io::stdout();
-            let mut libs = Libraries::default();
-            for line in stdin.lock().lines() {
-                let Ok(line) = line else { break };
-                let reply = match serde_json::from_str::<Command>(&line) {
-                    Ok(Command::Quit) => std::process::exit(0),
-                    Ok(Command::SetChain { chain: specs }) => {
-                        let mut built = Vec::new();
-                        let mut params: Vec<Vec<ParamInfo>> = Vec::new();
-                        let mut errors: Vec<Option<String>> = Vec::new();
-                        for s in &specs {
-                            match libs.instantiate(s, rate, max as u32) {
-                                Ok(mut inst) => {
-                                    for (id, v) in &s.params {
-                                        inst.set_param(*id, *v);
-                                    }
-                                    let mut p = inst.params();
-                                    for pi in &mut p {
-                                        if let Some(v) = s.params.get(&pi.id) {
-                                            pi.value = *v;
-                                        }
-                                    }
-                                    params.push(p);
-                                    errors.push(None);
-                                    built.push(Slot {
-                                        inst,
-                                        bypass: s.bypass,
-                                    });
-                                }
-                                Err(e) => {
-                                    params.push(vec![]);
-                                    errors.push(Some(e.to_string()));
-                                }
-                            }
-                        }
-                        if let Ok(mut c) = chain.lock() {
-                            *c = built;
-                        }
-                        json!({ "ok": true, "params": params, "errors": errors })
-                    }
-                    Ok(Command::SetParam { slot, id, value }) => {
-                        if let Ok(mut c) = chain.lock() {
-                            if let Some(s) = c.get_mut(slot) {
-                                s.inst.set_param(id, value);
-                            }
-                        }
-                        json!({ "ok": true })
-                    }
-                    Ok(Command::Bypass { slot, on }) => {
-                        if let Ok(mut c) = chain.lock() {
-                            if let Some(s) = c.get_mut(slot) {
-                                s.bypass = on;
-                            }
-                        }
-                        json!({ "ok": true })
-                    }
-                    Err(e) => json!({ "error": e.to_string() }),
-                };
-                let _ = writeln!(out, "{reply}");
-                let _ = out.flush();
-            }
-            // Main process went away: leave.
-            std::process::exit(0);
-        });
-    }
-
-    // Audio: serve blocks as they arrive.
-    let mut scratch = Scratch {
-        a: [vec![0.0; max], vec![0.0; max]],
-        b: [vec![0.0; max], vec![0.0; max]],
-    };
-    let channels = ex.channels();
-    let mut idle_spins = 0u32;
-    loop {
-        let served = ex.serve(&mut |input: &[f32], output: &mut [f32], frames: usize| {
-            output.copy_from_slice(input);
-            if channels < 2 {
-                return;
-            }
-            let Ok(mut c) = chain.try_lock() else { return };
-            if c.iter().all(|s| s.bypass) {
-                return;
-            }
-            for f in 0..frames {
-                scratch.a[0][f] = input[f * channels];
-                scratch.a[1][f] = input[f * channels + 1];
-            }
-            for slot in c.iter_mut().filter(|s| !s.bypass) {
-                let [a0, a1] = &mut scratch.a;
-                let [b0, b1] = &mut scratch.b;
-                if slot.inst.process(
-                    &mut [&mut a0[..frames], &mut a1[..frames]],
-                    &mut [&mut b0[..frames], &mut b1[..frames]],
-                    frames,
-                ) {
-                    std::mem::swap(&mut scratch.a, &mut scratch.b);
-                }
-            }
-            for f in 0..frames {
-                output[f * channels] = scratch.a[0][f];
-                output[f * channels + 1] = scratch.a[1][f];
-            }
-        });
-        if served {
-            idle_spins = 0;
-        } else {
-            idle_spins = idle_spins.saturating_add(1);
-            if idle_spins < 200 {
-                std::hint::spin_loop();
-            } else {
-                std::thread::sleep(Duration::from_micros(250));
-            }
-        }
-    }
 }

@@ -200,7 +200,54 @@ impl IEditControllerTrait for Gain {
         kResultOk
     }
     unsafe fn createView(&self, _name: FIDString) -> *mut IPlugView {
-        std::ptr::null_mut()
+        ComWrapper::new(View).to_com_ptr::<IPlugView>().map_or(std::ptr::null_mut(), |p| p.into_raw())
+    }
+}
+
+/// Editor view: logs attach/remove; no drawing.
+struct View;
+impl Class for View {
+    type Interfaces = (IPlugView,);
+}
+impl vst3::Steinberg::IPlugViewTrait for View {
+    unsafe fn isPlatformTypeSupported(&self, _t: FIDString) -> tresult {
+        kResultOk
+    }
+    unsafe fn attached(&self, parent: *mut c_void, t: FIDString) -> tresult {
+        crate::gui_log(&format!("vst3 attached {} {}", std::ffi::CStr::from_ptr(t).to_string_lossy(), parent as usize));
+        kResultOk
+    }
+    unsafe fn removed(&self) -> tresult {
+        crate::gui_log("vst3 removed");
+        kResultOk
+    }
+    unsafe fn onWheel(&self, _d: f32) -> tresult {
+        kResultFalse
+    }
+    unsafe fn onKeyDown(&self, _k: u16, _c: i16, _m: i16) -> tresult {
+        kResultFalse
+    }
+    unsafe fn onKeyUp(&self, _k: u16, _c: i16, _m: i16) -> tresult {
+        kResultFalse
+    }
+    unsafe fn getSize(&self, size: *mut vst3::Steinberg::ViewRect) -> tresult {
+        *size = vst3::Steinberg::ViewRect { left: 0, top: 0, right: 360, bottom: 240 };
+        kResultOk
+    }
+    unsafe fn onSize(&self, _s: *mut vst3::Steinberg::ViewRect) -> tresult {
+        kResultOk
+    }
+    unsafe fn onFocus(&self, _s: TBool) -> tresult {
+        kResultOk
+    }
+    unsafe fn setFrame(&self, _f: *mut vst3::Steinberg::IPlugFrame) -> tresult {
+        kResultOk
+    }
+    unsafe fn canResize(&self) -> tresult {
+        kResultFalse
+    }
+    unsafe fn checkSizeConstraint(&self, _r: *mut vst3::Steinberg::ViewRect) -> tresult {
+        kResultOk
     }
 }
 

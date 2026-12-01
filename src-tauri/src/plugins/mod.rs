@@ -39,3 +39,14 @@ pub fn is_vst3(path: &std::path::Path) -> bool {
     path.extension()
         .is_some_and(|x| x.eq_ignore_ascii_case("vst3"))
 }
+
+/// A native window a plug-in editor embeds into.
+#[derive(Debug, Clone, Copy)]
+pub enum NativeParent {
+    /// X11 window id.
+    X11(u64),
+    /// Win32 HWND.
+    Win32(*mut std::ffi::c_void),
+    /// AppKit NSView.
+    Cocoa(*mut std::ffi::c_void),
+}

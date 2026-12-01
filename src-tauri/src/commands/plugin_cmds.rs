@@ -259,6 +259,26 @@ pub fn set_insert_bypass(slot: usize, on: bool, state: State<'_, AppState>) -> R
     Ok(())
 }
 
+/// Open insert `slot`'s own editor window.
+#[tauri::command]
+pub async fn open_insert_editor(slot: usize) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let helper_slot = {
+            let r = last_reply().lock().map_err(|e| e.to_string())?;
+            if !r["errors"][slot].is_null() {
+                return Err("this plug-in isn't loaded".to_string());
+            }
+            (0..slot).filter(|i| r["errors"][*i].is_null()).count()
+        };
+        let bus = crate::plugins::OUTPUT_BUS
+            .load_full()
+            .ok_or("plug-ins aren't running")?;
+        bus.open_editor(helper_slot).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Restart the helper (after a plug-in crashed) and reload the inserts.
 #[tauri::command]
 pub async fn restart_plugins(app_handle: tauri::AppHandle) -> Result<serde_json::Value, String> {

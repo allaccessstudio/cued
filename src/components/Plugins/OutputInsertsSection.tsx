@@ -3,7 +3,7 @@
 // the show: the output plays on dry and this section offers a restart.
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  getOutputInserts, restartPlugins, scanPlugins, setInsertBypass, setInsertParam, setOutputInserts,
+  getOutputInserts, openInsertEditor, restartPlugins, scanPlugins, setInsertBypass, setInsertParam, setOutputInserts,
   type InsertSpec, type OutputInserts, type PluginInfo,
 } from "../../lib/commands";
 import { Select } from "../common/Select";
@@ -88,6 +88,10 @@ export function OutputInsertsSection({ selectStyle }: { selectStyle: React.CSSPr
           <div key={`${ins.id}-${i}`} style={{ border: "1px solid var(--wc-border)", borderRadius: 6, padding: "8px 10px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <strong style={{ fontSize: 12, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{i + 1}. {ins.name || ins.id}</strong>
+              <button className="cued-quick" disabled={!!err || busy || !data.running}
+                onClick={() => void openInsertEditor(i).catch((e) => setError(String(e)))}>
+                Open editor
+              </button>
               <label style={{ fontSize: 12, display: "flex", gap: 4, alignItems: "center" }}>
                 <input type="checkbox" checked={ins.bypass} onChange={(e) => void setInsertBypass(i, e.target.checked).then(refresh)} />
                 Bypass

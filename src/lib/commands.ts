@@ -631,3 +631,5 @@ export const setInsertParam = (slot: number, id: number, value: number) =>
   invoke<void>("set_insert_param", { slot, id, value });
 export const setInsertBypass = (slot: number, on: boolean) => invoke<void>("set_insert_bypass", { slot, on });
 export const restartPlugins = () => invoke<unknown>("restart_plugins");
+/** Open an insert's own editor window (shown by the plug-in helper). */
+export const openInsertEditor = (slot: number) => invoke<void>("open_insert_editor", { slot });
