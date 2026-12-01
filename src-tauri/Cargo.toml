@@ -114,12 +114,12 @@ glutin = { version = "0.32" }
 # selectors) rather than objc2-app-kit's churn-prone typed bindings.
 objc2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSGeometry", "NSString"] }
-block2 = "0.5"
+block2 = "0.6"
 
 # Syphon client round-trip test (engine/output_engine/syphon.rs): typed nil
 # block for -newFrameHandler:. Same block2 as the objc2 0.5 stack.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-block2 = "0.5"
+block2 = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # `wayland` is compiled in only so the `CUED_OUTPUT_BACKEND=wayland` escape hatch
