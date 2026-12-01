@@ -126,6 +126,11 @@ impl Vst3Library {
                 if !entry() {
                     bail!("{} refused to start (InitDll)", path.display());
                 }
+                // ExitDll pairs with InitDll (same calling convention on x64/arm64).
+                exit = lib
+                    .get::<unsafe extern "C" fn() -> bool>(b"ExitDll\0")
+                    .ok()
+                    .map(|s| *s);
             }
             #[cfg(target_os = "macos")]
             if let Ok(entry) =
