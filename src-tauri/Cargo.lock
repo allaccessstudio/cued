@@ -1091,6 +1091,7 @@ dependencies = [
  "tauri-plugin-updater",
  "thiserror 2.0.21",
  "uuid",
+ "windows",
  "windows-sys 0.52.0",
  "winit",
  "winreg 0.52.0",

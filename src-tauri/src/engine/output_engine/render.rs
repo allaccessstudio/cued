@@ -174,6 +174,9 @@ fn tap_frame(
                 let mut out = std::mem::take(&mut tap.scratch);
                 video_tap::flip_rows(src, &mut out, w, h);
                 gl.unmap_buffer(glow::PIXEL_PACK_BUFFER);
+                if tap.sink.as_ref().is_some_and(|s| s.wants_bgra()) {
+                    video_tap::swap_red_blue(&mut out);
+                }
                 if let Some(sink) = tap.sink.as_mut() {
                     if let Err(e) = sink.send(w, h, &out) {
                         log::warn!("[video-tap] send: {e}");

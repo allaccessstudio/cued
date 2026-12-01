@@ -21,6 +21,10 @@ pub trait FrameSink: Send {
     fn send(&mut self, w: u32, h: u32, rgba: &[u8]) -> Result<()>;
     /// What receivers see, e.g. `Spout sender "Cued – Main"`.
     fn describe(&self) -> String;
+    /// Wants BGRA byte order instead of RGBA (DirectX's native order).
+    fn wants_bgra(&self) -> bool {
+        false
+    }
 }
 
 fn shared() -> &'static RwLock<HashSet<OutputId>> {
@@ -116,6 +120,13 @@ pub fn flip_rows(src: &[u8], dst: &mut Vec<u8>, w: u32, h: u32) {
         let from = &src[y * row..(y + 1) * row];
         let to = (h as usize - 1 - y) * row;
         dst[to..to + row].copy_from_slice(from);
+    }
+}
+
+/// Swap R and B in place (RGBA ↔ BGRA).
+pub fn swap_red_blue(px: &mut [u8]) {
+    for p in px.chunks_exact_mut(4) {
+        p.swap(0, 2);
     }
 }
 
