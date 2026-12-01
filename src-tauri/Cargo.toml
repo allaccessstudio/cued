@@ -48,6 +48,8 @@ cpal = { version = "0.18", features = ["wasm-bindgen"] }
 libloading = "0.8"
 # CLAP plug-in hosting (plugins/clap.rs). MIT/Apache-2.0.
 clap-sys = "0.6"
+# VST3 plug-in hosting (plugins/vst3.rs). MIT/Apache-2.0; VST3 SDK is MIT since 3.8.
+vst3 = "0.3"
 
 # Lock-free comms
 ringbuf = "0.5"

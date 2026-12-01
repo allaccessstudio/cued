@@ -18,6 +18,7 @@ use serde_json::json;
 
 use super::clap::{ClapInstance, ClapLibrary, ParamInfo};
 use super::shm::Exchange;
+use super::vst3::{Vst3Instance, Vst3Library};
 
 /// One insert in a chain (persisted with the show).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,8 +47,77 @@ pub enum Command {
     Quit,
 }
 
+/// A loaded effect of either format.
+enum Effect {
+    Clap(ClapInstance),
+    Vst3(Vst3Instance),
+}
+
+impl Effect {
+    fn params(&self) -> Vec<ParamInfo> {
+        match self {
+            Effect::Clap(i) => i.params(),
+            Effect::Vst3(i) => i.params(),
+        }
+    }
+    fn set_param(&mut self, id: u32, v: f64) {
+        match self {
+            Effect::Clap(i) => i.set_param(id, v),
+            Effect::Vst3(i) => i.set_param(id, v),
+        }
+    }
+    fn process(
+        &mut self,
+        input: &mut [&mut [f32]],
+        output: &mut [&mut [f32]],
+        frames: usize,
+    ) -> bool {
+        match self {
+            Effect::Clap(i) => i.process(input, output, frames),
+            Effect::Vst3(i) => i.process(input, output, frames),
+        }
+    }
+}
+
+/// Loaded libraries, reused across chain reloads.
+#[derive(Default)]
+struct Libraries {
+    clap: Vec<(PathBuf, Arc<ClapLibrary>)>,
+    vst3: Vec<(PathBuf, Arc<Vst3Library>)>,
+}
+
+impl Libraries {
+    fn instantiate(&mut self, spec: &InsertSpec, rate: f64, max: u32) -> anyhow::Result<Effect> {
+        if super::is_vst3(&spec.path) {
+            let lib = match self.vst3.iter().find(|(p, _)| *p == spec.path) {
+                Some((_, l)) => Arc::clone(l),
+                None => {
+                    let l = Vst3Library::open(&spec.path)?;
+                    self.vst3.push((spec.path.clone(), Arc::clone(&l)));
+                    l
+                }
+            };
+            Ok(Effect::Vst3(Vst3Instance::new(
+                &lib, &spec.id, rate, max, 2,
+            )?))
+        } else {
+            let lib = match self.clap.iter().find(|(p, _)| *p == spec.path) {
+                Some((_, l)) => Arc::clone(l),
+                None => {
+                    let l = ClapLibrary::open(&spec.path)?;
+                    self.clap.push((spec.path.clone(), Arc::clone(&l)));
+                    l
+                }
+            };
+            Ok(Effect::Clap(ClapInstance::new(
+                &lib, &spec.id, rate, max, 2,
+            )?))
+        }
+    }
+}
+
 struct Slot {
-    inst: ClapInstance,
+    inst: Effect,
     bypass: bool,
 }
 
@@ -66,8 +136,13 @@ pub fn run_from_args(args: &[String]) -> Option<i32> {
 }
 
 fn scan_one(path: &Path) -> i32 {
-    let out = match ClapLibrary::open(path) {
-        Ok(lib) => json!({ "plugins": lib.plugins() }),
+    let listed = if super::is_vst3(path) {
+        Vst3Library::open(path).map(|l| l.plugins())
+    } else {
+        ClapLibrary::open(path).map(|l| l.plugins())
+    };
+    let out = match listed {
+        Ok(plugins) => json!({ "plugins": plugins }),
         Err(e) => json!({ "error": e.to_string() }),
     };
     println!("{out}");
@@ -97,7 +172,7 @@ fn host(exchange: &Path, rate: f64) -> i32 {
         std::thread::spawn(move || {
             let stdin = std::io::stdin();
             let mut out = std::io::stdout();
-            let mut libs: Vec<Arc<ClapLibrary>> = Vec::new();
+            let mut libs = Libraries::default();
             for line in stdin.lock().lines() {
                 let Ok(line) = line else { break };
                 let reply = match serde_json::from_str::<Command>(&line) {
@@ -107,18 +182,7 @@ fn host(exchange: &Path, rate: f64) -> i32 {
                         let mut params: Vec<Vec<ParamInfo>> = Vec::new();
                         let mut errors: Vec<Option<String>> = Vec::new();
                         for s in &specs {
-                            let lib = libs
-                                .iter()
-                                .find(|l| l.plugins().first().is_some_and(|p| p.path == s.path))
-                                .cloned()
-                                .map(Ok)
-                                .unwrap_or_else(|| ClapLibrary::open(&s.path));
-                            match lib.and_then(|lib| {
-                                if !libs.iter().any(|l| Arc::ptr_eq(l, &lib)) {
-                                    libs.push(Arc::clone(&lib));
-                                }
-                                ClapInstance::new(&lib, &s.id, rate, max as u32, 2)
-                            }) {
+                            match libs.instantiate(s, rate, max as u32) {
                                 Ok(mut inst) => {
                                     for (id, v) in &s.params {
                                         inst.set_param(*id, *v);

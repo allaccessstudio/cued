@@ -193,3 +193,4 @@ pub static clap_entry: clap_plugin_entry = clap_plugin_entry {
     deinit: Some(entry_deinit),
     get_factory: Some(get_factory),
 };
+mod vst3_gain;

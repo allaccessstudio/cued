@@ -1,4 +1,4 @@
-// Preferences → Audio → Output plug-ins: CLAP effects on the main output.
+// Preferences → Audio → Output plug-ins: CLAP / VST3 effects on the main output.
 // Plug-ins run in a separate helper process, so a crashing plug-in can't stop
 // the show: the output plays on dry and this section offers a restart.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -129,14 +129,14 @@ export function OutputInsertsSection({ selectStyle }: { selectStyle: React.CSSPr
             if (p) void save([...chain, { path: p.path, id: p.id, name: p.name, params: {}, bypass: false }]);
           }}>
           <option value="">{known.length ? "+ Add plug-in…" : "Scan to find plug-ins"}</option>
-          {known.map((k) => <option key={`${k.path}|${k.id}`} value={`${k.path}|${k.id}`}>{k.name}{k.vendor ? ` (${k.vendor})` : ""}</option>)}
+          {known.map((k) => <option key={`${k.path}|${k.id}`} value={`${k.path}|${k.id}`}>{k.name}{k.vendor ? ` — ${k.vendor}` : ""} ({k.format})</option>)}
         </Select>
         <button className="cued-quick" disabled={scanning} onClick={() => void scan()}>{scanning ? "Scanning…" : "Scan for plug-ins"}</button>
         {busy && <span style={muted}>Loading…</span>}
       </div>
       {scanNote && <div style={muted}>{scanNote}</div>}
       {error && <div style={{ fontSize: 12, color: "#f87171" }}>{error}</div>}
-      <div style={muted}>CLAP plug-ins only for now. Install them in your system’s CLAP folder; shows load plug-ins only from there.</div>
+      <div style={muted}>CLAP and VST3 effects. Install them in your system’s plug-in folders; shows load plug-ins only from there. VST3 parameters show 0–1.</div>
     </div>
   );
 }

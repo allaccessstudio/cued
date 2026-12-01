@@ -35,8 +35,15 @@ pub struct PluginInfo {
     pub version: String,
     /// CLAP feature tags ("audio-effect", "reverb"…).
     pub features: Vec<String>,
-    /// The `.clap` file or bundle.
+    /// The `.clap` / `.vst3` file or bundle.
     pub path: PathBuf,
+    /// "CLAP" or "VST3".
+    #[serde(default = "default_format")]
+    pub format: String,
+}
+
+fn default_format() -> String {
+    "CLAP".into()
 }
 
 /// A parameter as the plug-in describes it.
@@ -152,6 +159,7 @@ impl ClapLibrary {
                     version: unsafe { cstr(d.version) },
                     features,
                     path: self.path.clone(),
+                    format: "CLAP".into(),
                 })
             })
             .collect()
@@ -456,7 +464,7 @@ pub fn standard_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// `.clap` files / bundles under `dirs` (recursive, bounded).
+/// `.clap` / `.vst3` files and bundles under `dirs` (recursive, bounded).
 pub fn find_plugin_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
     fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         if depth > 6 || out.len() > 2000 {
@@ -468,7 +476,7 @@ pub fn find_plugin_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
         for e in rd.flatten() {
             let p = e.path();
             if p.extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("clap"))
+                .is_some_and(|x| x.eq_ignore_ascii_case("clap") || x.eq_ignore_ascii_case("vst3"))
             {
                 out.push(p);
             } else if p.is_dir() {
@@ -483,4 +491,27 @@ pub fn find_plugin_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
     out.sort();
     out.dedup();
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_clap_and_vst3_files_and_bundles() {
+        let base = std::env::temp_dir().join(format!("cued-find-{}", std::process::id()));
+        let vst3_dir = base.join(".vst3");
+        std::fs::create_dir_all(vst3_dir.join("Bundle.vst3/Contents")).unwrap();
+        std::fs::create_dir_all(base.join(".clap/sub")).unwrap();
+        std::fs::write(vst3_dir.join("File.vst3"), b"x").unwrap();
+        std::fs::write(base.join(".clap/sub/Verb.clap"), b"x").unwrap();
+        std::fs::write(base.join(".clap/readme.txt"), b"x").unwrap();
+        let found = find_plugin_files(&[base.join(".clap"), vst3_dir.clone()]);
+        let names: Vec<_> = found
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["Verb.clap", "Bundle.vst3", "File.vst3"]);
+        std::fs::remove_dir_all(base).ok();
+    }
 }

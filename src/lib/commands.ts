@@ -609,8 +609,8 @@ export const videoShareStatus = () =>
 export const setOutputShared = (outputId: string, shared: boolean) =>
   invoke<void>("set_output_shared", { outputId, shared });
 
-/** CLAP plug-ins on the main output (run in a separate helper process). */
-export interface PluginInfo { id: string; name: string; vendor: string; version: string; features: string[]; path: string }
+/** CLAP / VST3 plug-ins on the main output (run in a separate helper process). */
+export interface PluginInfo { id: string; name: string; vendor: string; version: string; features: string[]; path: string; format: string }
 export interface InsertSpec { path: string; id: string; name: string; params: Record<string, number>; bypass: boolean }
 export interface PluginParam { id: number; name: string; min: number; max: number; default: number; value: number }
 export interface OutputInserts {

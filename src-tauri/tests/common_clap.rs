@@ -26,3 +26,16 @@ pub fn test_gain_plugin() -> PathBuf {
     })
     .clone()
 }
+
+/// The same test library under a `.vst3` name (it also exports VST3).
+#[allow(dead_code)]
+pub fn test_gain_vst3() -> PathBuf {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let src = test_gain_plugin();
+        let dst = src.with_file_name("CuedTestGain.vst3");
+        std::fs::copy(&src, &dst).expect("copy test plug-in");
+        dst
+    })
+    .clone()
+}

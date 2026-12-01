@@ -7,8 +7,9 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, State};
 
 use crate::plugins::bus::{helper_command, scan, PluginBus};
-use crate::plugins::clap::{find_plugin_files, standard_dirs, PluginInfo};
+use crate::plugins::clap::{find_plugin_files, PluginInfo};
 use crate::plugins::helper::InsertSpec;
+use crate::plugins::plugin_dirs as standard_dirs;
 use crate::state::app_state::AppState;
 
 /// Frames per exchange slot: larger than any device buffer Cued opens.

@@ -422,5 +422,12 @@ example; Test send shows the projector's reply; failures raise a warning).
   name. Tested with a purpose-built test plug-in: processing, live parameters,
   bypass, a killed helper (audio continues dry, no waiting), scan isolation, and
   in the app (load, crash banner, restart). Not yet tried with commercial
-  plug-ins, and real audio devices weren't available in the build sandbox. VST3
-  and per-cue/per-patch inserts are next.
+  plug-ins, and real audio devices weren't available in the build sandbox. Per-cue/per-patch inserts are next.
+- **VST3 plug-ins:** the same output inserts now take VST3 effects as well as
+  CLAP. They live in the same crash-safe helper, and a chain can mix both
+  formats. Covers single-component and separate-controller plug-ins (connected,
+  with state passed to the controller), stereo buses and parameter changes
+  (VST3's normalised 0–1 values). Scanning covers the standard VST3 folders.
+  Tested with the test plug-in's VST3 class, directly and in a CLAP→VST3 chain
+  inside the real helper (0.8 × 0.5 × 0.5 = 0.2), and in the app. Not yet tried
+  with commercial VST3s; plug-in windows aren't shown yet.

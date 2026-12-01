@@ -1,5 +1,6 @@
 # Test fixture: a minimal CLAP effect used by Cued's plug-in host tests.
-# Not shipped. Stereo in/out, output = input × gain (parameter id 1, default 0.5).
+# Not shipped. Also exports a VST3 class (src/vst3.rs). Stereo in/out,
+# output = input × gain (parameter id 1; CLAP default 0.5, VST3 normalized 0.25 = ×0.5).
 [package]
 name = "cued-test-clap-gain"
 version = "0.1.0"
@@ -12,5 +13,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 clap-sys = "0.6"
+vst3 = "0.3"
 
 [workspace]
