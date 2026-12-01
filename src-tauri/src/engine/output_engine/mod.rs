@@ -29,7 +29,10 @@ mod overlay;
 mod render;
 mod screens;
 mod slot;
+#[cfg(windows)]
+mod spout;
 mod types;
+pub mod video_tap;
 mod warp;
 mod window;
 
@@ -104,6 +107,8 @@ pub struct OutputsConfig {
     pub extras: Vec<OutputConfig>,
     /// The output that shows the on-output timer (`None` = the main one).
     pub timer_output: Option<OutputId>,
+    /// Outputs sent to other apps (Spout / Syphon).
+    pub shared_outputs: Vec<OutputId>,
 }
 
 impl OutputsConfig {
@@ -540,6 +545,7 @@ impl OutputEngine {
     /// Idempotent — cheap when nothing changed (the event loop calls it every
     /// tick, which covers open / new / crash recovery without hooking each).
     pub fn sync_outputs_config(&self, config: &OutputsConfig) {
+        video_tap::set_shared(&config.shared_outputs);
         let previous = {
             let mut current = self.config.lock().unwrap();
             if *current == *config {
@@ -1595,6 +1601,7 @@ mod config_tests {
             },
             extras: vec![extra.clone()],
             timer_output: None,
+            shared_outputs: Vec::new(),
         };
         (config, extra)
     }

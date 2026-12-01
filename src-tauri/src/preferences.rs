@@ -425,6 +425,10 @@ pub struct DisplayPreferences {
     /// off the audience's screen.
     #[serde(default)]
     pub timer_output: Option<uuid::Uuid>,
+    /// Outputs sent to other apps (Spout on Windows, Syphon on macOS); the
+    /// main output is the nil UUID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_outputs: Vec<uuid::Uuid>,
 }
 
 impl DisplayPreferences {
@@ -459,6 +463,7 @@ impl Default for DisplayPreferences {
             cue_color_style: CueColorStyle::default(),
             output_transform: crate::engine::output_engine::OutputTransform::default(),
             timer_output: None,
+            shared_outputs: Vec::new(),
         }
     }
 }

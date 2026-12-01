@@ -4,6 +4,7 @@
 //
 // Everything applies live and is saved in the workspace.
 
+import { VideoShareSection } from "./VideoShareSection";
 import { useCallback, useEffect, useState } from "react";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import type { ScreenInfo, VideoOutputInfo } from "../../lib/types";
@@ -246,6 +247,8 @@ export function OutputsSection() {
           <div style={{ marginTop: 8, fontSize: 12, color: "#ef4444" }}>{error}</div>
         )}
       </div>
+
+      <VideoShareSection labelStyle={labelStyle} />
 
       {selected && (
         <>

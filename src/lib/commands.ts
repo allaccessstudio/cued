@@ -601,3 +601,10 @@ export const objectAudioMatrix = (cueId: CueId, object: AudioObject) =>
   invoke<number[][]>("object_audio_matrix", { cueId, object });
 export const setOutputPatchSpeakers = (patchId: string, speakers: [number, number][]) =>
   invoke<void>("set_output_patch_speakers", { patchId, speakers });
+
+/** Spout / Syphon sharing of video outputs. */
+export interface VideoShareInfo { id: string; name: string; shared: boolean; status: string | null }
+export const videoShareStatus = () =>
+  invoke<{ platform: string | null; outputs: VideoShareInfo[] }>("video_share_status");
+export const setOutputShared = (outputId: string, shared: boolean) =>
+  invoke<void>("set_output_shared", { outputId, shared });

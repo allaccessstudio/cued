@@ -410,6 +410,7 @@ impl Workspace {
             main_transform: self.preferences.display.output_transform,
             extras: self.video_outputs.clone(),
             timer_output: self.preferences.display.timer_output,
+            shared_outputs: self.preferences.display.shared_outputs.clone(),
         }
     }
 

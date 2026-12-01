@@ -33,6 +33,7 @@ use super::motion;
 use super::output::Output;
 use super::slot;
 use super::types::{MpvCtx, VoiceId};
+use super::video_tap;
 use super::window::{create_window, SendableHandles};
 use crate::engine::mpv_sys::{
     MpvLib, MpvOpenglFbo, MpvOpenglInitParams, MpvRenderParam, MPV_RENDER_PARAM_API_TYPE,
@@ -54,6 +55,156 @@ struct LayerDraw {
     xform: [f32; 9],
     has_new_frame: bool,
     render_ctx: *mut c_void,
+}
+
+/// GL side of the video tap for one output.
+#[derive(Default)]
+struct TapState {
+    target: Option<WarpTarget>,
+    pbos: [Option<glow::Buffer>; 2],
+    size: (u32, u32),
+    index: usize,
+    primed: bool,
+    sink: Option<Box<dyn video_tap::FrameSink>>,
+    sink_name: String,
+    /// Name whose sender could not be created (not retried every frame).
+    failed_name: Option<String>,
+    scratch: Vec<u8>,
+}
+
+impl TapState {
+    fn is_active(&self) -> bool {
+        self.target.is_some() || self.sink.is_some()
+    }
+
+    /// Free the GL objects and drop the sender (output no longer shared).
+    fn release(&mut self, gl: &glow::Context) {
+        self.release_buffers(gl);
+        *self = TapState::default();
+    }
+}
+
+/// Draw the finished frame into the tap target, start its async read-back
+/// and hand the previous frame to the sender.
+#[allow(clippy::too_many_arguments)]
+fn tap_frame(
+    gl: &glow::Context,
+    tap: &mut TapState,
+    compositor: &Compositor,
+    fade_program: glow::Program,
+    fade_vao: glow::VertexArray,
+    final_tex: glow::Texture,
+    alpha: u8,
+    w: u32,
+    h: u32,
+    output: &Output,
+) {
+    let name = video_tap::sender_name(&output.name());
+    if tap.sink.is_none() || tap.sink_name != name {
+        if tap.failed_name.as_deref() == Some(name.as_str()) {
+            return;
+        }
+        tap.sink = None;
+        match video_tap::create_sink(&name) {
+            Ok(sink) => {
+                video_tap::set_status(output.id, format!("Sending as {}", sink.describe()));
+                tap.sink = Some(sink);
+                tap.sink_name = name.clone();
+                tap.failed_name = None;
+            }
+            Err(e) => {
+                log::warn!("[video-tap] {name}: {e}");
+                video_tap::set_status(output.id, format!("Not sending: {e}"));
+                tap.failed_name = Some(name);
+                return;
+            }
+        }
+    }
+    if tap.size != (w, h) {
+        tap.release_buffers(gl);
+        tap.size = (w, h);
+    }
+    if ensure_warp_target(gl, &mut tap.target, w, h).is_err() {
+        return;
+    }
+    let bytes = (w as usize) * (h as usize) * 4;
+    unsafe {
+        for slot in tap.pbos.iter_mut() {
+            if slot.is_none() {
+                let Ok(b) = gl.create_buffer() else { return };
+                gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(b));
+                gl.buffer_data_size(glow::PIXEL_PACK_BUFFER, bytes as i32, glow::STREAM_READ);
+                *slot = Some(b);
+            }
+        }
+        let Some(target) = tap.target.as_ref() else {
+            return;
+        };
+        draw_blit_into(
+            gl,
+            compositor.blit.0,
+            compositor.blit.1,
+            final_tex,
+            w,
+            h,
+            Some(target.fbo),
+        );
+        if alpha > 0 {
+            draw_fade_quad(gl, fade_program, fade_vao, alpha as f32 / 255.0);
+        }
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(target.fbo));
+        gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
+        let (cur, prev) = (tap.index, 1 - tap.index);
+        gl.bind_buffer(glow::PIXEL_PACK_BUFFER, tap.pbos[cur]);
+        gl.read_pixels(
+            0,
+            0,
+            w as i32,
+            h as i32,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelPackData::BufferOffset(0),
+        );
+        if tap.primed {
+            gl.bind_buffer(glow::PIXEL_PACK_BUFFER, tap.pbos[prev]);
+            let ptr =
+                gl.map_buffer_range(glow::PIXEL_PACK_BUFFER, 0, bytes as i32, glow::MAP_READ_BIT);
+            if !ptr.is_null() {
+                let src = std::slice::from_raw_parts(ptr, bytes);
+                let mut out = std::mem::take(&mut tap.scratch);
+                video_tap::flip_rows(src, &mut out, w, h);
+                gl.unmap_buffer(glow::PIXEL_PACK_BUFFER);
+                if let Some(sink) = tap.sink.as_mut() {
+                    if let Err(e) = sink.send(w, h, &out) {
+                        log::warn!("[video-tap] send: {e}");
+                        video_tap::set_status(output.id, format!("Sender error: {e}"));
+                    }
+                }
+                tap.scratch = out;
+            }
+        }
+        gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        tap.primed = true;
+        tap.index = prev;
+    }
+}
+
+impl TapState {
+    fn release_buffers(&mut self, gl: &glow::Context) {
+        unsafe {
+            if let Some(t) = self.target.take() {
+                gl.delete_framebuffer(t.fbo);
+                gl.delete_texture(t.tex);
+            }
+            for b in self.pbos.iter_mut().filter_map(Option::take) {
+                gl.delete_buffer(b);
+            }
+        }
+        self.primed = false;
+        self.index = 0;
+    }
 }
 
 /// `u_color` that leaves a layer unchanged.
@@ -311,6 +462,8 @@ fn render_thread_main(
     let mut slot_valid: Vec<bool> = Vec::new();
     let mut pingpong: [Option<WarpTarget>; 2] = [None, None];
     let mut mix_targets: [Option<WarpTarget>; 2] = [None, None];
+    // Spout / Syphon tap (only allocated while this output is shared).
+    let mut tap = TapState::default();
 
     // Opt-in output frame-rate cap (Linux).  `CUED_OUTPUT_FPS=30` makes the render
     // loop present at most ~30 fps, halving the output window's GPU compositing load so
@@ -682,6 +835,24 @@ fn render_thread_main(
                 );
                 final_tex = dst.tex;
             }
+        }
+
+        // ── Video tap (Spout / Syphon): the unwarped picture + master fade ───
+        if video_tap::is_shared(output.id) {
+            tap_frame(
+                &gl,
+                &mut tap,
+                &compositor,
+                fade_program,
+                fade_vao,
+                final_tex,
+                alpha,
+                w_px,
+                h_px,
+                &output,
+            );
+        } else if tap.is_active() {
+            tap.release(&gl);
         }
 
         // ── Present: warp (or plain blit) + master fade quad ──────────────────
@@ -1409,8 +1580,21 @@ fn draw_blit_pass(
     w: u32,
     h: u32,
 ) {
+    draw_blit_into(gl, program, vao, tex, w, h, None);
+}
+
+/// [`draw_blit_pass`] into `fbo` (`None` = the window).
+fn draw_blit_into(
+    gl: &glow::Context,
+    program: glow::Program,
+    vao: glow::VertexArray,
+    tex: glow::Texture,
+    w: u32,
+    h: u32,
+    fbo: Option<glow::Framebuffer>,
+) {
     unsafe {
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.bind_framebuffer(glow::FRAMEBUFFER, fbo);
         gl.viewport(0, 0, w as i32, h as i32);
         gl.disable(glow::BLEND);
         gl.use_program(Some(program));

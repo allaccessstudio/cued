@@ -243,3 +243,61 @@ mod tests {
         assert!(!all[1].is_main);
     }
 }
+
+/// One output's video-sharing state.
+#[derive(serde::Serialize)]
+pub struct VideoShareInfo {
+    pub id: String,
+    pub name: String,
+    pub shared: bool,
+    /// What receivers see / why not, once the output has rendered.
+    pub status: Option<String>,
+}
+
+/// Spout / Syphon sharing: platform ("Spout", "Syphon" or none) and outputs.
+#[tauri::command]
+pub fn video_share_status(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let shared = &ws.preferences.display.shared_outputs;
+    let outputs: Vec<VideoShareInfo> = list(&ws)
+        .into_iter()
+        .map(|o| {
+            let id: Uuid = o.id.parse().unwrap_or(MAIN_OUTPUT);
+            VideoShareInfo {
+                shared: shared.contains(&id),
+                status: crate::engine::output_engine::video_tap::status(id),
+                id: o.id,
+                name: crate::engine::output_engine::video_tap::sender_name(&o.name),
+            }
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "platform": crate::engine::output_engine::video_tap::platform_support(),
+        "outputs": outputs,
+    }))
+}
+
+/// Turn sending an output to other apps on or off.
+#[tauri::command]
+pub fn set_output_shared(
+    output_id: Option<String>,
+    shared: bool,
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let id = parse_output_id(output_id.as_deref())?.unwrap_or(MAIN_OUTPUT);
+    {
+        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        if id != MAIN_OUTPUT && !ws.video_outputs.iter().any(|c| c.id == id) {
+            return Err(unknown_output());
+        }
+        let list = &mut ws.preferences.display.shared_outputs;
+        list.retain(|x| *x != id);
+        if shared {
+            list.push(id);
+        }
+        ws.mark_modified();
+    }
+    publish(&state, &app_handle);
+    Ok(())
+}
