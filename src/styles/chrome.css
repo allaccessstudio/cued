@@ -152,6 +152,15 @@
 .cued-standby-notes {
   font-size: 13px; color: var(--wc-text-secondary);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: none; border: 1px solid transparent; border-radius: 5px;
+  padding: 1px 4px; margin-left: -5px; text-align: left; font-family: inherit;
+  cursor: text; max-width: 100%;
+}
+button.cued-standby-notes:hover { border-color: var(--wc-border-strong); }
+.cued-standby-notes-edit {
+  font: inherit; font-size: 13px; color: var(--wc-text); resize: none;
+  background: var(--wc-bg-input); border: 1px solid var(--wc-accent); border-radius: 5px;
+  padding: 3px 5px; margin-left: -5px; max-width: 640px;
 }
 .cued-standby-running { display: flex; gap: 12px; flex-wrap: nowrap; overflow: hidden; font-size: 12px; color: #4ade80; }
 .cued-standby-running span { white-space: nowrap; }
@@ -224,3 +233,27 @@
 }
 .cued-segment button[aria-pressed="true"] { background: var(--wc-bg-hover); color: var(--wc-text-bright); }
 .cued-segment button:focus-visible, .cued-footer button:focus-visible { outline: 2px solid var(--wc-accent); outline-offset: 1px; }
+
+/* ── Dialogs ──────────────────────────────────────────────────────────── */
+.cued-dialog-backdrop { position: fixed; inset: 0; z-index: 99990; background: rgba(0,0,0,0.45); display: grid; place-items: center; }
+.cued-dialog {
+  width: min(460px, calc(100vw - 32px)); background: var(--wc-bg-surface);
+  border: 1px solid var(--wc-border-strong); border-radius: 12px; box-shadow: var(--wc-shadow-pop);
+  padding: 18px 20px; color: var(--wc-text); font-size: 13px;
+}
+.cued-dialog h2 { margin: 0 0 10px; font-size: 16px; font-weight: 600; }
+.cued-dialog p { margin: 8px 0; color: var(--wc-text-secondary); line-height: 1.5; }
+.cued-dialog p.error { color: #f87171; }
+.cued-dialog-list { display: flex; flex-direction: column; gap: 7px; margin: 10px 0; }
+.cued-dialog-list.horizontal { flex-direction: row; gap: 16px; flex-wrap: wrap; }
+.cued-dialog-list label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.cued-dialog-list input { accent-color: var(--wc-accent); width: 14px; height: 14px; }
+.cued-dialog-fields { display: grid; gap: 10px; }
+.cued-dialog-fields label { display: grid; gap: 4px; font-size: 12px; color: var(--wc-text-secondary); }
+.cued-dialog-fields input {
+  height: 30px; padding: 0 9px; border-radius: 7px; font: inherit; font-size: 13px;
+  background: var(--wc-bg-input); border: 1px solid var(--wc-border-strong); color: var(--wc-text);
+}
+.cued-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.cued-dialog button:disabled { opacity: 0.5; cursor: default; }
+.cued-dialog button:focus-visible, .cued-dialog input:focus-visible { outline: 2px solid var(--wc-accent); outline-offset: 1px; }

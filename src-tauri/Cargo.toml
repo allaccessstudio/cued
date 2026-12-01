@@ -23,6 +23,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 # Memory-mapped PCM disk cache for long audio files (engine/sample_store.rs)
 memmap2 = "0.9"
+# PJLink class-1 authentication (MD5 of challenge + password), engine/pjlink.rs
+md-5 = "0.10"
 tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"

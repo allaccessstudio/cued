@@ -20,6 +20,8 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Wall clock trigger: start a cue at a time of day on chosen weekdays.
 - PowerPoint: import a deck as video cues with transitions and animations
   (rendered by PowerPoint), and a PowerPoint cue that drives a live slide show.
+- Flagged cues, notes editable in the standby area, Paste Cue Properties,
+  Find and Replace, and PJLink projector control in Network cues.
 - Main / Backup redundancy: a backup mirrors every edit, GO, the playhead and
   the media files live, and takes over if the main goes silent.
 - Cleaner interface: one-row header with an Add cue palette, "Next on GO" in

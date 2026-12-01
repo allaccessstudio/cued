@@ -755,7 +755,7 @@ export type OscArg =
   | { type: "bool";  value: boolean };
 
 /** What a Network-cue message sends: OSC, or a raw UDP datagram. */
-export type NetMessageKind = "osc" | "udp_text" | "udp_hex";
+export type NetMessageKind = "osc" | "udp_text" | "udp_hex" | "pjlink";
 
 export interface OscMessage {
   patch_id: string;
@@ -763,8 +763,11 @@ export interface OscMessage {
   args: OscArg[];
   /** Defaults to "osc" when absent (older workspaces). */
   kind?: NetMessageKind;
-  /** Raw UDP payload — text (with \r \n \xHH escapes) or hex, per `kind`. */
+  /** Raw UDP payload — text (with \r \n \xHH escapes) or hex, per `kind`;
+   *  for "pjlink", the command (e.g. "POWR 1"). */
   payload?: string;
+  /** PJLink password (empty = none). */
+  password?: string;
 }
 
 export interface OscPatch {

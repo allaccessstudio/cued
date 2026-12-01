@@ -13,7 +13,7 @@ export function Footer({ showMode, onShowMode, inspectorOpen, onToggleInspector,
   onToggleInspector: () => void;
   onPreferences: () => void;
 }) {
-  const { cues, cueLists, setSelectedCueId } = useWorkspaceStore();
+  const { cues, cueLists, setSelectedCueId, flaggedIds } = useWorkspaceStore();
   const all = flattenCues(cues);
   const problems = all.filter((c) => c.is_broken || c.is_warning);
   const broken = problems.some((c) => c.is_broken);
@@ -38,6 +38,19 @@ export function Footer({ showMode, onShowMode, inspectorOpen, onToggleInspector,
         >
           <StatusGlyph state={broken ? "broken" : "warning"} />
           {problems.length} {problems.length === 1 ? "problem" : "problems"}
+        </button>
+      )}
+      {flaggedIds.size > 0 && (
+        <button
+          className="cued-quick"
+          onClick={() => {
+            const first = all.find((c) => flaggedIds.has(c.id));
+            if (first) setSelectedCueId(first.id);
+          }}
+          title="Flagged cues — click to select the first"
+        >
+          <StatusGlyph state="flagged" />
+          {flaggedIds.size} flagged
         </button>
       )}
       <button className="cued-quick" onClick={onPreferences} title="Preferences (Ctrl+,)">Preferences</button>

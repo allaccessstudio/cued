@@ -65,7 +65,7 @@ export function CueTypeIcon({ type, size = 16, color, style, title }: {
 }
 
 /** Status glyphs for the cue list's status column. */
-export function StatusGlyph({ state }: { state: "running" | "paused" | "loaded" | "broken" | "warning" }) {
+export function StatusGlyph({ state }: { state: "running" | "paused" | "loaded" | "broken" | "warning" | "flagged" }) {
   const common = { width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": true } as const;
   switch (state) {
     case "running":
@@ -76,6 +76,8 @@ export function StatusGlyph({ state }: { state: "running" | "paused" | "loaded" 
       return <svg {...common}><circle cx="6" cy="6" r="3.6" fill="#eab308" /></svg>;
     case "broken":
       return <svg {...common}><path d="M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" /></svg>;
+    case "flagged":
+      return <svg {...common}><path d="M2.6 11V1.6" stroke="#eab308" strokeWidth="1.4" strokeLinecap="round" /><path d="M3 1.8h6.4L8 4.4l1.4 2.6H3z" fill="#eab308" /></svg>;
     case "warning":
       return <svg {...common}><path d="M6 1.4l5 9H1z" fill="#eab308" /><path d="M6 4.6v2.6" stroke="#111" strokeWidth="1.3" strokeLinecap="round" /><circle cx="6" cy="8.8" r="0.7" fill="#111" /></svg>;
   }

@@ -2,6 +2,8 @@
 // `BatchEdit`; a section shows up only when some selected cue has the setting,
 // with an "n/total" hint when only part of the selection does.
 
+import { setCuesFlagged } from "../../lib/commands";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 import type { ReactNode } from "react";
 
 import type { BatchEdit, BatchEditKind, CueJson } from "../../lib/batchEdit";
@@ -50,6 +52,8 @@ export function BatchEditMenu({ cues, openLeft, outputPatches, videoOutputs, onA
   const color = shared("color", (c) => c.color);
   const continueMode = shared("continue_mode", (c) => c.continue_mode);
   const allDisabled = cues.every((c) => c.is_disabled === true);
+  const flaggedIds = useWorkspaceStore((st) => st.flaggedIds);
+  const allFlagged = cues.length > 0 && cues.every((c) => flaggedIds.has(String(c.id)));
   const msToSeconds = (ms: unknown) => (typeof ms === "number" ? ms / 1000 : undefined);
 
   const promptSeconds = (
@@ -213,6 +217,14 @@ export function BatchEditMenu({ cues, openLeft, outputPatches, videoOutputs, onA
       <CtxItem
         label={allDisabled ? enableLabel("Enable", cues.length) : enableLabel("Disable", cues.length)}
         onClick={() => onApply({ kind: "disabled", disabled: !allDisabled })}
+      />
+      <CtxItem
+        label={allFlagged ? (cues.length > 1 ? `Unflag ${cues.length} Cues` : "Unflag") : (cues.length > 1 ? `Flag ${cues.length} Cues` : "Flag")}
+        onClick={() =>
+          void setCuesFlagged(cues.map((c) => String(c.id)), !allFlagged)
+            .then(() => useWorkspaceStore.getState().refreshCues())
+            .catch(console.error)
+        }
       />
     </>
   );

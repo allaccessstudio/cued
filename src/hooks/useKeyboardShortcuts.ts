@@ -275,7 +275,8 @@ export function useKeyboardShortcuts(
         }
         case "v":
         case "V": {
-          if (cmdOrCtrl(e)) {
+          // Ctrl/Cmd+Alt+V is Paste Cue Properties (Edit menu), not Paste.
+          if (cmdOrCtrl(e) && !e.altKey) {
             e.preventDefault();
             await pasteAfterSelection(onRefresh);
           }

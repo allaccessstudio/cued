@@ -1,7 +1,7 @@
 // Bottom transport bar: GO / STOP + running cue info + horizontal VU-meter + volume slider.
 
 import { useEffect, useRef, useState } from "react";
-import { go, stopAll, pauseCue, resumeCue, setMasterVolume, getPreferences, openMixerWindow } from "../../lib/commands";
+import { go, stopAll, pauseCue, resumeCue, setMasterVolume, getPreferences, openMixerWindow, updateCue } from "../../lib/commands";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { flattenCues } from "../../lib/cueTree";
 import { useTransportStore } from "../../stores/transportStore";
@@ -340,11 +340,7 @@ export function TransportBar({ onRefresh, toolbar }: Props) {
               {nextCue.number ? <span className="num">{nextCue.number}</span> : null}
               <span className="name">{nextCue.name || "Untitled cue"}</span>
             </div>
-            {nextCue.notes ? (
-              <div className="cued-standby-notes" title={nextCue.notes}>{nextCue.notes}</div>
-            ) : (
-              <div className="cued-standby-notes faint">Standing by</div>
-            )}
+            <StandbyNotes cueId={nextCue.id} notes={nextCue.notes ?? ""} onSaved={onRefresh} />
           </>
         ) : (
           <div className="cued-standby-name">
@@ -433,5 +429,62 @@ export function TransportBar({ onRefresh, toolbar }: Props) {
     </div>
     {toolbar}
     </div>
+  );
+}
+
+/** The standby cue's notes, editable in place (click, type, Enter to save,
+ *  Shift+Enter for a new line, Esc to cancel) — the operator's script notes. */
+function StandbyNotes({ cueId, notes, onSaved }: { cueId: string; notes: string; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(notes);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (!editing) setDraft(notes); }, [notes, editing]);
+  // autoFocus is unreliable in some webviews (WebKitGTK); focus explicitly so
+  // typing never falls through to the window — where Space is GO.
+  useEffect(() => {
+    if (!editing) return;
+    const el = ref.current;
+    el?.focus();
+    const raf = requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [editing]);
+
+  const save = async () => {
+    setEditing(false);
+    if (draft !== notes) {
+      await updateCue(cueId, { notes: draft }).catch(console.error);
+      onSaved();
+    }
+  };
+
+  if (editing) {
+    return (
+      <textarea
+        ref={ref}
+        className="cued-standby-notes-edit"
+        rows={2}
+        value={draft}
+        aria-label="Notes for the standby cue"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={(e) => {
+          e.stopPropagation(); // Space must type, not GO
+          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); }
+          if (e.key === "Escape") { setDraft(notes); setEditing(false); }
+        }}
+      />
+    );
+  }
+  return (
+    <button
+      className={notes ? "cued-standby-notes" : "cued-standby-notes faint"}
+      title={notes ? `${notes}\n\nClick to edit` : "Click to add notes for this cue"}
+      onClick={() => setEditing(true)}
+    >
+      {notes || "Add notes…"}
+    </button>
   );
 }

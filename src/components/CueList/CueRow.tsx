@@ -9,6 +9,7 @@ import type { CueColorStyle, CueSummary } from "../../lib/types";
 import { CUE_TYPE_COLORS } from "../../lib/types";
 import { useTimingStore } from "../../stores/timingStore";
 import { updateCue } from "../../lib/commands";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 function parseSeconds(s: string): number | null {
   const colonMatch = /^(\d+):(\d{1,2})(?:\.(\d+))?$/.exec(s.trim());
@@ -192,6 +193,7 @@ function CueRowImpl({
   const isDisabled = cue.is_disabled ?? false;
   const isBroken   = cue.is_broken ?? false;
   const isWarning  = cue.is_warning ?? false;
+  const isFlagged  = useWorkspaceStore((st) => st.flaggedIds.has(cue.id));
 
   // One loop iteration when looping (the bar resets each pass), else the whole cue.
   const timeline = cueTimeline(cue);
@@ -263,8 +265,8 @@ function CueRowImpl({
 
       case "led": {
         // Status: playing / paused / broken / warning, in that priority.
-        const status = isRunning ? "running" : isPaused ? "paused" : isBroken ? "broken" : isWarning ? "warning" : null;
-        const title = isRunning ? "Playing" : isPaused ? "Paused" : isBroken ? "Can't play — media file missing" : isWarning ? (cue.warning_message ?? "Warning") : undefined;
+        const status = isRunning ? "running" : isPaused ? "paused" : isBroken ? "broken" : isWarning ? "warning" : isFlagged ? "flagged" : null;
+        const title = isRunning ? "Playing" : isPaused ? "Paused" : isBroken ? "Can't play — media file missing" : isWarning ? (cue.warning_message ?? "Warning") : isFlagged ? "Flagged" : undefined;
         return (
           <div title={title} style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%" }}>
             {status && <StatusGlyph state={status} />}

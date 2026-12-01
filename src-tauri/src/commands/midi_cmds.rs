@@ -185,6 +185,46 @@ pub fn list_hotkey_triggers(state: State<'_, AppState>) -> Vec<serde_json::Value
 }
 
 // ---------------------------------------------------------------------------
+// Flagged cues
+// ---------------------------------------------------------------------------
+
+/// Ids of the flagged cues in the active Cue List.
+#[tauri::command]
+pub fn list_flagged_cues(state: State<'_, AppState>) -> Vec<String> {
+    state
+        .workspace
+        .lock()
+        .ok()
+        .and_then(|ws| {
+            ws.active_cue_list()
+                .map(|l| l.flagged.iter().map(|id| id.to_string()).collect())
+        })
+        .unwrap_or_default()
+}
+
+/// Flag or unflag cues in the active Cue List.
+#[tauri::command]
+pub fn set_cues_flagged(
+    cue_ids: Vec<String>,
+    flagged: bool,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<(), String> {
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    ws.mark_modified();
+    let list = ws.active_cue_list_mut().ok_or("No active cue list")?;
+    for id in cue_ids.iter().filter_map(|s| s.parse::<Uuid>().ok()) {
+        if flagged {
+            list.flagged.insert(id);
+        } else {
+            list.flagged.remove(&id);
+        }
+    }
+    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // Per-cue wall-clock triggers (matched in the event loop)
 // ---------------------------------------------------------------------------
 

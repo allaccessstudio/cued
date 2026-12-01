@@ -179,6 +179,8 @@ pub struct CueList {
     /// Per-cue wall-clock triggers (time of day + days of week). Same storage
     /// model as [`Self::midi_triggers`]; matched by the event loop.
     pub wallclock_triggers: HashMap<CueId, crate::show::wallclock::WallClockTrigger>,
+    /// Flagged cues (QLab's yellow flag: "come back to this one").
+    pub flagged: std::collections::HashSet<CueId>,
     /// Local time of the previous wall-clock check (runtime, not persisted).
     pub wallclock_last_checked: Option<chrono::NaiveDateTime>,
     /// Runtime mirror of `GeneralPreferences::auto_renumber_on_reorder`
@@ -203,6 +205,7 @@ impl CueList {
             midi_triggers: HashMap::new(),
             hotkey_triggers: HashMap::new(),
             wallclock_triggers: HashMap::new(),
+            flagged: Default::default(),
             wallclock_last_checked: None,
             auto_renumber: false,
         }
@@ -884,6 +887,10 @@ impl CueList {
                 .filter(|(id, _)| live_ids.contains(id))
                 .map(|(id, k)| serde_json::json!({ "cue_id": id, "key": k }))
                 .collect::<Vec<_>>(),
+            "flagged_cues": self.flagged.iter()
+                .filter(|id| live_ids.contains(id))
+                .map(|id| id.to_string())
+                .collect::<Vec<_>>(),
             "wallclock_triggers": self.wallclock_triggers.iter()
                 .filter(|(id, _)| live_ids.contains(id))
                 .map(|(id, t)| serde_json::json!({ "cue_id": id, "trigger": t }))
@@ -1017,6 +1024,16 @@ impl CueList {
             })
             .unwrap_or_default();
 
+        let flagged = value
+            .get("flagged_cues")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str()?.parse::<CueId>().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+
         Ok(Self {
             id,
             name,
@@ -1029,6 +1046,7 @@ impl CueList {
             midi_triggers,
             hotkey_triggers,
             wallclock_triggers,
+            flagged,
             wallclock_last_checked: None,
             auto_renumber: false,
         })
@@ -1588,6 +1606,25 @@ mod tests {
             reloaded.wallclock_last_checked.is_none(),
             "runtime state is not saved"
         );
+    }
+
+    #[test]
+    fn flags_roundtrip_and_drop_deleted_cues() {
+        let mut list = CueList::new("Test");
+        let keep = memo();
+        let gone = memo();
+        let (keep_id, gone_id) = (keep.id(), gone.id());
+        list.push(keep);
+        list.push(gone);
+        list.flagged.insert(keep_id);
+        list.flagged.insert(gone_id);
+        list.remove(&gone_id).unwrap();
+        use crate::cue::{memo_cue::MemoCueFactory, registry::CueRegistry};
+        let mut registry = CueRegistry::new();
+        registry.register(CueType::Memo, Box::new(MemoCueFactory));
+        let back = CueList::from_json(list.to_json(), &registry).unwrap();
+        assert!(back.flagged.contains(&keep_id));
+        assert!(!back.flagged.contains(&gone_id));
     }
 
     #[test]

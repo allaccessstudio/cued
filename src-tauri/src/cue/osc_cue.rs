@@ -112,6 +112,30 @@ impl Cue for OscCue {
 
         for msg in &self.messages {
             if let Some(patch) = context.resolve_osc_patch(msg.patch_id) {
+                if msg.kind == super::osc_types::NetMessageKind::Pjlink {
+                    // TCP with a reply: off the GO path, on its own thread.
+                    let (host, password, command) =
+                        (patch.ip.clone(), msg.password.clone(), msg.payload.clone());
+                    std::thread::spawn(move || {
+                        match crate::engine::pjlink::send(
+                            &host,
+                            crate::engine::pjlink::PORT,
+                            &password,
+                            &command,
+                        ) {
+                            Ok(reply) => log::info!("[pjlink] {host}: {command} → {reply}"),
+                            Err(e) => {
+                                log::warn!("[pjlink] {host}: {command}: {e}");
+                                crate::health::set(crate::health::HealthAlert::new(
+                                    "pjlink",
+                                    crate::health::HealthLevel::Warning,
+                                    format!("Projector {host} didn't take \"{command}\": {e}"),
+                                ));
+                            }
+                        }
+                    });
+                    continue;
+                }
                 let target = format!("{}:{}", patch.ip, patch.port);
                 if let Err(e) = send_message(&target, msg) {
                     log::warn!("OSC send failed to {target}: {e}");

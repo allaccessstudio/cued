@@ -106,6 +106,19 @@ pub fn send_osc_test(patch_id: String, message: OscMessage, state: State<'_, App
     };
     drop(ws);
 
+    // PJLink: a real request/reply, so the test shows the projector's answer.
+    if message.kind == crate::cue::osc_types::NetMessageKind::Pjlink {
+        return match crate::engine::pjlink::send(
+            &patch.ip,
+            crate::engine::pjlink::PORT,
+            &message.password,
+            &message.payload,
+        ) {
+            Ok(reply) => format!("OK: {} answered {reply}", patch.ip),
+            Err(e) => format!("Error: {e}"),
+        };
+    }
+
     let target = format!("{}:{}", patch.ip, patch.port);
 
     let bytes = match message.to_bytes() {

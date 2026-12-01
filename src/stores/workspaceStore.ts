@@ -3,11 +3,13 @@
 import { create } from "zustand";
 import type { CueId, CueListSummary, CueSummary, CueValidation, DisplayPreferences, GeneralPreferences, HealthAlert, VideoOutputInfo, WorkspaceInfo } from "../lib/types";
 import { DEFAULT_DISPLAY_PREFS, DEFAULT_GENERAL_PREFS } from "../lib/types";
-import { checkWorkspace, getAllCues, getCueLists, getHealthAlerts, getPlayhead, getPreferences, getWorkspaceInfo, listVideoOutputs } from "../lib/commands";
+import { checkWorkspace, getAllCues, getCueLists, getHealthAlerts, getPlayhead, getPreferences, getWorkspaceInfo, listVideoOutputs, listFlaggedCues } from "../lib/commands";
 
 interface WorkspaceState {
   cues: CueSummary[];
   cueLists: CueListSummary[];
+  /** Flagged cues in the active list (QLab's yellow flag). */
+  flaggedIds: Set<string>;
   activeCueListId: string | null;
   selectedCueId: CueId | null;
   /** All cues currently highlighted (multi-selection). Always includes selectedCueId when non-null. */
@@ -46,6 +48,7 @@ interface WorkspaceState {
 export const useWorkspaceStore = create<WorkspaceState>((set, _get) => ({
   cues: [],
   cueLists: [],
+  flaggedIds: new Set<string>(),
   activeCueListId: null,
   selectedCueId: null,
   selectedCueIds: [],
@@ -62,7 +65,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, _get) => ({
     try {
       const cues = await getAllCues();
       const playheadCueId = await getPlayhead();
-      set({ cues, playheadCueId });
+      const flaggedIds = new Set(await listFlaggedCues().catch(() => [] as string[]));
+      set({ cues, playheadCueId, flaggedIds });
     } catch (e) {
       console.error("Failed to refresh cues:", e);
     }

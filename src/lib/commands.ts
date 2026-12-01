@@ -551,3 +551,11 @@ export const setSyncConfig = (config: SyncConfig) => invoke<void>("set_sync_conf
 export const getSyncStatus = () => invoke<SyncStatus>("get_sync_status");
 export const syncTakeControl = () => invoke<void>("sync_take_control");
 export const syncFollowAgain = () => invoke<void>("sync_follow_again");
+
+// ---------------------------------------------------------------------------
+// Flagged cues
+// ---------------------------------------------------------------------------
+
+export const listFlaggedCues = () => invoke<string[]>("list_flagged_cues");
+export const setCuesFlagged = (cueIds: string[], flagged: boolean) =>
+  invoke<void>("set_cues_flagged", { cueIds, flagged });

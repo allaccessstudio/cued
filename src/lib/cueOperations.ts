@@ -8,6 +8,7 @@
 // what they cannot know (the refresh callback, the confirm-before-delete
 // preference).
 
+import { rememberCopiedCue } from "./pasteProperties";
 import { confirm } from "@tauri-apps/plugin-dialog";
 
 import type { BatchEdit, CueJson, TargetingPreset } from "./batchEdit";
@@ -49,6 +50,8 @@ export async function copySelection() {
   const { selectedCueId } = useWorkspaceStore.getState();
   if (!selectedCueId) return;
   await copyCue(selectedCueId).catch(console.error);
+  // Also keep its properties for Edit → Paste Cue Properties.
+  rememberCopiedCue((await getCue(selectedCueId).catch(() => null)) as Record<string, unknown> | null);
 }
 
 export async function pasteAfterSelection(onRefresh: Refresh) {

@@ -321,6 +321,32 @@ count, warnings, inspector toggle). Same conventions, Cued's own visuals:
 - Room for the list: search bar hidden until Ctrl+F; inspector 290 px so the
   tallest section sits whole.
 
+## Round 10 — matching QLab 5.6 features
+
+New: **flagged cues** (yellow flag in the status column, Inspector checkbox,
+right-click Flag/Unflag, "N flagged" in the footer; saved per Cue List);
+**notes editable in the masthead** (click, type, Enter — focus is forced so
+Space can never fall through to GO); **Edit → Paste Cue Properties…**
+(Ctrl+Alt+V: timing, colour, notes, levels, fades, time/loops, output, picture
+— only keys the target type has); **Edit → Find and Replace…** (Ctrl+H, names
+and/or notes, one undo); **PJLink** in the Network cue (power, shutter, picture
+mute, input, custom; MD5 password auth verified against the PJLink spec
+example; Test send shows the projector's reply; failures raise a warning).
+
+### Feature comparison with QLab 5.6 (Dec 2026)
+
+| Area | QLab 5.6 | Cued |
+|---|---|---|
+| Cue types | 25 | All QLab types except Light dashboard-only features, plus PowerPoint |
+| Audio | patches, level matrix, fades, slices/devamp, AU effects, Object Audio | patches, level matrix, fades + curves, slices/devamp, disk streaming; **no plug-in effects, no object/spatial audio** |
+| Video | stages, geometry, path fades, Core Image effects, NDI, Syphon | outputs, layers + blend modes, geometry, path fades, camera, text; **no video effects, no NDI/Syphon** |
+| Lighting | patch + large instrument library, dashboard | Art-Net/sACN, fixtures, groups, Light cues; **smaller library, no full dashboard** |
+| Network | OSC/UDP/TCP, device definitions, PJLink, fadeable values | OSC, UDP text/hex, PJLink, MIDI/MSC/SysEx; **no TCP strings, no device library, no network fades** |
+| Triggers | GO, hotkey, MIDI, timecode, wall clock | same, plus MMC transport |
+| Workflow | flags, paste properties, find, renumber, templates, audition, load-to-time | flags, paste properties, find & replace, renumber; **no cue templates, audition or load-to-time yet** |
+| Multi-machine | live collaboration, QLab Remote (iOS) | Main/Backup mirroring with failover; **no multi-editor collaboration, no phone remote** |
+| Platforms | macOS only | Windows, macOS, Linux; free and open source |
+
 ## Known gaps vs QLab (not done yet)
 
 - **QLab Target cues in *patch* mode**, which retarget an audio patch rather

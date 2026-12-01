@@ -141,8 +141,20 @@ function MessageRow({
           <option value="osc">OSC</option>
           <option value="udp_text">UDP text</option>
           <option value="udp_hex">UDP hex</option>
+          <option value="pjlink">PJLink</option>
         </Select>
-        {kind === "osc" ? (
+        {kind === "pjlink" ? (
+          <Select
+            style={{ ...selectStyle, flex: 1, minWidth: 0 }}
+            value={PJLINK_PRESETS.some((p) => p.cmd === (msg.payload ?? "")) ? (msg.payload ?? "") : "custom"}
+            onChange={(e) => onChange({ ...msg, payload: e.target.value === "custom" ? (msg.payload ?? "") : e.target.value })}
+          >
+            {PJLINK_PRESETS.map((p) => (
+              <option key={p.cmd} value={p.cmd}>{p.label}</option>
+            ))}
+            <option value="custom">Custom command…</option>
+          </Select>
+        ) : kind === "osc" ? (
           <input
             style={{ ...inputStyle, flex: 1, minWidth: 0 }}
             placeholder="/address"
@@ -161,6 +173,27 @@ function MessageRow({
           />
         )}
       </div>
+
+      {kind === "pjlink" && (
+        <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}>
+          <input
+            style={{ ...inputStyle, flex: 1, minWidth: 0, fontFamily: "monospace" }}
+            placeholder="POWR 1"
+            title="PJLink class 1 command, e.g. POWR 1, AVMT 31, INPT 31"
+            value={msg.payload ?? ""}
+            onChange={(e) => onChange({ ...msg, payload: e.target.value })}
+          />
+          <input
+            style={{ ...inputStyle, flex: "0 0 130px" }}
+            type="password"
+            autoComplete="off"
+            placeholder="Password (if set)"
+            title="The projector's PJLink password; leave empty if it has none. Saved in the show file."
+            value={msg.password ?? ""}
+            onChange={(e) => onChange({ ...msg, password: e.target.value })}
+          />
+        </div>
+      )}
 
       {/* Row 2: actions + test result */}
       <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}>
@@ -216,6 +249,19 @@ function MessageRow({
     </div>
   );
 }
+
+/** Common PJLink class 1 commands (sent over TCP 4352 to the patch's address). */
+const PJLINK_PRESETS = [
+  { cmd: "POWR 1", label: "Power on" },
+  { cmd: "POWR 0", label: "Power off" },
+  { cmd: "AVMT 31", label: "Shutter close (picture + sound mute)" },
+  { cmd: "AVMT 30", label: "Shutter open" },
+  { cmd: "AVMT 11", label: "Picture mute on" },
+  { cmd: "AVMT 10", label: "Picture mute off" },
+  { cmd: "INPT 31", label: "Input: digital 1 (HDMI 1 on most)" },
+  { cmd: "INPT 32", label: "Input: digital 2" },
+  { cmd: "INPT 11", label: "Input: RGB 1" },
+];
 
 export function OscTab({ cue, onSave }: Props) {
   const [patches, setPatches] = useState<OscPatch[]>([]);

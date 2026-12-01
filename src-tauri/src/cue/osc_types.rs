@@ -25,6 +25,9 @@ pub enum NetMessageKind {
     UdpText,
     /// Raw UDP bytes from `payload` written as hex ("0D 0A", "0x7F,…").
     UdpHex,
+    /// PJLink projector command from `payload` (e.g. `POWR 1`), sent over TCP
+    /// 4352 to the patch's address, authenticated with `password` if set.
+    Pjlink,
 }
 
 /// One message to send on GO — targets a named patch. An OSC message by
@@ -40,9 +43,13 @@ pub struct OscMessage {
     /// OSC (default) or raw UDP text / hex.
     #[serde(default)]
     pub kind: NetMessageKind,
-    /// Raw UDP payload (text or hex, per `kind`); unused for OSC.
+    /// Raw UDP payload (text or hex, per `kind`) or PJLink command; unused
+    /// for OSC.
     #[serde(default)]
     pub payload: String,
+    /// PJLink password (empty = none). Stored in the show file.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub password: String,
 }
 
 /// Errors building a message's datagram.
@@ -76,6 +83,14 @@ impl OscMessage {
                 }
             }
             NetMessageKind::UdpHex => parse_hex(&self.payload),
+            // TCP request/reply, not a datagram: sent by `engine::pjlink`.
+            NetMessageKind::Pjlink => {
+                if self.payload.trim().is_empty() {
+                    Err(NetMessageError::Empty)
+                } else {
+                    Ok(crate::engine::pjlink::normalise_command(&self.payload).into_bytes())
+                }
+            }
         }
     }
 }

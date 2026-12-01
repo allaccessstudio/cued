@@ -6,6 +6,8 @@ import { ColorPicker } from "./ColorPicker";
 import { MediaThumbnail } from "./MediaThumbnail";
 import type { AudioCueData } from "../../lib/types";
 import { Select } from "../common/Select";
+import { setCuesFlagged } from "../../lib/commands";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 export function BasicsTab({
   cue,
@@ -122,7 +124,21 @@ export function BasicsTab({
           checked={cue.is_disabled ?? false}
           onToggle={(v) => onSave({ is_disabled: v })}
         />
+        <FlagToggle cueId={cue.id} />
       </Section>
     </>
+  );
+}
+
+/** Flag toggle (stored on the Cue List, not the cue). */
+function FlagToggle({ cueId }: { cueId: string }) {
+  const flagged = useWorkspaceStore((st) => st.flaggedIds.has(cueId));
+  const refresh = useWorkspaceStore((st) => st.refreshCues);
+  return (
+    <ToggleRow
+      label="Flag this cue (to come back to it)"
+      checked={flagged}
+      onToggle={(v) => void setCuesFlagged([cueId], v).then(refresh).catch(console.error)}
+    />
   );
 }

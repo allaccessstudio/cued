@@ -50,9 +50,10 @@ use commands::{
     log_cmds::{clear_logs, get_recent_logs, open_logs_folder},
     midi_cmds::{
         clear_midi_learn, get_cue_hotkey, get_cue_midi_trigger, get_cue_wallclock_trigger,
-        get_midi_trigger_config, learn_midi_trigger, list_hotkey_triggers, list_midi_input_ports,
-        list_midi_output_ports, send_midi_message_test, send_midi_test, set_cue_hotkey,
-        set_cue_midi_trigger, set_cue_wallclock_trigger, set_midi_trigger_config,
+        get_midi_trigger_config, learn_midi_trigger, list_flagged_cues, list_hotkey_triggers,
+        list_midi_input_ports, list_midi_output_ports, send_midi_message_test, send_midi_test,
+        set_cue_hotkey, set_cue_midi_trigger, set_cue_wallclock_trigger, set_cues_flagged,
+        set_midi_trigger_config,
     },
     network_cmds::{get_network_config, list_network_interfaces, set_network_config},
     osc_cmds::{
@@ -640,6 +641,8 @@ pub fn run() {
             get_cue_hotkey,
             get_cue_wallclock_trigger,
             set_cue_wallclock_trigger,
+            list_flagged_cues,
+            set_cues_flagged,
             import_powerpoint,
             powerpoint_supported,
             get_sync_config,
