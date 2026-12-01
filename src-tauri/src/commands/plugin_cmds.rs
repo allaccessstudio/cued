@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 use tauri::{Emitter, Manager, State};
 
-use crate::plugins::bus::{helper_command, scan, PluginBus};
+use crate::plugins::bus::{helper_command, scan, PluginBus, PluginHost};
 use crate::plugins::clap::{find_plugin_files, PluginInfo};
 use crate::plugins::helper::InsertSpec;
 use crate::plugins::plugin_dirs as standard_dirs;
@@ -130,6 +130,22 @@ pub fn chains_fingerprint(ws: &Workspace) -> String {
         .map(|t| (format!("{t:?}"), chain_of(ws, t)))
         .collect();
     serde_json::to_string(&all).unwrap_or_default()
+}
+
+/// The one helper process hosting every chain (started on first use, and
+/// again after a crash or a sample-rate change).
+fn shared_host(rate: u32) -> Result<Arc<PluginHost>, String> {
+    static HOST: Mutex<Option<std::sync::Weak<PluginHost>>> = Mutex::new(None);
+    let mut slot = HOST.lock().map_err(|e| e.to_string())?;
+    if let Some(h) = slot.as_ref().and_then(|w| w.upgrade()) {
+        if h.is_alive() && h.sample_rate() == rate {
+            return Ok(h);
+        }
+    }
+    let cmd = helper_command().map_err(|e| e.to_string())?;
+    let h = PluginHost::start(cmd, rate).map_err(|e| e.to_string())?;
+    *slot = Some(Arc::downgrade(&h));
+    Ok(h)
 }
 
 fn targets_with_chains(ws: &Workspace) -> Vec<Target> {
@@ -257,11 +273,10 @@ pub fn apply_target(
         _ => 2,
     };
     let bus = match helper_for(target) {
-        Some(b) if b.is_alive() => b,
-        _ => {
-            let cmd = helper_command().map_err(|e| e.to_string())?;
-            PluginBus::start(cmd, channels, MAX_FRAMES, rate).map_err(|e| e.to_string())?
-        }
+        Some(b) if b.is_alive() && b.host().sample_rate() == rate => b,
+        _ => shared_host(rate)?
+            .add_chain(channels, MAX_FRAMES)
+            .map_err(|e| e.to_string())?,
     };
     let reply = bus.set_chain(&resolved).map_err(|e| e.to_string())?;
     match target {

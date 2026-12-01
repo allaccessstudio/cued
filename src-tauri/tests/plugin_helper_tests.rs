@@ -7,7 +7,7 @@ mod common_clap;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use cued_lib::plugins::bus::{scan, PluginBus};
+use cued_lib::plugins::bus::{scan, PluginBus, PluginHost};
 use cued_lib::plugins::helper::InsertSpec;
 
 fn block(v: f32) -> Vec<f32> {
@@ -66,6 +66,32 @@ fn audio_runs_through_the_helper_and_survives_a_crash() {
         bus.set_chain(&[]).is_err(),
         "commands report the stopped helper"
     );
+}
+
+#[test]
+fn one_helper_hosts_several_chains_independently() {
+    let gain = |v: f64| InsertSpec {
+        path: common_clap::test_gain_plugin(),
+        id: "com.allaccessstudio.cued.test-gain".into(),
+        name: "gain".into(),
+        params: [(1u32, v)].into_iter().collect(),
+        bypass: false,
+    };
+    let host = PluginHost::start(Command::new(env!("CARGO_BIN_EXE_cued")), 48_000).expect("helper");
+    let a = host.add_chain(2, 256).expect("chain a");
+    let b = host.add_chain(2, 256).expect("chain b");
+    a.set_chain(&[gain(2.0)]).unwrap();
+    b.set_chain(&[gain(0.25), gain(2.0)]).unwrap();
+    assert!(processed(&a, 0.1, 0.2), "chain a: ×2");
+    assert!(processed(&b, 0.8, 0.4), "chain b: ×0.25 ×2");
+    // Parameters go to the right chain.
+    b.set_param(1, 1, 4.0).unwrap();
+    assert!(processed(&b, 0.8, 0.8), "chain b retuned");
+    assert!(processed(&a, 0.1, 0.2), "chain a untouched");
+    // Removing one leaves the other running.
+    drop(b);
+    assert!(processed(&a, 0.3, 0.6), "chain a after b is gone");
+    assert!(a.is_alive());
 }
 
 #[test]

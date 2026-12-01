@@ -82,7 +82,7 @@ export function InsertsEditor({ target, selectStyle, intro }: {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={muted}>
-        {intro} Plug-ins run in a separate process: if one crashes, the show keeps playing without the effect.
+        {intro} Plug-ins run in one separate process: if one crashes, the show keeps playing without effects until you restart them.
         Adds one audio buffer of delay.
       </div>
 

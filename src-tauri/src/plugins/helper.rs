@@ -58,11 +58,44 @@ where
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
-    SetChain { chain: Vec<InsertSpec> },
-    SetParam { slot: usize, id: u32, value: f64 },
-    Bypass { slot: usize, on: bool },
-    OpenEditor { slot: usize },
-    CloseEditor { slot: usize },
+    /// Host another chain, exchanging audio through the file `exchange`.
+    AddChain {
+        id: u32,
+        exchange: PathBuf,
+    },
+    /// Stop and unload a chain.
+    RemoveChain {
+        id: u32,
+    },
+    SetChain {
+        chain: Vec<InsertSpec>,
+        /// Which chain (0: the one given on the command line).
+        #[serde(default, rename = "chain_id")]
+        id: u32,
+    },
+    SetParam {
+        slot: usize,
+        id: u32,
+        value: f64,
+        #[serde(default)]
+        chain_id: u32,
+    },
+    Bypass {
+        slot: usize,
+        on: bool,
+        #[serde(default)]
+        chain_id: u32,
+    },
+    OpenEditor {
+        slot: usize,
+        #[serde(default)]
+        chain_id: u32,
+    },
+    CloseEditor {
+        slot: usize,
+        #[serde(default)]
+        chain_id: u32,
+    },
     Quit,
 }
 
@@ -184,12 +217,38 @@ enum UserEvent {
     Command(Command, std::sync::mpsc::Sender<serde_json::Value>),
 }
 
+/// One hosted chain: its plug-ins and the thread serving its audio.
+struct HostedChain {
+    list: Arc<arc_swap::ArcSwap<ChainList>>,
+    max: usize,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl HostedChain {
+    fn start(ex: Exchange) -> Self {
+        let max = ex.max_frames();
+        let list: Arc<arc_swap::ArcSwap<ChainList>> =
+            Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new()));
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        {
+            let list = Arc::clone(&list);
+            let stop = Arc::clone(&stop);
+            std::thread::Builder::new()
+                .name("cued-plugin-audio".into())
+                .spawn(move || serve_audio(ex, list, stop))
+                .expect("audio thread");
+        }
+        Self { list, max, stop }
+    }
+}
+
 struct App {
-    chain: Arc<arc_swap::ArcSwap<ChainList>>,
+    /// Chains by id; one helper hosts every chain of the show.
+    chains: std::collections::HashMap<u32, HostedChain>,
     libs: Libraries,
     rate: f64,
-    max: usize,
-    editors: Vec<(usize, Editor)>,
+    /// Open editors: (chain, slot).
+    editors: Vec<((u32, usize), Editor)>,
     /// Old chains waiting for the audio thread to let go before teardown.
     retired: Vec<Arc<ChainList>>,
 }
@@ -222,27 +281,32 @@ fn native_parent(window: &winit::window::Window) -> anyhow::Result<super::Native
 }
 
 impl App {
-    fn close_editors(&mut self) {
-        for (_, e) in self.editors.drain(..) {
+    fn close_editors(&mut self, chain: u32) {
+        let (closing, keep): (Vec<_>, Vec<_>) =
+            self.editors.drain(..).partition(|((c, _), _)| *c == chain);
+        self.editors = keep;
+        for (_, e) in closing {
             e.close();
         }
     }
 
+    fn slot(&self, chain: u32, slot: usize) -> Option<Arc<SlotCell>> {
+        self.chains.get(&chain)?.list.load().get(slot).cloned()
+    }
+
     fn open_editor(
         &mut self,
+        chain: u32,
         slot: usize,
         el: Option<&winit::event_loop::ActiveEventLoop>,
     ) -> anyhow::Result<serde_json::Value> {
-        if let Some((_, e)) = self.editors.iter().find(|(s, _)| *s == slot) {
+        if let Some((_, e)) = self.editors.iter().find(|(k, _)| *k == (chain, slot)) {
             e.window.focus_window();
             return Ok(json!({ "ok": true }));
         }
         let el = el.ok_or_else(|| anyhow::anyhow!("plug-in editors need a display"))?;
         let cell = self
-            .chain
-            .load()
-            .get(slot)
-            .cloned()
+            .slot(chain, slot)
             .ok_or_else(|| anyhow::anyhow!("no such insert"))?;
         let kind = platform_kind();
         let (size, vst3_view) = match cell.effect() {
@@ -277,7 +341,7 @@ impl App {
             return Err(e);
         }
         self.editors.push((
-            slot,
+            (chain, slot),
             Editor {
                 slot: cell,
                 window,
@@ -294,13 +358,35 @@ impl App {
     ) -> serde_json::Value {
         match cmd {
             Command::Quit => std::process::exit(0),
-            Command::SetChain { chain: specs } => {
-                self.close_editors();
+            Command::AddChain { id, exchange } => match Exchange::open(&exchange) {
+                Ok(ex) => {
+                    if let Some(old) = self.chains.insert(id, HostedChain::start(ex)) {
+                        self.retire(old);
+                    }
+                    json!({ "ok": true })
+                }
+                Err(e) => json!({ "error": e.to_string() }),
+            },
+            Command::RemoveChain { id } => {
+                self.close_editors(id);
+                if let Some(old) = self.chains.remove(&id) {
+                    self.retire(old);
+                }
+                json!({ "ok": true })
+            }
+            Command::SetChain {
+                chain: specs,
+                id: chain_id,
+            } => {
+                let Some(max) = self.chains.get(&chain_id).map(|c| c.max) else {
+                    return json!({ "error": "no such chain" });
+                };
+                self.close_editors(chain_id);
                 let mut built: ChainList = Vec::new();
                 let mut params: Vec<Vec<ParamInfo>> = Vec::new();
                 let mut errors: Vec<Option<String>> = Vec::new();
                 for s in &specs {
-                    match self.libs.instantiate(s, self.rate, self.max as u32) {
+                    match self.libs.instantiate(s, self.rate, max as u32) {
                         Ok(inst) => {
                             for (id, v) in &s.params {
                                 inst.set_param_shared(*id, *v);
@@ -329,34 +415,53 @@ impl App {
                         }
                     }
                 }
-                let old = self.chain.swap(Arc::new(built));
-                self.retired.push(old);
+                if let Some(c) = self.chains.get(&chain_id) {
+                    let old = c.list.swap(Arc::new(built));
+                    self.retired.push(old);
+                }
                 self.reap();
                 json!({ "ok": true, "params": params, "errors": errors })
             }
-            Command::SetParam { slot, id, value } => {
-                if let Some(c) = self.chain.load().get(slot) {
+            Command::SetParam {
+                slot,
+                id,
+                value,
+                chain_id,
+            } => {
+                if let Some(c) = self.slot(chain_id, slot) {
                     c.effect().set_param_shared(id, value);
                 }
                 json!({ "ok": true })
             }
-            Command::Bypass { slot, on } => {
-                if let Some(c) = self.chain.load().get(slot) {
+            Command::Bypass { slot, on, chain_id } => {
+                if let Some(c) = self.slot(chain_id, slot) {
                     c.bypass.store(on, std::sync::atomic::Ordering::Relaxed);
                 }
                 json!({ "ok": true })
             }
-            Command::OpenEditor { slot } => match self.open_editor(slot, el) {
+            Command::OpenEditor { slot, chain_id } => match self.open_editor(chain_id, slot, el) {
                 Ok(v) => v,
                 Err(e) => json!({ "error": e.to_string() }),
             },
-            Command::CloseEditor { slot } => {
-                if let Some(i) = self.editors.iter().position(|(s, _)| *s == slot) {
+            Command::CloseEditor { slot, chain_id } => {
+                if let Some(i) = self
+                    .editors
+                    .iter()
+                    .position(|(k, _)| *k == (chain_id, slot))
+                {
                     self.editors.remove(i).1.close();
                 }
                 json!({ "ok": true })
             }
         }
+    }
+
+    /// Stop a chain's audio thread and tear its plug-ins down once it let go.
+    fn retire(&mut self, c: HostedChain) {
+        c.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let old = c.list.swap(Arc::new(Vec::new()));
+        self.retired.push(old);
+        self.reap();
     }
 
     /// Tear down retired chains the audio thread no longer holds (plug-ins
@@ -400,32 +505,25 @@ impl winit::application::ApplicationHandler<UserEvent> for App {
     }
 }
 
+/// `exchange` "-": start with no chain (they come with `add_chain`).
 fn host(exchange: &Path, rate: f64) -> i32 {
-    let ex = match Exchange::open(exchange) {
-        Ok(e) => e,
-        Err(e) => {
-            eprintln!("plug-in host: {e}");
-            return 2;
+    let mut chains = std::collections::HashMap::new();
+    if exchange != Path::new("-") {
+        match Exchange::open(exchange) {
+            Ok(ex) => {
+                chains.insert(0, HostedChain::start(ex));
+            }
+            Err(e) => {
+                eprintln!("plug-in host: {e}");
+                return 2;
+            }
         }
-    };
-    let max = ex.max_frames();
-    let chain: Arc<arc_swap::ArcSwap<ChainList>> =
-        Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new()));
-
-    // Audio thread.
-    {
-        let chain = Arc::clone(&chain);
-        std::thread::Builder::new()
-            .name("cued-plugin-audio".into())
-            .spawn(move || serve_audio(ex, chain))
-            .expect("audio thread");
     }
 
     let mut app = App {
-        chain,
+        chains,
         libs: Libraries::default(),
         rate,
-        max,
         editors: Vec::new(),
         retired: Vec::new(),
     };
@@ -512,7 +610,11 @@ struct Scratch {
     b: [Vec<f32>; 2],
 }
 
-fn serve_audio(ex: Exchange, chain: Arc<arc_swap::ArcSwap<ChainList>>) {
+fn serve_audio(
+    ex: Exchange,
+    chain: Arc<arc_swap::ArcSwap<ChainList>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) {
     let max = ex.max_frames();
     let channels = ex.channels();
     let mut scratch = Scratch {
@@ -520,7 +622,7 @@ fn serve_audio(ex: Exchange, chain: Arc<arc_swap::ArcSwap<ChainList>>) {
         b: [vec![0.0; max], vec![0.0; max]],
     };
     let mut idle_spins = 0u32;
-    loop {
+    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
         let served = ex.serve(&mut |input: &[f32], output: &mut [f32], frames: usize| {
             output.copy_from_slice(input);
             if channels < 2 {
