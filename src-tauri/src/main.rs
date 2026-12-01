@@ -30,6 +30,13 @@ fn disable_webkit_dmabuf_unless_overridden() {
 }
 
 fn main() {
+    // Plug-in helper modes: plug-ins run in a child copy of Cued, never in
+    // the show process (see plugins/helper.rs).
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(code) = cued_lib::plugins::helper::run_from_args(&args) {
+        std::process::exit(code);
+    }
+
     #[cfg(target_os = "linux")]
     disable_webkit_dmabuf_unless_overridden();
 

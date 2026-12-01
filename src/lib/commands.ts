@@ -608,3 +608,26 @@ export const videoShareStatus = () =>
   invoke<{ platform: string | null; outputs: VideoShareInfo[] }>("video_share_status");
 export const setOutputShared = (outputId: string, shared: boolean) =>
   invoke<void>("set_output_shared", { outputId, shared });
+
+/** CLAP plug-ins on the main output (run in a separate helper process). */
+export interface PluginInfo { id: string; name: string; vendor: string; version: string; features: string[]; path: string }
+export interface InsertSpec { path: string; id: string; name: string; params: Record<string, number>; bypass: boolean }
+export interface PluginParam { id: number; name: string; min: number; max: number; default: number; value: number }
+export interface OutputInserts {
+  inserts: InsertSpec[];
+  params: PluginParam[][];
+  errors: (string | null)[];
+  running: boolean;
+  started: boolean;
+  late_blocks: number;
+  known: PluginInfo[];
+}
+export const scanPlugins = () =>
+  invoke<{ plugins: PluginInfo[]; problems: [string, string][]; dirs: string[] }>("scan_plugins");
+export const getOutputInserts = () => invoke<OutputInserts>("get_output_inserts");
+export const setOutputInserts = (chain: InsertSpec[]) =>
+  invoke<{ params: PluginParam[][]; errors: (string | null)[] }>("set_output_inserts", { chain });
+export const setInsertParam = (slot: number, id: number, value: number) =>
+  invoke<void>("set_insert_param", { slot, id, value });
+export const setInsertBypass = (slot: number, on: boolean) => invoke<void>("set_insert_bypass", { slot, on });
+export const restartPlugins = () => invoke<unknown>("restart_plugins");

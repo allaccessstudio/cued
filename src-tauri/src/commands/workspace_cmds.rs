@@ -57,6 +57,8 @@ pub fn new_workspace(
     state.output_engine.set_floating_timer_visible(false);
     // A fresh workspace has no DMX outputs — clear any from the previous show.
     state.dmx_engine.set_outputs(outputs);
+    // ...and no output plug-ins.
+    crate::plugins::set_output_bus(None);
     // Starting clean — retire any load-skip banner from the previous show.
     crate::health::clear("workspace-load-skips");
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
@@ -159,6 +161,8 @@ pub(crate) fn install_workspace(
     state.output_engine.apply_extra_screens_on_load();
     // Bind the engine's sinks to the loaded show's universe outputs.
     state.dmx_engine.set_outputs(dmx_outputs);
+    // Load the show's output plug-ins (helper process, in the background).
+    crate::commands::plugin_cmds::apply_in_background(app_handle.clone());
     {
         let mut loading = state.loading_cues.lock().map_err(|e| e.to_string())?;
         // Clear any stale entries from a previous workspace.

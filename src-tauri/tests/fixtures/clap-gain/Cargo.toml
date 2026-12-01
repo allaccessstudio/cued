@@ -1,0 +1,16 @@
+# Test fixture: a minimal CLAP effect used by Cued's plug-in host tests.
+# Not shipped. Stereo in/out, output = input × gain (parameter id 1, default 0.5).
+[package]
+name = "cued-test-clap-gain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+clap-sys = "0.6"
+
+[workspace]

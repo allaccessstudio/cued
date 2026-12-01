@@ -310,6 +310,8 @@ pub struct Workspace {
     /// Cue templates (QLab-style): per cue type, the settings new cues of that
     /// type start with. Keyed by the cue type's JSON name ("audio", "fade"…).
     pub cue_templates: std::collections::BTreeMap<String, serde_json::Value>,
+    /// CLAP plug-ins on the main output, in order (see `plugins`).
+    pub output_inserts: Vec<crate::plugins::helper::InsertSpec>,
     /// Application-wide preferences (audio engine, defaults, …).
     pub preferences: AppPreferences,
     /// Path to the .cued file on disk, if it has been saved.
@@ -393,6 +395,7 @@ impl Workspace {
             fixtures: Vec::new(),
             fixture_groups: Vec::new(),
             cue_templates: Default::default(),
+            output_inserts: Vec::new(),
             preferences: AppPreferences::default(),
             file_path: None,
             is_modified: false,
@@ -486,6 +489,7 @@ impl Workspace {
             "fixtures": self.fixtures,
             "fixture_groups": self.fixture_groups,
             "cue_templates": self.cue_templates,
+            "output_inserts": self.output_inserts,
             "preferences": self.preferences,
             "cue_lists": cue_lists_json,
             "active_cue_list_id": self.active_cue_list_id,
@@ -519,6 +523,7 @@ impl Workspace {
             "fixtures": self.fixtures,
             "fixture_groups": self.fixture_groups,
             "cue_templates": self.cue_templates,
+            "output_inserts": self.output_inserts,
             "preferences": self.preferences,
             "cue_lists": cue_lists_json,
             "active_cue_list_id": self.active_cue_list_id,
@@ -700,6 +705,7 @@ impl Workspace {
             "fixtures": self.fixtures,
             "fixture_groups": self.fixture_groups,
             "cue_templates": self.cue_templates,
+            "output_inserts": self.output_inserts,
             "preferences": self.preferences,
             "cue_lists": cue_lists_json,
             "active_cue_list_id": self.active_cue_list_id,
@@ -792,6 +798,11 @@ impl Workspace {
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default();
 
+        let output_inserts: Vec<crate::plugins::helper::InsertSpec> = doc
+            .get("output_inserts")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
         let cue_templates: std::collections::BTreeMap<String, serde_json::Value> = doc
             .get("cue_templates")
             .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -870,6 +881,7 @@ impl Workspace {
             fixtures,
             fixture_groups,
             cue_templates,
+            output_inserts,
             preferences,
             file_path: None,
             is_modified: false,

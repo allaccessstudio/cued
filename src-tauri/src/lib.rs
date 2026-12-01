@@ -7,6 +7,7 @@ pub mod engine;
 pub mod health;
 pub mod logger;
 pub mod machine_config;
+pub mod plugins;
 pub mod powerpoint;
 pub mod preferences;
 pub mod qlab_import;
@@ -20,6 +21,10 @@ use std::sync::Arc;
 
 use commands::device_cmds::{object_audio_matrix, object_audio_plan, set_output_patch_speakers};
 use commands::output_cmds::{set_output_shared, video_share_status};
+use commands::plugin_cmds::{
+    get_output_inserts, restart_plugins, scan_plugins, set_insert_bypass, set_insert_param,
+    set_output_inserts,
+};
 use commands::remote_cmds::{get_remote_config, remote_urls, set_remote_config};
 use commands::{
     batch_edit_cmds::{add_targeting_cue, update_cues},
@@ -661,6 +666,12 @@ pub fn run() {
             import_powerpoint,
             powerpoint_supported,
             get_sync_config,
+            scan_plugins,
+            get_output_inserts,
+            set_output_inserts,
+            set_insert_param,
+            set_insert_bypass,
+            restart_plugins,
             video_share_status,
             set_output_shared,
             object_audio_plan,

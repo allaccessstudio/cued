@@ -39,6 +39,7 @@ import { MidiTriggerPreferences } from "./MidiTriggerPreferences";
 import { NetworkInterfaceSection } from "./NetworkInterfaceSection";
 import { SyncSection } from "../Sync/SyncSection";
 import { AuditionSection } from "../Audition/AuditionSection";
+import { OutputInsertsSection } from "../Plugins/OutputInsertsSection";
 import { RemoteSection } from "../Sync/RemoteSection";
 import { OutputsSection } from "./OutputsSection";
 import { ProjectorToolsSection } from "./ProjectorToolsSection";
@@ -318,6 +319,10 @@ function AudioContent({
 
       <Section title="Audition">
         <AuditionSection devices={devices} mainDeviceId={machineConfig.device_id ?? null} Row={Row} selectStyle={selectStyle} />
+      </Section>
+
+      <Section title="Output Plug-ins">
+        <OutputInsertsSection selectStyle={selectStyle} />
       </Section>
 
       <Section title="Audio Input">

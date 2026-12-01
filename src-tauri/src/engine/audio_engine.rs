@@ -2032,6 +2032,9 @@ fn fill_buffer(
         );
     }
 
+    // Output inserts (CLAP plug-ins in the helper process; wait-free).
+    crate::plugins::process_output(output, channels);
+
     // Apply master gain.
     for s in output.iter_mut() {
         *s *= master;

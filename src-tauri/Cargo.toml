@@ -46,6 +46,8 @@ cpal = { version = "0.18", features = ["wasm-bindgen"] }
 
 # Video — libmpv loaded at runtime via libloading (no link-time import library needed)
 libloading = "0.8"
+# CLAP plug-in hosting (plugins/clap.rs). MIT/Apache-2.0.
+clap-sys = "0.6"
 
 # Lock-free comms
 ringbuf = "0.5"

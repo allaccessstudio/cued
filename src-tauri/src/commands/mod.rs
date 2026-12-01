@@ -69,6 +69,7 @@ pub mod midi_cmds;
 pub mod network_cmds;
 pub mod osc_cmds;
 pub mod output_cmds;
+pub mod plugin_cmds;
 pub mod powerpoint_cmds;
 pub mod preferences_cmds;
 pub mod preflight_cmds;

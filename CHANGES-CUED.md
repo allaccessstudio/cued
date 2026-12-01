@@ -410,3 +410,17 @@ example; Test send shows the projector's reply; failures raise a warning).
   the exact pixels. Not yet tested with third-party apps (Resolume, OBS…) or on
   a GPU machine. NDI isn't built in, for GPL licensing reasons; NDI bridge apps
   can turn a Spout/Syphon source into NDI.
+- **Audio plug-ins (CLAP):** Preferences → Audio → *Output Plug-ins*. Scan the
+  system CLAP folders, add effects to the main output (outputs 1–2, before the
+  master fader), reorder, bypass and adjust parameters live; the chain is saved
+  with the show. Plug-ins run in a helper copy of Cued, not in the show process.
+  The audio thread swaps blocks with it through shared memory and never waits
+  (one buffer of delay). If a plug-in crashes or is too slow, the output plays
+  dry, Cued says so, and *Restart plug-ins* brings the chain back. Scanning runs
+  each file in its own helper. For safety, a show only loads plug-ins from the
+  system plug-in folders; a show moved between machines finds them there by file
+  name. Tested with a purpose-built test plug-in: processing, live parameters,
+  bypass, a killed helper (audio continues dry, no waiting), scan isolation, and
+  in the app (load, crash banner, restart). Not yet tried with commercial
+  plug-ins, and real audio devices weren't available in the build sandbox. VST3
+  and per-cue/per-patch inserts are next.
