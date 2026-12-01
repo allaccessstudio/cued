@@ -11,6 +11,8 @@ import { TcStatusIndicator } from "../Timecode/TcStatusIndicator";
 
 interface Props {
   onRefresh: () => void;
+  /** Second masthead row (the cue toolbar); hidden in Show Mode. */
+  toolbar?: React.ReactNode;
 }
 
 // ---------------------------------------------------------------------------
@@ -199,7 +201,7 @@ function VolumeRow({
 
 const OSC_ACTIVITY_MS = 300;
 
-export function TransportBar({ onRefresh }: Props) {
+export function TransportBar({ onRefresh, toolbar }: Props) {
   const { cues, playheadCueId } = useWorkspaceStore();
   const nextCue = playheadCueId ? flattenCues(cues).find((c) => c.id === playheadCueId) : undefined;
   const { masterPeakL, masterPeakR, oscActivityAt } = useTransportStore();
@@ -321,6 +323,7 @@ export function TransportBar({ onRefresh }: Props) {
   // Standby panel (top of the workspace): GO, the cue it will fire with its
   // notes, what is running, then Stop / Pause, the monitors and the meters.
   return (
+    <div className="cued-masthead">
     <div className="cued-standby">
       <button
         className="cued-go"
@@ -427,6 +430,8 @@ export function TransportBar({ onRefresh }: Props) {
       </div>
       {oscMonitorOpen && <OscMonitor onClose={() => setOscMonitorOpen(false)} />}
       {lightingOpen && <LightingPanel onClose={() => setLightingOpen(false)} />}
+    </div>
+    {toolbar}
     </div>
   );
 }

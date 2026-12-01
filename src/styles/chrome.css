@@ -81,7 +81,7 @@
   margin: 6px 8px 4px;
 }
 .cued-palette-item {
-  display: grid; grid-template-columns: 10px 76px 1fr auto; align-items: center; gap: 8px;
+  display: grid; grid-template-columns: 16px 76px 1fr auto; align-items: center; gap: 8px;
   width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; border: none;
   background: transparent; text-align: left; cursor: pointer; font: inherit;
 }
@@ -127,11 +127,11 @@
 /* ── Standby panel (top): GO + the cue standing by ───────────────────── */
 .cued-standby {
   display: flex; align-items: stretch; gap: 14px;
-  padding: 10px 12px; flex-shrink: 0; min-height: 96px;
+  padding: 10px 12px; flex-shrink: 0; min-height: 84px;
   background: var(--wc-bg-surface); border-bottom: 1px solid var(--wc-border);
 }
 .cued-go {
-  width: 150px; flex-shrink: 0; border: none; border-radius: 10px;
+  width: 136px; flex-shrink: 0; border: none; border-radius: 10px;
   background: #16a34a; color: #fff; cursor: pointer;
   font: inherit; font-size: 30px; font-weight: 700; letter-spacing: 0.14em;
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 14px rgba(22,163,74,0.28);
@@ -186,3 +186,41 @@
 /* Native controls (scrollbars, date/number inputs) follow the theme. */
 :root, :root[data-theme="dark"], :root[data-theme="navy"] { color-scheme: dark; }
 :root[data-theme="light"] { color-scheme: light; }
+
+/* ── Masthead toolbar (row 2 of the standby panel) ───────────────────── */
+.cued-masthead { display: flex; flex-direction: column; flex-shrink: 0; background: var(--wc-bg-surface); border-bottom: 1px solid var(--wc-border); }
+.cued-masthead .cued-standby { border-bottom: none; padding-bottom: 4px; min-height: 76px; }
+.cued-toolbar {
+  display: flex; align-items: center; gap: 6px; padding: 4px 12px 8px;
+}
+.cued-toolbar-group {
+  display: flex; gap: 1px; padding: 2px; border-radius: 8px;
+  background: var(--wc-bg-deepest); border: 1px solid var(--wc-border);
+}
+.cued-tool {
+  width: 30px; height: 28px; display: grid; place-items: center;
+  border: none; border-radius: 6px; background: transparent; cursor: pointer;
+}
+.cued-tool:hover { background: var(--wc-bg-hover); }
+.cued-tool:focus-visible { outline: 2px solid var(--wc-accent); outline-offset: 1px; }
+.cued-toolbar .cued-add-btn {
+  background: transparent; color: var(--wc-text-secondary);
+  border: 1px solid var(--wc-border-strong); font-weight: 500;
+}
+.cued-toolbar .cued-add-btn:hover { background: var(--wc-bg-hover); color: var(--wc-text); }
+
+/* ── Footer ───────────────────────────────────────────────────────────── */
+.cued-footer {
+  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; flex-shrink: 0;
+  background: var(--wc-bg-surface); border-top: 1px solid var(--wc-border);
+  font-size: 12px; color: var(--wc-text-secondary);
+}
+.cued-footer .cued-quick { height: 24px; font-size: 12px; }
+.cued-footer-count { color: var(--wc-text-muted); }
+.cued-segment { display: flex; padding: 2px; border-radius: 7px; background: var(--wc-bg-deepest); border: 1px solid var(--wc-border); }
+.cued-segment button {
+  height: 22px; padding: 0 12px; border: none; border-radius: 5px; background: transparent;
+  color: var(--wc-text-secondary); font: inherit; font-size: 12px; cursor: pointer;
+}
+.cued-segment button[aria-pressed="true"] { background: var(--wc-bg-hover); color: var(--wc-text-bright); }
+.cued-segment button:focus-visible, .cued-footer button:focus-visible { outline: 2px solid var(--wc-accent); outline-offset: 1px; }

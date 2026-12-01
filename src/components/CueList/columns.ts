@@ -31,17 +31,17 @@ export interface ColumnDef {
 
 export const DEFAULT_COLUMNS: ColumnDef[] = [
   { id: "playhead",  label: "▶",      defaultWidth: 28,  minWidth: 24, fixed: true,  resizable: false },
-  { id: "led",       label: "",        defaultWidth: 20,  minWidth: 16, fixed: true,  resizable: false },
+  { id: "led",       label: "",        defaultWidth: 22,  minWidth: 18, fixed: true,  resizable: false },
+  { id: "type",      label: "",        defaultWidth: 30,  minWidth: 26, fixed: false, resizable: false },
   { id: "number",    label: "#",       defaultWidth: 60,  minWidth: 36, fixed: false, resizable: true  },
   { id: "name",      label: "Name",    defaultWidth: 280, minWidth: 80, fixed: true,  resizable: true  },
   { id: "notes",     label: "Notes",   defaultWidth: 220, minWidth: 60, fixed: false, resizable: true  },
   { id: "target",    label: "Target",  defaultWidth: 180, minWidth: 80, fixed: false, resizable: true  },
   { id: "output",    label: "Output",  defaultWidth: 90,  minWidth: 50, fixed: false, resizable: true  },
-  { id: "type",      label: "T",       defaultWidth: 32,  minWidth: 28, fixed: false, resizable: true  },
   { id: "pre_wait",  label: "Pre-wait", defaultWidth: 76, minWidth: 48, fixed: false, resizable: true  },
   { id: "duration",  label: "Duration", defaultWidth: 76, minWidth: 48, fixed: false, resizable: true  },
   { id: "post_wait", label: "Post-wait", defaultWidth: 76, minWidth: 48, fixed: false, resizable: true  },
-  { id: "continue",  label: "C",       defaultWidth: 36,  minWidth: 28, fixed: false, resizable: true  },
+  { id: "continue",  label: "",       defaultWidth: 36,  minWidth: 28, fixed: false, resizable: true  },
 ];
 
 const DEFAULT_ORDER: ColumnId[] = DEFAULT_COLUMNS.map((d) => d.id);
@@ -128,7 +128,9 @@ export function buildGridCols(visibleDefs: ColumnDef[], config: ColumnConfig): s
   return visibleDefs
     .map((d) => {
       const px = config.widths[d.id] ?? d.defaultWidth;
-      return `${px}px`;
+      // Name takes the spare width (its set width is the minimum), so the
+      // list fills the window instead of leaving a dead area at the right.
+      return d.id === "name" ? `minmax(${px}px, 1fr)` : `${px}px`;
     })
     .join(" ");
 }

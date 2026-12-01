@@ -8,6 +8,7 @@
 // sync via an onScroll handler. This way the header always aligns with the
 // rows regardless of window width.
 
+import { CueTypeIcon } from "../icons/CueTypeIcon";
 import { useEffect, useRef, useState, useMemo, useCallback, Fragment } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
@@ -148,11 +149,6 @@ const ROW_GHOST_COLORS: Record<string, string> = {
   purple: "#a855f7", pink: "#ec4899", white: "#f1f5f9", black: "#334155",
 };
 
-const ROW_GHOST_ICONS: Record<string, string> = {
-  audio: "🔊", memo: "📝", wait: "⏱", group: "📁", fade: "📉",
-  stop: "⬛", video: "🎬", image: "🖼", osc: "📡", midi: "🎹",
-  light: "💡", mic: "🎤", timecode: "🕐", text: "🔤",
-};
 
 function RowGhost({ cue, x, y, rotation }: { cue: CueSummary; x: number; y: number; rotation: number }) {
   const accent = ROW_GHOST_COLORS[cue.color] ?? "transparent";
@@ -183,7 +179,7 @@ function RowGhost({ cue, x, y, rotation }: { cue: CueSummary; x: number; y: numb
         {cue.number ?? "–"}
       </span>
       <span style={{ fontSize: 11, flexShrink: 0, marginRight: 6 }}>
-        {ROW_GHOST_ICONS[cue.cue_type] ?? ""}
+        <CueTypeIcon type={cue.cue_type} size={14} />
       </span>
       <span style={{
         fontSize: 13, fontWeight: 600, color: "var(--wc-text)",

@@ -3,9 +3,10 @@
 import { memo, useState } from "react";
 import { cueTimeline, timelinePosition } from "../../lib/timeline";
 import { PlayheadIndicator } from "./PlayheadIndicator";
-import { RunningLed } from "../common/RunningLed";
+import { CueTypeIcon, StatusGlyph, ContinueGlyph } from "../icons/CueTypeIcon";
 import type { ColumnDef } from "./columns";
 import type { CueColorStyle, CueSummary } from "../../lib/types";
+import { CUE_TYPE_COLORS } from "../../lib/types";
 import { useTimingStore } from "../../stores/timingStore";
 import { updateCue } from "../../lib/commands";
 
@@ -39,43 +40,7 @@ const INLINE_INPUT_STYLE: React.CSSProperties = {
 // Constants
 // ---------------------------------------------------------------------------
 
-const CUE_TYPE_ICONS: Record<string, string> = {
-  audio: "🔊",
-  memo: "📝",
-  powerpoint: "▤",
-  wait: "⏱",
-  group: "📁",
-  fade: "📉",
-  stop: "⬛",
-  video: "🎬",
-  image: "🖼",
-  osc: "📡",
-  midi: "🎹",
-  light: "💡",
-  mic: "🎤",
-  timecode: "🕐",
-  text: "🔤",
-  camera: "📷",
-  devamp: "🔁",
-  // Command cues — they act on other cues, so the glyph is the action itself.
-  start: "▶",
-  pause: "⏸",
-  resume: "⏯",
-  load: "⏏",
-  reset: "⏮",
-  goto: "↪",
-  arm: "🔓",
-  disarm: "🔒",
-  target: "🎯",
-  script: "⚙",
-  midi_file: "🎼",
-};
 
-const CONTINUE_LABELS: Record<string, string> = {
-  do_not_continue: "—",
-  auto_continue: "↓",
-  auto_follow: "→",
-};
 
 const COLOR_SWATCHES: Record<string, string> = {
   none:   "transparent",
@@ -315,12 +280,16 @@ function CueRowImpl({
           </div>
         );
 
-      case "led":
+      case "led": {
+        // Status: playing / paused / broken / warning, in that priority.
+        const status = isRunning ? "running" : isPaused ? "paused" : isBroken ? "broken" : isWarning ? "warning" : null;
+        const title = isRunning ? "Playing" : isPaused ? "Paused" : isBroken ? "Can't play — media file missing" : isWarning ? (cue.warning_message ?? "Warning") : undefined;
         return (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%" }}>
-            {isRunning && <RunningLed />}
+          <div title={title} style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%" }}>
+            {status && <StatusGlyph state={status} />}
           </div>
         );
+      }
 
       case "number":
         return (
@@ -356,12 +325,6 @@ function CueRowImpl({
                 paddingLeft: 5,
               }}
             >
-              {isBroken && (
-                <span title="Media file missing" style={{ color: "#ef4444", flexShrink: 0, fontSize: 11, fontWeight: 700 }}>!</span>
-              )}
-              {isWarning && !isBroken && (
-                <span title={cue.warning_message ?? "Warning"} style={{ color: "#eab308", flexShrink: 0, fontSize: 11, fontWeight: 700 }}>⚠</span>
-              )}
               {isDisabled && (
                 <span title="Disabled" style={{ color: "var(--wc-text-faint)", flexShrink: 0, fontSize: 10 }}>off</span>
               )}
@@ -409,9 +372,9 @@ function CueRowImpl({
 
       case "type":
         return (
-          <span style={{ display: "block", textAlign: "center" }}>
-            {CUE_TYPE_ICONS[cue.cue_type] ?? "?"}
-          </span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%" }} title={cue.cue_type.replace("_", " ")}>
+            <CueTypeIcon type={cue.cue_type} color={isDisabled ? "var(--wc-text-faint)" : CUE_TYPE_COLORS[cue.cue_type]} />
+          </div>
         );
 
       case "pre_wait":
@@ -455,9 +418,9 @@ function CueRowImpl({
 
       case "continue":
         return (
-          <span style={{ display: "block", textAlign: "center", color: "var(--wc-text-muted)" }}>
-            {CONTINUE_LABELS[cue.continue_mode] ?? ""}
-          </span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--wc-text-secondary)" }}>
+            <ContinueGlyph mode={cue.continue_mode} />
+          </div>
         );
 
       case "notes":

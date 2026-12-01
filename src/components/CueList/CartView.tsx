@@ -1,6 +1,7 @@
 // Cart Mode view — cues as a responsive grid of trigger tiles.
 // Click fires, drag reorders with live tile reflowing around the drop slot.
 
+import { CueTypeIcon } from "../icons/CueTypeIcon";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
@@ -17,11 +18,6 @@ import { AUDIO_EXTS, VIDEO_EXTS, IMAGE_EXTS, MIDI_EXTS, extensionOf } from "../.
 // Constants
 // ---------------------------------------------------------------------------
 
-const CUE_TYPE_ICONS: Record<string, string> = {
-  audio: "🔊", memo: "📝", wait: "⏱", group: "📁",
-  fade: "📉", stop: "⬛", video: "🎬", image: "🖼",
-  osc: "📡", midi: "🎹", midi_file: "🎼", light: "💡", mic: "🎤", timecode: "🕐", text: "🔤",
-};
 
 const COLOR_SWATCHES: Record<string, string> = {
   none:   "transparent",
@@ -110,7 +106,7 @@ function DragGhost({ cue, x, y, rotation }: { cue: CueSummary; x: number; y: num
           {cue.number ?? "–"}
         </span>
         <span style={{ fontSize: 11, lineHeight: 1, opacity: 0.7 }}>
-          {CUE_TYPE_ICONS[cue.cue_type] ?? ""}
+          <CueTypeIcon type={cue.cue_type} size={14} style={{ display: "inline-block", verticalAlign: "-2px" }} />
         </span>
       </div>
       <div style={{
@@ -230,7 +226,7 @@ function CartTile({ cue, onMouseDown, onFire }: TileProps) {
           {cue.number ?? "–"}
         </span>
         <span style={{ fontSize: 11, lineHeight: 1, opacity: 0.7 }}>
-          {CUE_TYPE_ICONS[cue.cue_type] ?? ""}
+          <CueTypeIcon type={cue.cue_type} size={14} style={{ display: "inline-block", verticalAlign: "-2px" }} />
         </span>
       </div>
 

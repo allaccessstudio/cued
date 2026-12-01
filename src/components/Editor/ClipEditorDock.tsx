@@ -2,6 +2,7 @@
 // slice editing on Audio and Video cues. Opened by the ⤢ button next to the
 // inline waveform / filmstrip; audio cues can be auditioned in place.
 
+import { CueTypeIcon } from "../icons/CueTypeIcon";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AudioCueData, SliceList, VideoCueData, WaveformData } from "../../lib/types";
 import { PLAY_COUNT_INFINITE } from "../../lib/types";
@@ -307,7 +308,7 @@ export function ClipEditorDock({
         }}
       >
         <span style={{ fontWeight: 600, fontSize: 13 }}>
-          {isVideo ? "🎬" : "🔊"} {cue.name}
+          <CueTypeIcon type={isVideo ? "video" : "audio"} size={14} style={{ display: "inline-block", verticalAlign: "-2px", marginRight: 6 }} />{cue.name}
         </span>
         {cue.number && (
           <span style={{ fontSize: 11, color: "var(--wc-text-muted)" }}>#{cue.number}</span>

@@ -5,6 +5,8 @@
 // Layer | Geometry | Triggers — only the tabs that apply to the selected cue
 // type are shown.
 
+import { CUE_TYPE_COLORS } from "../../lib/types";
+import { CueTypeIcon } from "../icons/CueTypeIcon";
 import { useEffect, useState } from "react";
 import type { ScriptCueData, AudioCueData, CameraCueData, CueSummary, CueType, DevampCueData, FadeCueData, ImageCueData, LightCueData, MemoCueData, PowerPointCueData, MicCueData, MidiCueData, MidiFileCueData, OscCueData, StopCueData, TextCueData, TimecodeCueData, VideoCueData, WaitCueData } from "../../lib/types";
 import { isCommandCueType } from "../../lib/types";
@@ -61,13 +63,6 @@ type CueData =
   | MidiCueData | OscCueData | StopCueData | DevampCueData | LightCueData
   | MicCueData | TimecodeCueData | TextCueData | CameraCueData;
 
-const CUE_ICONS: Partial<Record<CueType, string>> = {
-  audio: "🔊", video: "🎬", image: "🖼", group: "📦", wait: "⏱", fade: "📉",
-  midi: "🎹", osc: "📡", stop: "⏹", light: "💡", mic: "🎤", timecode: "🕐",
-  text: "🔤", camera: "📷", devamp: "🔁",
-  start: "▶", pause: "⏸", resume: "⏯", load: "⏏", reset: "⏮",
-  goto: "↪", arm: "🔓", disarm: "🔒", target: "🎯", script: "⚙", midi_file: "🎼", memo: "📝", powerpoint: "▤",
-};
 
 /** Ordered tab list for a cue type: identity first, the type's main tab next,
  *  then timing, shared A/V tabs, and Triggers last. */
@@ -229,7 +224,7 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
               borderRight: "1px solid var(--wc-border)",
             }}
           >
-            {CUE_ICONS[type] ?? "📝"} {cueData.name}
+            <CueTypeIcon type={type} size={15} color={CUE_TYPE_COLORS[type as keyof typeof CUE_TYPE_COLORS]} style={{ display: "inline-block", verticalAlign: "-3px", marginRight: 6 }} />{cueData.name}
             {selectedCue.number && (
               <span style={{ fontSize: 11, color: "var(--wc-text-muted)", fontWeight: 400 }}>#{selectedCue.number}</span>
             )}
@@ -256,7 +251,7 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
           }}
         >
           <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {CUE_ICONS[type] ?? "📝"} {cueData.name}
+            <CueTypeIcon type={type} size={15} color={CUE_TYPE_COLORS[type as keyof typeof CUE_TYPE_COLORS]} style={{ display: "inline-block", verticalAlign: "-3px", marginRight: 6 }} />{cueData.name}
           </span>
           {selectedCue.number && (
             <span style={{ fontSize: 11, color: "var(--wc-text-muted)", flexShrink: 0 }}>

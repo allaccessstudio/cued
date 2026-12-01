@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CueType } from "../../lib/types";
 import { CUE_TYPE_COLORS } from "../../lib/types";
+import { CueTypeIcon } from "../icons/CueTypeIcon";
 
 /** One addable cue type. */
 export interface AddCueItem {
@@ -34,9 +35,10 @@ export function matchesQuery(item: AddCueItem, q: string): boolean {
   return query.split(/\s+/).every((w) => hay.includes(w));
 }
 
-export function AddCuePalette({ items, onDragStart }: {
+export function AddCuePalette({ items, onDragStart, label = "Add cue" }: {
   items: AddCueItem[];
   onDragStart: (type: CueType, e: React.MouseEvent) => void;
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -99,7 +101,7 @@ export function AddCuePalette({ items, onDragStart }: {
         title={open ? undefined : "Add a cue after the selection — type to find it"}
       >
         <span aria-hidden style={{ fontSize: 15, lineHeight: 1, marginTop: -1 }}>+</span>
-        Add cue
+        {label}
       </button>
       {open && (
         <>
@@ -145,7 +147,7 @@ export function AddCuePalette({ items, onDragStart }: {
                           onMouseDown={(e) => { if (e.button === 0) onDragStart(item.type, e); }}
                           title={`${item.hint} — click to add after the selection, or drag into the list`}
                         >
-                          <span className="dot" style={{ background: CUE_TYPE_COLORS[item.type] }} />
+                          <CueTypeIcon type={item.type} size={15} color={CUE_TYPE_COLORS[item.type]} />
                           <span className="label">{item.label}</span>
                           <span className="hint">{item.hint}</span>
                           {item.shortcut && <kbd>{item.shortcut}</kbd>}

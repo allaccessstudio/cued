@@ -1,5 +1,6 @@
 // Panel showing all currently running or paused cues, always visible while active.
 
+import { CueTypeIcon } from "../icons/CueTypeIcon";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useTimingStore } from "../../stores/timingStore";
 import type { CueSummary } from "../../lib/types";
@@ -7,11 +8,6 @@ import { stopCue } from "../../lib/commands";
 import { cueTimeline, formatClock, timelinePosition } from "../../lib/timeline";
 import { ActiveCueProgress } from "./ActiveCueProgress";
 
-const CUE_TYPE_ICONS: Record<string, string> = {
-  audio: "🔊", memo: "📝", wait: "⏱", group: "📁",
-  fade: "📉", stop: "⬛", video: "🎬", image: "🖼",
-  osc: "📡", midi: "🎹", light: "💡", mic: "🎤", timecode: "🕐", text: "🔤",
-};
 
 const COLOR_SWATCHES: Record<string, string> = {
   none: "transparent", red: "#ef4444", orange: "#f97316", yellow: "#eab308",
@@ -69,7 +65,7 @@ function ActiveCueRow({ cue }: { cue: CueSummary }) {
       )}
 
       <span style={{ flexShrink: 0, fontSize: 11 }}>
-        {CUE_TYPE_ICONS[cue.cue_type] ?? "?"}
+        <CueTypeIcon type={cue.cue_type} size={14} />
       </span>
 
       {cue.number && (

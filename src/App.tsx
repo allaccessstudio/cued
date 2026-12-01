@@ -31,9 +31,11 @@ import { QlabImportDialog } from "./components/Import/QlabImportDialog";
 import { confirmScriptCues } from "./lib/scriptTrust";
 import { SELF_UPDATE } from "./lib/channel";
 import type { CueSummary } from "./lib/types";
-import { COMMAND_CUE_TYPES, CUE_TYPE_COLORS } from "./lib/types";
-import { AddCuePalette, type AddCueItem } from "./components/Toolbar/AddCuePalette";
+import { COMMAND_CUE_TYPES } from "./lib/types";
+import type { AddCueItem } from "./components/Toolbar/AddCuePalette";
 import { SyncPill } from "./components/Sync/SyncPill";
+import { CueToolbar } from "./components/Toolbar/CueToolbar";
+import { Footer } from "./components/Footer/Footer";
 
 // ---------------------------------------------------------------------------
 // Recent files
@@ -622,14 +624,15 @@ const INSPECTOR_DEFAULT_WIDTH = 360;
 const clampInspectorWidth = (w: number) =>
   Math.min(INSPECTOR_MAX_WIDTH, Math.max(INSPECTOR_MIN_WIDTH, w));
 
-const INSPECTOR_DEFAULT_HEIGHT = 300;
+const INSPECTOR_DEFAULT_HEIGHT = 250;
 const clampInspectorHeight = (h: number) =>
   Math.min(Math.max(window.innerHeight * 0.7, 200), Math.max(170, h));
 
 const DEFAULT_UI_LAYOUT: UiLayout = {
   showCueListTabs: true,
   inspectorOpen: true,
-  showSearchBar: true,
+  // Hidden until Ctrl+F (or View → Search Bar): the list needs the room.
+  showSearchBar: false,
   showActiveCues: true,
   inspectorWidth: INSPECTOR_DEFAULT_WIDTH,
   inspectorDock: "bottom",
@@ -644,7 +647,7 @@ function loadUiLayout(): UiLayout {
     return {
       showCueListTabs: parsed.showCueListTabs ?? true,
       inspectorOpen: parsed.inspectorOpen ?? true,
-      showSearchBar: parsed.showSearchBar ?? true,
+      showSearchBar: parsed.showSearchBar ?? false,
       showActiveCues: parsed.showActiveCues ?? true,
       inspectorWidth: clampInspectorWidth(parsed.inspectorWidth ?? INSPECTOR_DEFAULT_WIDTH),
       inspectorDock: parsed.inspectorDock === "right" ? "right" : "bottom",
@@ -748,16 +751,6 @@ function findCueRecursive(cues: CueSummary[], id: string | null): CueSummary | u
 /** Quick press-and-flash micro-interaction when a toolbar button is clicked.
  *  Uses the Web Animations API so it needs no React state or re-render and
  *  plays in the button's own accent color (via the brightness boost). */
-function pulseButton(el: HTMLElement) {
-  el.animate(
-    [
-      { transform: "scale(1)",    filter: "brightness(1)" },
-      { transform: "scale(0.88)", filter: "brightness(1.7)", offset: 0.35 },
-      { transform: "scale(1)",    filter: "brightness(1)" },
-    ],
-    { duration: 260, easing: "cubic-bezier(.2,.7,.3,1)" },
-  );
-}
 
 export default function App() {
   const { refreshCues, refreshWorkspaceInfo, refreshValidation, refreshHealth, brokenCueIds, loadGeneralPrefs, loadDisplayPrefs, displayPrefs, workspaceInfo, selectedCueId, selectedCueIds, cues, cueLists, activeCueListId } =
@@ -1534,48 +1527,17 @@ export default function App() {
           )}
         </div>
 
-        {!showMode && (
-          <>
-            {QUICK_ADD.map((type) => {
-              const item = addCueItems.find((i) => i.type === type);
-              if (!item) return null;
-              return (
-                <button
-                  key={type}
-                  className="cued-quick"
-                  onClick={(e) => { pulseButton(e.currentTarget); item.onAdd(); }}
-                  onMouseDown={(e) => { if (e.button === 0) dispatchCueDrag(type, e); }}
-                  title={`Add ${item.label} cue after the selection${item.shortcut ? ` (${item.shortcut})` : ""} — or drag into the list`}
-                >
-                  <span className="dot" style={{ background: CUE_TYPE_COLORS[type] }} aria-hidden />
-                  {item.label}
-                </button>
-              );
-            })}
-            <AddCuePalette items={addCueItems} onDragStart={(t, e) => dispatchCueDrag(t, e)} />
-          </>
-        )}
         <SyncPill />
-        <span className="cued-header-sep" aria-hidden />
-        <button
-          className="cued-quick"
-          aria-pressed={inspectorOpen}
-          onClick={() => setInspectorOpen((v) => !v)}
-          title="Show or hide the Inspector (Ctrl+I)"
-        >
-          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
-            <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-            <rect x="9.5" y="2.5" width="5" height="11" rx="0" fill="currentColor" opacity={inspectorOpen ? 0.55 : 0.15} />
-          </svg>
-          Inspector
-        </button>
       </header>
 
       {/* Runtime health banner (device/network faults) */}
       <HealthBanner />
 
       {/* Standby: GO + the cue standing by — always visible, Show Mode included */}
-      <TransportBar onRefresh={handleRefresh} />
+      <TransportBar
+        onRefresh={handleRefresh}
+        toolbar={showMode ? null : <CueToolbar items={addCueItems} onDragStart={(t, e) => dispatchCueDrag(t, e)} />}
+      />
 
       {/* Main area — the inspector docks under the list (default) or at the right */}
       <div style={{ display: "flex", flexDirection: inspectorDock === "bottom" ? "column" : "row", flex: 1, overflow: "hidden" }}>
@@ -1702,11 +1664,16 @@ export default function App() {
           </>
         )}
       </div>
+
+      <Footer
+        showMode={showMode}
+        onShowMode={setShowMode}
+        inspectorOpen={inspectorOpen}
+        onToggleInspector={() => setInspectorOpen((v) => !v)}
+        onPreferences={() => void openPreferencesWindow()}
+      />
     </div>
   );
 }
-
-/** Cue types with their own header button; the rest live in Add cue. */
-const QUICK_ADD: CueType[] = ["audio", "video", "group"];
 
 
