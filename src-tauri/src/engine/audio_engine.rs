@@ -1358,6 +1358,7 @@ struct StreamResult {
 /// Creates fresh ring buffers and returns them alongside the running stream so
 /// the caller can wire them into the engine (either for initial construction or
 /// after a restart).
+#[allow(clippy::too_many_arguments)]
 fn open_stream_inner(
     config: &MachineAudioConfig,
     cb_voices: Arc<ArcSwap<Vec<Arc<Voice>>>>,

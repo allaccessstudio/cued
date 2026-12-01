@@ -438,18 +438,17 @@ example; Test send shows the projector's reply; failures raise a warning).
   audio on a separate thread that never takes a lock the editor holds. Tested
   under X11 with the test plug-in: real windows at the size each plug-in
   requests, handed to the plug-in, and closed cleanly; also from the app. On
-  Linux, editors need X11 and `libxkbcommon-x11`, and plug-ins that need host
-  timers or file-descriptor callbacks for their GUI may not redraw yet. Not yet
+  Linux, editors need X11 and `libxkbcommon-x11` (host timers and
+  file-descriptor callbacks: added later, see below). Not yet
   tried with commercial plug-ins on Windows or macOS.
 - **Effects on output patches and cues:** each output patch has an *Effects*
   button (Preferences → Audio → Output Patches) and audio cues have an
   *Effects* tab. A cue's effects come after its level and pan and feed its
   patch's effects (if any) and then the patch's channels. Patch effects work on
   the patch's first two channels. Effects buses keep running when nothing is
-  playing, so tails ring out after a cue stops. Each patch or cue chain runs in
-  its own helper process. Limits: object audio and crosspoints are bypassed
-  while a cue has effects, and voices on a second audio device play without
-  patch or cue effects. Tested: the mixer routes voices through a bus to the
+  playing, so tails ring out after a cue stops. (The first version's limits —
+  one helper per chain, crosspoints and object audio bypassed, main device
+  only — were lifted later, see below.) Tested: the mixer routes voices through a bus to the
   patch's channels (exact ×2 check), a real helper as a patch bus, and in the
   app (adding effects to a cue and a patch, a live parameter change saved on the
   cue, crash recovery bringing the chain back).
@@ -478,7 +477,7 @@ example; Test send shows the projector's reply; failures raise a warning).
     main is back. If the main comes back with another show (it restarted), the
     changes wait until it opens that show again (crash recovery).
   - The status pill shows who is editing.
-  - Limits: no per-field merge inside one cue (whole cue, last change wins); a
+  - Limits: a
     deleted cue list that is playing on the main is removed after it stops with
     the next edit; undo on an editor undoes its list as it was, including
     others' changes made since; video output screen settings are part of the
@@ -494,3 +493,37 @@ example; Test send shows the projector's reply; failures raise a warning).
     macOS.
 - **Fixed:** an audio cue's "could not decode" warning now clears when the file
   later decodes (relinked, or copied in by sync).
+- **Collaboration, refined:**
+  - Same cue, different properties: both changes survive. Each changed cue,
+    list setting and settings section travels with the version it was changed
+    from, and the main merges property by property (Group children by id).
+    Only the same property changed at once is decided by the later change.
+  - Editors get the whole show once, then only what changed; an editor that
+    misses a version asks for the whole show again.
+  - Everyone's selected cue appears as a coloured name tag on that cue row, on
+    the main and on every editor.
+  - Tested: merge unit tests (different properties of one cue, Group
+    children, settings), a delta that rebuilds the show exactly and is a small
+    fraction of its size, and two instances (name tags both ways, an edit
+    arriving through a delta).
+- **Effects, refined:**
+  - Cue effects sit between the cue and its routing: crosspoints and object
+    audio apply after the effects. Patch effects process the patch's first
+    two channels after everything is routed there (another patch sharing those
+    channels goes through them too).
+  - One helper process hosts every chain in the show (it restarts after a
+    crash or a sample-rate change); each chain keeps its own exchange and
+    audio thread.
+  - Effects work on patches that play on other audio devices: each device's
+    stream runs only its own buses. This also fixes a race: a second device's
+    stream used to run the main device's buses and the main output's inserts.
+  - Plug-in editors get host timers, file-descriptor watches (Unix) and
+    main-thread callbacks (CLAP `timer-support`, `posix-fd-support`,
+    `request_callback`; VST3 `IRunLoop` through the editor's frame), serviced
+    by the helper's event loop.
+  - Tested: the mixer with crosspoints through a cue bus, a patch bus in place,
+    per-device bus lists, two chains in one helper, and the test plug-in's
+    editors using a timer, a watched pipe and a callback (all fire; timers
+    stop when the editor closes); in the app, a cue and a patch chain in one
+    helper with the editor opening. Not tested: real second audio devices,
+    commercial plug-ins' GUIs.

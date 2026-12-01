@@ -29,12 +29,15 @@ pub type Owner = usize;
 /// (bit 0 read, bit 1 write, bit 2 error — the CLAP flags).
 pub type FdCallback = Rc<dyn Fn(i32, u32)>;
 
+/// Called when a timer fires, with its id.
+pub type TimerCallback = Rc<dyn Fn(u32)>;
+
 struct Timer {
     id: u32,
     owner: Owner,
     period: Duration,
     next: Instant,
-    cb: Rc<dyn Fn(u32)>,
+    cb: TimerCallback,
 }
 
 struct FdWatch {
@@ -61,7 +64,7 @@ static WANTS_CALLBACK: Mutex<Vec<Owner>> = Mutex::new(Vec::new());
 
 /// Main thread: call `cb(id)` every `period` (at least [`TICK`] apart).
 /// Returns the timer's id.
-pub fn add_timer(owner: Owner, period: Duration, cb: Rc<dyn Fn(u32)>) -> u32 {
+pub fn add_timer(owner: Owner, period: Duration, cb: TimerCallback) -> u32 {
     REG.with(|r| {
         let mut r = r.borrow_mut();
         r.next_id = r.next_id.wrapping_add(1).max(1);
@@ -171,7 +174,7 @@ pub fn busy() -> bool {
 pub fn service() -> Option<Instant> {
     let now = Instant::now();
     // Collect first, call after: a callback may register or remove things.
-    let mut due: Vec<(u32, Rc<dyn Fn(u32)>)> = Vec::new();
+    let mut due: Vec<(u32, TimerCallback)> = Vec::new();
     let mut watches: Vec<(i32, u32, FdCallback)> = Vec::new();
     let mut calls: Vec<Rc<dyn Fn()>> = Vec::new();
     let wanted: Vec<Owner> = WANTS_CALLBACK

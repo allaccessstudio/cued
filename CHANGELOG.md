@@ -23,7 +23,7 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Load to Time… for audio, video and MIDI file cues.
 - Phone / tablet remote: a passcode-protected web page with GO, Stop, Pause,
   the standby cue and its notes, and the cue list.
-- Audio plug-ins (CLAP and VST3) on the main output, output patches and cues, with the plug-ins' own editor windows, run in a separate process so a
+- Audio plug-ins (CLAP and VST3) on the main output, output patches (on any audio device) and cues, with the plug-ins' own editor windows; cue effects keep crosspoints and object audio; all plug-ins run in one separate process, run in a separate process so a
   crashing plug-in can't stop the show (Preferences → Audio → Output Plug-ins).
 - Send outputs to other apps: Spout on Windows, Syphon on macOS
   (Preferences → Outputs → Send to other apps). NDI via a bridge app.
@@ -46,7 +46,8 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Live collaboration: other computers can edit the main's show at the same
   time ("Editing with the main" in Preferences → Network). Changes from anyone
   reach everyone within a moment, cue by cue; media added by an editor is
-  copied to the main. Editors play on their own.
+  copied to the main. Editors play on their own. Edits merge property by
+  property, and name tags show who is on which cue.
 - Cleaner interface: one-row header with an Add cue palette, "Next on GO" in
   the transport, sentence-case labels.
 - Project website with download links and the privacy policy.
