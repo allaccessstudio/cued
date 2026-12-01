@@ -174,10 +174,12 @@ fn decode_with_symphonia_opts(path: &Path, gapless: bool) -> Result<Option<(Samp
         .with_context(|| format!("Unsupported media format: {}", path.display()))?;
 
     // The first audio track (video and subtitle tracks are skipped).
-    let Some((track_id, codec_params)) = format.tracks().iter().find_map(|t| match &t.codec_params {
-        Some(CodecParameters::Audio(a)) => Some((t.id, a.clone())),
-        _ => None,
-    }) else {
+    let Some((track_id, codec_params)) =
+        format.tracks().iter().find_map(|t| match &t.codec_params {
+            Some(CodecParameters::Audio(a)) => Some((t.id, a.clone())),
+            _ => None,
+        })
+    else {
         return Ok(None);
     };
     let num_frames = format
@@ -190,7 +192,11 @@ fn decode_with_symphonia_opts(path: &Path, gapless: bool) -> Result<Option<(Samp
     // layout, so AAC there reports `None` — and a mono file guessed as stereo
     // plays at twice the speed.  The decoder's output spec is authoritative:
     // the first decoded buffer overrides both values below.
-    let mut channels = codec_params.channels.as_ref().map(|c| c.count() as u16).unwrap_or(2);
+    let mut channels = codec_params
+        .channels
+        .as_ref()
+        .map(|c| c.count() as u16)
+        .unwrap_or(2);
     let mut sample_rate = codec_params.sample_rate.unwrap_or(44100);
     let mut spec_locked = false;
 
