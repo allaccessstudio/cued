@@ -174,6 +174,7 @@ impl SyphonSender {
     }
 
     /// The server's description (what clients connect with).
+    #[cfg(test)]
     pub(crate) fn server_description(&self) -> Retained<AnyObject> {
         unsafe { msg_send_id![&self.server, serverDescription] }
     }
