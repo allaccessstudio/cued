@@ -295,6 +295,7 @@ impl EngineCore {
             Arc::clone(&self.output_period),
             stream_failed,
             Arc::clone(&self.output_callbacks),
+            crate::plugins::insert_bus::Scope::main(),
         )
     }
 
@@ -676,7 +677,8 @@ impl AudioEngine {
     /// requested, or it is the device the main stream is already open on
     /// (including when "main" is the system default and the patch names that
     /// same device explicitly — no duplicate stream on one device).
-    fn routes_to_main(&self, device_id: Option<&str>) -> bool {
+    /// Whether an Output Patch on `device_id` plays on the main output stream.
+    pub fn routes_to_main(&self, device_id: Option<&str>) -> bool {
         let Some(dev) = device_id.filter(|d| !d.is_empty()) else {
             return true;
         };
@@ -1284,6 +1286,7 @@ impl AudioEngine {
             Arc::clone(&self.output_period),
             Arc::clone(&new_failed),
             Arc::clone(&self.output_callbacks),
+            crate::plugins::insert_bus::Scope::main(),
         )?;
 
         *self
@@ -1318,6 +1321,9 @@ impl AudioEngine {
         // possibly hanging WASAPI query to this main-thread path.  The cache is
         // kept fresh by the startup warm-up and every Preferences enumeration.
 
+        if let Some(hook) = ON_RESTART.get() {
+            hook();
+        }
         Ok(())
     }
 
@@ -1360,6 +1366,7 @@ fn open_stream_inner(
     cb_period: Arc<std::sync::atomic::AtomicU32>,
     stream_failed: Arc<std::sync::atomic::AtomicBool>,
     cb_callbacks: Arc<std::sync::atomic::AtomicU64>,
+    cb_buses: crate::plugins::insert_bus::Scope,
 ) -> Result<StreamResult> {
     use crate::preferences::AudioBackend;
 
@@ -1511,6 +1518,7 @@ fn open_stream_inner(
                     &mut status_prod,
                     &cb_mg,
                     &cb_period,
+                    &cb_buses,
                 );
             },
             make_err_fn(),
@@ -1540,6 +1548,7 @@ fn open_stream_inner(
                             &mut status_prod,
                             &cb_mg,
                             &cb_period,
+                            &cb_buses,
                         );
                         for (dst, src) in chunk.iter_mut().zip(scratch[..n].iter()) {
                             *dst = (src.clamp(-1.0, 1.0) * i32::MAX as f32) as i32;
@@ -1682,6 +1691,14 @@ fn routes_via_pipewire(name: Option<&str>) -> bool {
 /// Pure routing decision: does an explicitly-requested patch device match the
 /// device the main stream is open on?  `main` is the main stream's device id
 /// (`None` = system default, compared via `default_dev`).
+static ON_RESTART: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Called after the main output re-opened (another device, or a fallback):
+/// the layers above re-check which device each Output Patch plays on.
+pub fn set_on_restart(hook: Box<dyn Fn() + Send + Sync>) {
+    let _ = ON_RESTART.set(hook);
+}
+
 fn resolves_to_main_device(requested: &str, main: Option<&str>, default_dev: Option<&str>) -> bool {
     match main {
         Some(cur) => cur == requested,
@@ -1732,6 +1749,7 @@ fn open_aux_stream(
         Arc::new(std::sync::atomic::AtomicU32::new(256)),
         Arc::clone(&failed),
         Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        crate::plugins::insert_bus::Scope::device(device_id),
     )?;
 
     Ok(AuxStream {
@@ -1760,6 +1778,7 @@ fn fill_buffer(
     status_prod: &mut ringbuf::HeapProd<AudioStatus>,
     master_gain: &Arc<std::sync::atomic::AtomicU32>,
     output_period: &Arc<std::sync::atomic::AtomicU32>,
+    buses: &crate::plugins::insert_bus::Scope,
 ) {
     output.fill(0.0);
 
@@ -1795,7 +1814,7 @@ fn fill_buffer(
 
     // Insert buses (cue / patch plug-in chains): cleared for this block.
     let frames_in_block = output.len() / channels.max(1);
-    let insert_buses = crate::plugins::insert_bus::rt_begin(frames_in_block);
+    let insert_buses = crate::plugins::insert_bus::rt_begin(buses, frames_in_block);
 
     for voice in voices_guard.iter() {
         let state = voice.voice_state();
@@ -2062,7 +2081,9 @@ fn fill_buffer(
 
     // Cue and patch effects buses, then the main output's inserts.
     crate::plugins::insert_bus::rt_finish(&insert_buses, output, channels, frames_in_block);
-    crate::plugins::process_output(output, channels);
+    if buses.main {
+        crate::plugins::process_output(output, channels);
+    }
 
     // Apply master gain.
     for s in output.iter_mut() {
@@ -2536,6 +2557,7 @@ mod tests {
             &mut status_prod,
             &master,
             &period,
+            &crate::plugins::insert_bus::Scope::detached(),
         );
         voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -2602,6 +2624,7 @@ mod tests {
             &mut status_prod,
             &master,
             &period,
+            &crate::plugins::insert_bus::Scope::detached(),
         );
 
         for v in [&v1, &v2] {
@@ -2767,6 +2790,7 @@ mod tests {
             &mut status_prod,
             &master,
             &period,
+            &crate::plugins::insert_bus::Scope::detached(),
         );
         let mut statuses = Vec::new();
         while let Some(s) = status_cons.try_pop() {
@@ -3109,6 +3133,7 @@ mod tests {
             &mut status_prod,
             &master,
             &period,
+            &crate::plugins::insert_bus::Scope::detached(),
         );
         assert!(
             out.iter().any(|s| s.abs() > 0.1),
@@ -3164,10 +3189,7 @@ mod tests {
 mod insert_bus_mix_tests {
     use super::*;
     use crate::engine::voice::{LevelMatrix, MATRIX_INPUTS, MATRIX_OUTPUTS};
-
-    /// The bus list is global: one test at a time.
-    static BUSES_LOCK: Mutex<()> = Mutex::new(());
-    use crate::plugins::insert_bus::{set_buses, BlockProcessor, BusKey, InsertBus};
+    use crate::plugins::insert_bus::{BlockProcessor, BusKey, InsertBus, Scope};
     use ringbuf::traits::Split;
     use ringbuf::HeapRb;
 
@@ -3179,7 +3201,7 @@ mod insert_bus_mix_tests {
         }
     }
 
-    fn render(voice: Arc<Voice>, channels: usize) -> Vec<f32> {
+    fn render(voice: Arc<Voice>, channels: usize, scope: &Scope) -> Vec<f32> {
         let pool = Arc::new(ArcSwap::from_pointee(vec![voice]));
         let feeds: Arc<Mutex<Vec<InputFeed>>> = Arc::new(Mutex::new(Vec::new()));
         let (_p, mut cmd_cons) = HeapRb::<AudioCommand>::new(16).split();
@@ -3197,6 +3219,7 @@ mod insert_bus_mix_tests {
             &mut status_prod,
             &master,
             &period,
+            scope,
         );
         out
     }
@@ -3214,37 +3237,30 @@ mod insert_bus_mix_tests {
 
     #[test]
     fn a_patch_bus_processes_its_channels_after_routing() {
-        let _serial = BUSES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (patch, cue) = (Uuid::new_v4(), Uuid::new_v4());
-        // Channels 7/8 of an 8-channel device, which no other test uses (the
-        // bus list is global while tests run in parallel).
-        let on_7_8 = || {
-            let v = tone(patch, cue);
-            let mut v = Arc::try_unwrap(v).ok().expect("fresh voice");
-            v.out_l = 6;
-            v.out_r = 7;
-            Arc::new(v)
-        };
-        let dry = render(on_7_8(), 8);
-        assert!(dry[6] > 0.0);
-        set_buses(vec![Arc::new(InsertBus::new(
+        let scope = Scope::detached();
+        let dry = render(tone(patch, cue), 4, &scope);
+        assert!(dry[0] > 0.0);
+        scope.set(vec![Arc::new(InsertBus::new(
             BusKey::Patch(patch),
             Arc::new(Times(2.0)),
-            6,
-            7,
+            0,
+            1,
         ))]);
-        let wet = render(on_7_8(), 8);
-        set_buses(vec![]);
+        let wet = render(tone(patch, cue), 4, &scope);
         for f in 0..128 {
-            assert!((wet[f * 8 + 6] - 2.0 * dry[f * 8 + 6]).abs() < 1e-6);
-            assert!((wet[f * 8 + 7] - 2.0 * dry[f * 8 + 7]).abs() < 1e-6);
+            assert!((wet[f * 4] - 2.0 * dry[f * 4]).abs() < 1e-6);
+            assert!((wet[f * 4 + 1] - 2.0 * dry[f * 4 + 1]).abs() < 1e-6);
         }
+        // Another device's stream has its own buses: untouched there.
+        let other = render(tone(patch, cue), 4, &Scope::detached());
+        assert_eq!(other, dry);
     }
 
     #[test]
     fn cue_effects_keep_the_cues_crosspoints() {
-        let _serial = BUSES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (patch, cue) = (Uuid::new_v4(), Uuid::new_v4());
+        let scope = Scope::detached();
         let voice = tone(patch, cue);
         // Crosspoints: left → channel 4 only, right → nowhere.
         let mut gains = [[0.0f32; MATRIX_OUTPUTS]; MATRIX_INPUTS];
@@ -3252,16 +3268,15 @@ mod insert_bus_mix_tests {
         unsafe {
             *voice.inner.level_matrix.get() = Some(LevelMatrix { gains, width: 4 });
         }
-        let dry = render(voice.clone(), 4);
+        let dry = render(voice.clone(), 4, &scope);
         assert!(dry[3] > 0.0 && dry[0] == 0.0);
-        set_buses(vec![Arc::new(InsertBus::new(
+        scope.set(vec![Arc::new(InsertBus::new(
             BusKey::Cue(cue),
             Arc::new(Times(2.0)),
             0,
             1,
         ))]);
-        let wet = render(voice, 4);
-        set_buses(vec![]);
+        let wet = render(voice, 4, &scope);
         for f in 0..128 {
             let o = &wet[f * 4..f * 4 + 4];
             assert_eq!((o[0], o[1], o[2]), (0.0, 0.0, 0.0), "{o:?}");

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use cued_lib::plugins::bus::PluginBus;
 use cued_lib::plugins::helper::InsertSpec;
-use cued_lib::plugins::insert_bus::{rt_begin, rt_finish, set_buses, BusKey, InsertBus};
+use cued_lib::plugins::insert_bus::{rt_begin, rt_finish, set_buses, BusKey, InsertBus, Scope};
 use uuid::Uuid;
 
 #[test]
@@ -38,7 +38,7 @@ fn a_patch_bus_runs_through_the_plugin_helper_to_the_patch_channels() {
     let mut got = None;
     while Instant::now() < deadline && got.is_none() {
         let mut out = vec![0.8f32; 64 * 4];
-        let list = rt_begin(64);
+        let list = rt_begin(&Scope::main(), 64);
         rt_finish(&list, &mut out, 4, 64);
         if (out[2] - 0.4).abs() < 0.01 {
             got = Some(out);

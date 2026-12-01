@@ -219,6 +219,7 @@ pub fn run() {
                 None
             };
 
+            crate::commands::plugin_cmds::set_audio_engine(Arc::clone(&audio_engine));
             let app_state = AppState::new(
                 audio_engine,
                 Arc::clone(&output_engine),
@@ -227,6 +228,20 @@ pub fn run() {
                 tc_receiver,
             );
             app.manage(app_state);
+            {
+                // Effects follow their patch's device when the main output changes.
+                let handle = app.handle().clone();
+                crate::engine::audio_engine::set_on_restart(Box::new(move || {
+                    let handle = handle.clone();
+                    std::thread::spawn(move || {
+                        if let Some(state) = handle.try_state::<AppState>() {
+                            if let Ok(ws) = state.workspace.lock() {
+                                crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
+                            }
+                        }
+                    });
+                }));
+            }
             // Main/Backup redundancy, as configured on this machine (needs the
             // managed AppState, so it starts only now).
             crate::sync::configure(app.handle(), crate::machine_config::load_sync());

@@ -137,16 +137,67 @@ impl InsertBus {
 
 type BusList = Vec<Arc<InsertBus>>;
 
-static BUSES: std::sync::OnceLock<ArcSwap<BusList>> = std::sync::OnceLock::new();
 static RETIRED: Mutex<Vec<Arc<BusList>>> = Mutex::new(Vec::new());
 
-fn buses() -> &'static ArcSwap<BusList> {
-    BUSES.get_or_init(|| ArcSwap::from_pointee(Vec::new()))
+/// The buses of one audio device's stream. Each device's callback only ever
+/// touches its own buses, so two devices never share a bus.
+#[derive(Clone)]
+pub struct Scope {
+    list: Arc<ArcSwap<BusList>>,
+    /// The main output (which also runs the main output's inserts).
+    pub main: bool,
 }
 
-/// Replace the bus list (control side).
-pub fn set_buses(list: BusList) {
-    let old = buses().swap(Arc::new(list));
+fn main_list() -> &'static Arc<ArcSwap<BusList>> {
+    static L: std::sync::OnceLock<Arc<ArcSwap<BusList>>> = std::sync::OnceLock::new();
+    L.get_or_init(|| Arc::new(ArcSwap::from_pointee(Vec::new())))
+}
+
+fn device_lists() -> &'static Mutex<std::collections::HashMap<String, Arc<ArcSwap<BusList>>>> {
+    static D: std::sync::OnceLock<Mutex<std::collections::HashMap<String, Arc<ArcSwap<BusList>>>>> =
+        std::sync::OnceLock::new();
+    D.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+impl Scope {
+    /// The main output device.
+    pub fn main() -> Self {
+        Self {
+            list: Arc::clone(main_list()),
+            main: true,
+        }
+    }
+
+    /// Another output device (by id), for patches that play there.
+    pub fn device(id: &str) -> Self {
+        let list = device_lists()
+            .lock()
+            .map(|mut d| {
+                Arc::clone(
+                    d.entry(id.to_string())
+                        .or_insert_with(|| Arc::new(ArcSwap::from_pointee(Vec::new()))),
+                )
+            })
+            .unwrap_or_else(|_| Arc::new(ArcSwap::from_pointee(Vec::new())));
+        Self { list, main: false }
+    }
+
+    /// Replace this scope's buses (control side).
+    pub fn set(&self, list: BusList) {
+        swap_in(&self.list, list);
+    }
+
+    /// A scope of its own, connected to nothing (tests).
+    pub fn detached() -> Self {
+        Self {
+            list: Arc::new(ArcSwap::from_pointee(Vec::new())),
+            main: false,
+        }
+    }
+}
+
+fn swap_in(list: &ArcSwap<BusList>, new: BusList) {
+    let old = list.swap(Arc::new(new));
     if let Ok(mut r) = RETIRED.lock() {
         r.push(old);
         // Free generations the audio thread no longer holds.
@@ -154,14 +205,39 @@ pub fn set_buses(list: BusList) {
     }
 }
 
-/// The current buses (control side).
-pub fn current() -> Arc<BusList> {
-    buses().load_full()
+/// Replace the main output's bus list (control side).
+pub fn set_buses(list: BusList) {
+    swap_in(main_list(), list);
 }
 
-/// Audio thread: take the list and clear every bus for this block.
-pub fn rt_begin(frames: usize) -> Guard<Arc<BusList>> {
-    let g = buses().load();
+/// Replace every device's buses: `None` = the main output. Devices left out
+/// get none.
+pub fn set_all_buses(mut by_device: std::collections::HashMap<Option<String>, BusList>) {
+    set_buses(by_device.remove(&None).unwrap_or_default());
+    let Ok(mut d) = device_lists().lock() else {
+        return;
+    };
+    for (id, list) in d.iter_mut() {
+        swap_in(
+            list,
+            by_device.remove(&Some(id.clone())).unwrap_or_default(),
+        );
+    }
+    for (id, list) in by_device {
+        if let Some(id) = id {
+            d.insert(id, Arc::new(ArcSwap::from_pointee(list)));
+        }
+    }
+}
+
+/// The main output's current buses (control side).
+pub fn current() -> Arc<BusList> {
+    main_list().load_full()
+}
+
+/// Audio thread: take this device's list and clear every bus for this block.
+pub fn rt_begin(scope: &Scope, frames: usize) -> Guard<Arc<BusList>> {
+    let g = scope.list.load();
     for b in g.iter() {
         b.rt_buf(frames).fill(0.0);
         b.rt_reset_route();
@@ -292,5 +368,41 @@ mod tests {
             assert!((o[2] - 0.33).abs() < 1e-6, "{o:?}");
             assert!((o[3] - 1.2).abs() < 1e-6, "{o:?}");
         }
+    }
+
+    #[test]
+    fn each_device_gets_only_its_own_buses() {
+        let (p1, p2) = (Uuid::new_v4(), Uuid::new_v4());
+        let dev = format!("test-device-{}", Uuid::new_v4());
+        let scope = Scope::device(&dev);
+        assert!(!scope.main);
+        let mut by: std::collections::HashMap<Option<String>, BusList> = Default::default();
+        by.insert(
+            Some(dev.clone()),
+            vec![Arc::new(InsertBus::new(
+                BusKey::Patch(p2),
+                Arc::new(Times(1.0)),
+                0,
+                1,
+            ))],
+        );
+        by.insert(
+            None,
+            vec![Arc::new(InsertBus::new(
+                BusKey::Patch(p1),
+                Arc::new(Times(1.0)),
+                0,
+                1,
+            ))],
+        );
+        set_all_buses(by);
+        let keys = |s: &Scope| rt_begin(s, 4).iter().map(|b| b.key).collect::<Vec<_>>();
+        assert_eq!(keys(&scope), vec![BusKey::Patch(p2)]);
+        // The main list holds p1 (other tests may add their own; only check p2 is absent).
+        let main = keys(&Scope::main());
+        assert!(main.contains(&BusKey::Patch(p1)) && !main.contains(&BusKey::Patch(p2)));
+        // Dropping the device's patch empties its list.
+        set_all_buses(Default::default());
+        assert!(keys(&scope).is_empty());
     }
 }

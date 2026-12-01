@@ -182,9 +182,11 @@ fn targets_with_chains(ws: &Workspace) -> Vec<Target> {
 /// Rebuild the audio thread's insert buses from the running helpers and the
 /// show's routing (cheap; no helpers are started).
 pub fn rebuild_insert_buses(ws: &Workspace) {
-    use crate::plugins::insert_bus::{set_buses, BusKey, InsertBus};
+    use crate::plugins::insert_bus::{set_all_buses, BusKey, InsertBus};
     let Ok(h) = helpers().lock() else { return };
-    let patch_channels = |pid: Option<uuid::Uuid>| -> (usize, usize, Option<uuid::Uuid>) {
+    let engine = AUDIO_ENGINE.get();
+    // A patch's channels, and the device stream it plays on (None = main).
+    let patch_of = |pid: Option<uuid::Uuid>| -> (usize, usize, Option<String>) {
         let p = pid
             .or(ws.default_output_patch_id)
             .and_then(|id| ws.output_patches.iter().find(|p| p.id == id));
@@ -192,41 +194,49 @@ pub fn rebuild_insert_buses(ws: &Workspace) {
             Some(p) => {
                 let l = p.channels.first().copied().unwrap_or(0) as usize;
                 let r = p.channels.get(1).copied().map(|c| c as usize).unwrap_or(l);
-                (l, r, Some(p.id))
+                let dev = Some(p.device_id.as_str()).filter(|d| !d.is_empty());
+                let on_main = match engine {
+                    Some(e) => e.routes_to_main(dev),
+                    None => dev.is_none(),
+                };
+                (l, r, if on_main { None } else { dev.map(String::from) })
             }
             None => (0, 1, None),
         }
     };
-    let mut list = Vec::new();
+    let mut by_device: HashMap<Option<String>, Vec<Arc<InsertBus>>> = HashMap::new();
     for (target, bus) in h.iter() {
         if !bus.is_alive() {
             // A crashed helper: leave the bus out so the audio plays dry
             // through the normal routing.
             continue;
         }
-        match *target {
-            Target::Patch(id) => {
-                let (l, r, _) = patch_channels(Some(id));
-                list.push(Arc::new(InsertBus::new(
-                    BusKey::Patch(id),
-                    bus.clone(),
-                    l,
-                    r,
-                )));
-            }
+        let (key, (l, r, device)) = match *target {
+            Target::Patch(id) => (BusKey::Patch(id), patch_of(Some(id))),
             Target::Cue(id) => {
                 let pid = audio_cue_json(ws, id).and_then(|j| {
                     j.get("output_patch_id")
                         .and_then(|v| v.as_str())
                         .and_then(|s| s.parse().ok())
                 });
-                let (l, r, _) = patch_channels(pid);
-                list.push(Arc::new(InsertBus::new(BusKey::Cue(id), bus.clone(), l, r)));
+                (BusKey::Cue(id), patch_of(pid))
             }
-            Target::Output => {}
-        }
+            Target::Output => continue,
+        };
+        by_device
+            .entry(device)
+            .or_default()
+            .push(Arc::new(InsertBus::new(key, bus.clone(), l, r)));
     }
-    set_buses(list);
+    set_all_buses(by_device);
+}
+
+static AUDIO_ENGINE: std::sync::OnceLock<Arc<crate::engine::audio_engine::AudioEngine>> =
+    std::sync::OnceLock::new();
+
+/// The audio engine, to know which device each patch's effects run on.
+pub fn set_audio_engine(engine: Arc<crate::engine::audio_engine::AudioEngine>) {
+    let _ = AUDIO_ENGINE.set(engine);
 }
 
 /// Start (or reuse) `target`'s helper and load `chain`. Returns parameters
