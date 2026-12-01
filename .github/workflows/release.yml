@@ -98,7 +98,9 @@ jobs:
           - platform: macos-latest
             target: universal-apple-darwin
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            tauri-args: ''
+            # Bundles Syphon.framework (built below) into Contents/Frameworks,
+            # where Tauri signs it with the app.
+            tauri-args: '--config src-tauri/tauri.syphon.conf.json'
 
           - platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
@@ -193,6 +195,10 @@ jobs:
       - name: Merge arm64 + x86_64 libmpv (macOS)
         if: matrix.platform == 'macos-latest'
         run: bash scripts/merge_universal_macos_libs.sh src-tauri/vendor/mpv/macos libmpv-x86_64
+
+      - name: Build Syphon.framework (macOS, for shared outputs)
+        if: matrix.platform == 'macos-latest'
+        run: bash scripts/build_syphon.sh src-tauri/vendor/syphon
 
       # Notarization rejects ad-hoc-signed Mach-Os, and Tauri does not sign the
       # libmpv bundle (it ships as Resources): import the Developer ID cert into

@@ -31,6 +31,8 @@ mod screens;
 mod slot;
 #[cfg(windows)]
 mod spout;
+#[cfg(target_os = "macos")]
+mod syphon;
 mod types;
 pub mod video_tap;
 mod warp;

@@ -111,7 +111,7 @@ glutin = { version = "0.32" }
 # is linked explicitly in build.rs; we drive it via raw `msg_send!` (stable Cocoa
 # selectors) rather than objc2-app-kit's churn-prone typed bindings.
 objc2 = "0.5"
-objc2-foundation = { version = "0.2", features = ["NSGeometry"] }
+objc2-foundation = { version = "0.2", features = ["NSGeometry", "NSString"] }
 block2 = "0.5"
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "macOS": {
+      "frameworks": ["vendor/syphon/Syphon.framework"]
+    },
+    "resources": {
+      "vendor/mpv/macos/**/*": ".",
+      "vendor/syphon/Syphon-License.txt": "licenses/Syphon-License.txt"
+    }
+  }
+}
