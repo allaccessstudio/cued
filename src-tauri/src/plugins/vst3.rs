@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, bail, Context, Result};
+use vst3::Steinberg::Linux::{
+    FileDescriptor, IEventHandler, IEventHandlerTrait, IRunLoop, IRunLoopTrait, ITimerHandler,
+    ITimerHandlerTrait, TimerInterval,
+};
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0, IAudioProcessor, IAudioProcessorTrait, IComponent,
     IComponentHandler, IComponentHandlerTrait, IComponentTrait, IConnectionPoint,
@@ -25,7 +29,7 @@ use vst3::Steinberg::{
     IBStream, IBStreamTrait, IPluginBaseTrait, IPluginFactory, IPluginFactoryTrait, PClassInfo,
     PFactoryInfo, TUID,
 };
-use vst3::Steinberg::{IPlugView, IPlugViewTrait, ViewRect};
+use vst3::Steinberg::{IPlugFrame, IPlugFrameTrait, IPlugView, IPlugViewTrait, ViewRect};
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
 use super::clap::{ParamInfo, PluginInfo};
@@ -280,6 +284,90 @@ impl IComponentHandlerTrait for Handler {
     unsafe fn restartComponent(&self, _flags: int32) -> tresult {
         kResultOk
     }
+}
+
+/// An editor's frame. On Linux it is also the editor's run loop: plug-in
+/// GUIs register their timers and X11 / pipe descriptors with it, and the
+/// helper's event loop services them (see `runloop`).
+struct PlugFrame {
+    timers: std::cell::RefCell<Vec<(usize, u32, ComPtr<ITimerHandler>)>>,
+    fds: std::cell::RefCell<Vec<(usize, FileDescriptor, ComPtr<IEventHandler>)>>,
+}
+impl Class for PlugFrame {
+    type Interfaces = (IPlugFrame, IRunLoop);
+}
+impl PlugFrame {
+    fn owner(&self) -> super::runloop::Owner {
+        self as *const Self as usize
+    }
+}
+impl IPlugFrameTrait for PlugFrame {
+    unsafe fn resizeView(&self, _view: *mut IPlugView, _size: *mut ViewRect) -> tresult {
+        // Editor windows keep the size the plug-in gave when it opened.
+        kResultFalse
+    }
+}
+impl IRunLoopTrait for PlugFrame {
+    unsafe fn registerEventHandler(
+        &self,
+        handler: *mut IEventHandler,
+        fd: FileDescriptor,
+    ) -> tresult {
+        // A new reference of our own (the plug-in keeps its own).
+        let Some(h) = vst3::ComRef::from_raw(handler).map(|r| r.to_com_ptr()) else {
+            return kInvalidArgument;
+        };
+        let cb_handler = h.clone();
+        super::runloop::watch_fd(
+            self.owner(),
+            fd,
+            1,
+            std::rc::Rc::new(move |fd, _| cb_handler.onFDIsSet(fd)),
+        );
+        self.fds.borrow_mut().push((handler as usize, fd, h));
+        kResultOk
+    }
+    unsafe fn unregisterEventHandler(&self, handler: *mut IEventHandler) -> tresult {
+        let owner = self.owner();
+        self.fds.borrow_mut().retain(|(h, fd, _)| {
+            let mine = *h == handler as usize;
+            if mine {
+                super::runloop::unwatch_fd(owner, *fd);
+            }
+            !mine
+        });
+        kResultOk
+    }
+    unsafe fn registerTimer(&self, handler: *mut ITimerHandler, ms: TimerInterval) -> tresult {
+        let Some(h) = vst3::ComRef::from_raw(handler).map(|r| r.to_com_ptr()) else {
+            return kInvalidArgument;
+        };
+        let cb_handler = h.clone();
+        let id = super::runloop::add_timer(
+            self.owner(),
+            std::time::Duration::from_millis(ms),
+            std::rc::Rc::new(move |_| cb_handler.onTimer()),
+        );
+        self.timers.borrow_mut().push((handler as usize, id, h));
+        kResultOk
+    }
+    unsafe fn unregisterTimer(&self, handler: *mut ITimerHandler) -> tresult {
+        let owner = self.owner();
+        self.timers.borrow_mut().retain(|(h, id, _)| {
+            let mine = *h == handler as usize;
+            if mine {
+                super::runloop::remove_timer(owner, *id);
+            }
+            !mine
+        });
+        kResultOk
+    }
+}
+
+thread_local! {
+    /// Frames of open editors, by view (main thread only).
+    static FRAMES: std::cell::RefCell<Vec<(usize, ComWrapper<PlugFrame>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// One parameter's change this block (a single point at offset 0).
@@ -727,12 +815,22 @@ impl Vst3Instance {
 
     /// Attach `view` to `parent` (main thread).
     pub fn editor_attach(view: &ComPtr<IPlugView>, parent: super::NativeParent) -> Result<()> {
+        // The frame first: Linux editors look for the run loop while attaching.
+        let frame = ComWrapper::new(PlugFrame {
+            timers: Default::default(),
+            fds: Default::default(),
+        });
+        if let Some(f) = frame.to_com_ptr::<IPlugFrame>() {
+            unsafe { view.setFrame(f.as_ptr()) };
+        }
+        FRAMES.with(|fr| fr.borrow_mut().push((view.as_ptr() as usize, frame)));
         let ptr = match parent {
             super::NativeParent::X11(id) => id as usize as *mut c_void,
             super::NativeParent::Win32(h) => h,
             super::NativeParent::Cocoa(v) => v,
         };
         if unsafe { view.attached(ptr, Self::platform_type(&parent).as_ptr()) } != kResultOk {
+            Self::drop_frame(view);
             bail!("the plug-in could not attach its editor");
         }
         Ok(())
@@ -741,6 +839,23 @@ impl Vst3Instance {
     /// Detach `view` (main thread).
     pub fn editor_close(view: &ComPtr<IPlugView>) {
         unsafe { view.removed() };
+        Self::drop_frame(view);
+    }
+
+    fn drop_frame(view: &ComPtr<IPlugView>) {
+        unsafe { view.setFrame(std::ptr::null_mut()) };
+        let key = view.as_ptr() as usize;
+        let frame = FRAMES.with(|fr| {
+            let mut fr = fr.borrow_mut();
+            fr.iter()
+                .position(|(k, _)| *k == key)
+                .map(|i| fr.remove(i).1)
+        });
+        if let Some(f) = frame {
+            super::runloop::forget(f.owner());
+            f.timers.borrow_mut().clear();
+            f.fds.borrow_mut().clear();
+        }
     }
 }
 

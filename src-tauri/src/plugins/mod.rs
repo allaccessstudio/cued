@@ -4,6 +4,7 @@ pub mod bus;
 pub mod clap;
 pub mod helper;
 pub mod insert_bus;
+pub mod runloop;
 pub mod shm;
 pub mod vst3;
 

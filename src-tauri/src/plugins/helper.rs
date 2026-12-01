@@ -495,13 +495,16 @@ impl winit::application::ApplicationHandler<UserEvent> for App {
 
     fn about_to_wait(&mut self, el: &winit::event_loop::ActiveEventLoop) {
         self.reap();
-        if self.retired.is_empty() {
-            el.set_control_flow(winit::event_loop::ControlFlow::Wait);
-        } else {
-            el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
-                std::time::Instant::now() + Duration::from_millis(20),
-            ));
+        // Plug-in timers, descriptors and callbacks (GUIs on Linux).
+        let mut wake = super::runloop::service();
+        if !self.retired.is_empty() {
+            let soon = std::time::Instant::now() + Duration::from_millis(20);
+            wake = Some(wake.map_or(soon, |w| w.min(soon)));
         }
+        el.set_control_flow(match wake {
+            Some(t) => winit::event_loop::ControlFlow::WaitUntil(t),
+            None => winit::event_loop::ControlFlow::Wait,
+        });
     }
 }
 
@@ -569,7 +572,7 @@ fn host(exchange: &Path, rate: f64) -> i32 {
                     .unwrap_or_else(|_| json!({ "error": "helper stopped" }))
             });
             loop {
-                match rx.recv_timeout(Duration::from_millis(50)) {
+                match rx.recv_timeout(super::runloop::TICK) {
                     Ok((cmd, reply)) => {
                         let v = app.handle(cmd, None);
                         let _ = reply.send(v);
@@ -577,6 +580,9 @@ fn host(exchange: &Path, rate: f64) -> i32 {
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => app.reap(),
                     Err(_) => return 0,
                 }
+                // Plug-in timers and callbacks (no editors here, but
+                // plug-ins may still use them).
+                super::runloop::service();
             }
         }
     }

@@ -200,14 +200,36 @@ impl IEditControllerTrait for Gain {
         kResultOk
     }
     unsafe fn createView(&self, _name: FIDString) -> *mut IPlugView {
-        ComWrapper::new(View).to_com_ptr::<IPlugView>().map_or(std::ptr::null_mut(), |p| p.into_raw())
+        ComWrapper::new(View::default()).to_com_ptr::<IPlugView>().map_or(std::ptr::null_mut(), |p| p.into_raw())
     }
 }
 
-/// Editor view: logs attach/remove; no drawing.
-struct View;
+/// Editor view: logs attach/remove; no drawing. On attach it registers a
+/// timer with the frame's run loop, as Linux editors do.
+#[derive(Default)]
+struct View {
+    frame: std::cell::Cell<*mut vst3::Steinberg::IPlugFrame>,
+    timer: std::cell::RefCell<Option<ComWrapper<Tick>>>,
+}
 impl Class for View {
     type Interfaces = (IPlugView,);
+}
+
+struct Tick;
+impl Class for Tick {
+    type Interfaces = (vst3::Steinberg::Linux::ITimerHandler,);
+}
+impl vst3::Steinberg::Linux::ITimerHandlerTrait for Tick {
+    unsafe fn onTimer(&self) {
+        crate::gui_log("vst3 timer");
+    }
+}
+
+impl View {
+    unsafe fn run_loop(&self) -> Option<vst3::ComPtr<vst3::Steinberg::Linux::IRunLoop>> {
+        let frame = vst3::ComRef::from_raw(self.frame.get())?;
+        frame.cast::<vst3::Steinberg::Linux::IRunLoop>()
+    }
 }
 impl vst3::Steinberg::IPlugViewTrait for View {
     unsafe fn isPlatformTypeSupported(&self, _t: FIDString) -> tresult {
@@ -215,10 +237,24 @@ impl vst3::Steinberg::IPlugViewTrait for View {
     }
     unsafe fn attached(&self, parent: *mut c_void, t: FIDString) -> tresult {
         crate::gui_log(&format!("vst3 attached {} {}", std::ffi::CStr::from_ptr(t).to_string_lossy(), parent as usize));
+        use vst3::Steinberg::Linux::IRunLoopTrait;
+        if let Some(rl) = self.run_loop() {
+            let tick = ComWrapper::new(Tick);
+            if let Some(h) = tick.to_com_ptr::<vst3::Steinberg::Linux::ITimerHandler>() {
+                rl.registerTimer(h.as_ptr(), 20);
+            }
+            *self.timer.borrow_mut() = Some(tick);
+        }
         kResultOk
     }
     unsafe fn removed(&self) -> tresult {
         crate::gui_log("vst3 removed");
+        use vst3::Steinberg::Linux::IRunLoopTrait;
+        if let (Some(rl), Some(tick)) = (self.run_loop(), self.timer.borrow_mut().take()) {
+            if let Some(h) = tick.to_com_ptr::<vst3::Steinberg::Linux::ITimerHandler>() {
+                rl.unregisterTimer(h.as_ptr());
+            }
+        }
         kResultOk
     }
     unsafe fn onWheel(&self, _d: f32) -> tresult {
@@ -240,7 +276,8 @@ impl vst3::Steinberg::IPlugViewTrait for View {
     unsafe fn onFocus(&self, _s: TBool) -> tresult {
         kResultOk
     }
-    unsafe fn setFrame(&self, _f: *mut vst3::Steinberg::IPlugFrame) -> tresult {
+    unsafe fn setFrame(&self, f: *mut vst3::Steinberg::IPlugFrame) -> tresult {
+        self.frame.set(f);
         kResultOk
     }
     unsafe fn canResize(&self) -> tresult {

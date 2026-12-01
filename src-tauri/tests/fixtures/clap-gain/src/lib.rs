@@ -37,6 +37,10 @@ static DESC: Wrap<clap_plugin_descriptor> = Wrap(clap_plugin_descriptor {
 
 struct State {
     gain_bits: AtomicU32,
+    host: *const clap_host,
+    /// GUI: a pipe the "editor" watches, and its timer id.
+    pipe: std::cell::Cell<[i32; 2]>,
+    timer: std::cell::Cell<u32>,
 }
 
 unsafe fn state<'a>(p: *const clap_plugin) -> &'a State {
@@ -145,13 +149,85 @@ pub(crate) fn gui_log(line: &str) {
 unsafe extern "C" fn gui_supported(_p: *const clap_plugin, _api: *const c_char, floating: bool) -> bool {
     !floating
 }
-unsafe extern "C" fn gui_create(_p: *const clap_plugin, api: *const c_char, _floating: bool) -> bool {
+unsafe fn host_ext<T>(p: *const clap_plugin, id: &CStr) -> Option<&'static T> {
+    let h = state(p).host;
+    let g = (*h).get_extension?;
+    (g(h, id.as_ptr()) as *const T).as_ref()
+}
+unsafe extern "C" fn gui_create(p: *const clap_plugin, api: *const c_char, _floating: bool) -> bool {
     gui_log(&format!("clap create {}", CStr::from_ptr(api).to_string_lossy()));
+    // Like a real Linux GUI: a timer, a watched descriptor, and a request
+    // to be called back on the main thread.
+    let st = state(p);
+    if let Some(t) = host_ext::<clap_sys::ext::timer_support::clap_host_timer_support>(
+        p,
+        clap_sys::ext::timer_support::CLAP_EXT_TIMER_SUPPORT,
+    ) {
+        let mut id = 0;
+        if (t.register_timer.unwrap())(st.host, 20, &mut id) {
+            st.timer.set(id);
+        }
+    }
+    #[cfg(unix)]
+    if let Some(f) = host_ext::<clap_sys::ext::posix_fd_support::clap_host_posix_fd_support>(
+        p,
+        clap_sys::ext::posix_fd_support::CLAP_EXT_POSIX_FD_SUPPORT,
+    ) {
+        let mut fds = [0i32; 2];
+        if libc_pipe(&mut fds) {
+            st.pipe.set(fds);
+            (f.register_fd.unwrap())(st.host, fds[0], clap_sys::ext::posix_fd_support::CLAP_POSIX_FD_READ);
+            libc_write(fds[1]);
+        }
+    }
+    ((*st.host).request_callback.unwrap())(st.host);
     true
 }
-unsafe extern "C" fn gui_destroy(_p: *const clap_plugin) {
+unsafe extern "C" fn gui_destroy(p: *const clap_plugin) {
     gui_log("clap destroy");
+    let st = state(p);
+    if let Some(t) = host_ext::<clap_sys::ext::timer_support::clap_host_timer_support>(
+        p,
+        clap_sys::ext::timer_support::CLAP_EXT_TIMER_SUPPORT,
+    ) {
+        (t.unregister_timer.unwrap())(st.host, st.timer.get());
+    }
 }
+unsafe extern "C" fn on_timer(_p: *const clap_plugin, _id: u32) {
+    gui_log("clap timer");
+}
+static TIMER: clap_sys::ext::timer_support::clap_plugin_timer_support =
+    clap_sys::ext::timer_support::clap_plugin_timer_support { on_timer: Some(on_timer) };
+unsafe extern "C" fn on_fd(_p: *const clap_plugin, fd: i32, flags: u32) {
+    gui_log(&format!("clap fd {flags}"));
+    // Drain it so it is not reported again.
+    let mut b = [0u8; 8];
+    libc_read(fd, &mut b);
+}
+static FD: clap_sys::ext::posix_fd_support::clap_plugin_posix_fd_support =
+    clap_sys::ext::posix_fd_support::clap_plugin_posix_fd_support { on_fd: Some(on_fd) };
+
+// Tiny libc bindings (the fixture has no dependencies beyond the SDKs).
+#[cfg(unix)]
+extern "C" {
+    fn pipe(fds: *mut i32) -> i32;
+    fn write(fd: i32, buf: *const c_void, n: usize) -> isize;
+    fn read(fd: i32, buf: *mut c_void, n: usize) -> isize;
+}
+#[cfg(unix)]
+fn libc_pipe(fds: &mut [i32; 2]) -> bool {
+    unsafe { pipe(fds.as_mut_ptr()) == 0 }
+}
+#[cfg(unix)]
+fn libc_write(fd: i32) {
+    unsafe { write(fd, b"x".as_ptr().cast(), 1) };
+}
+#[cfg(unix)]
+fn libc_read(fd: i32, b: &mut [u8]) {
+    unsafe { read(fd, b.as_mut_ptr().cast(), b.len()) };
+}
+#[cfg(not(unix))]
+fn libc_read(_fd: i32, _b: &mut [u8]) {}
 unsafe extern "C" fn gui_get_size(_p: *const clap_plugin, w: *mut u32, h: *mut u32) -> bool {
     *w = 320;
     *h = 200;
@@ -192,9 +268,17 @@ unsafe extern "C" fn get_extension(_p: *const clap_plugin, id: *const c_char) ->
     if id == clap_sys::ext::gui::CLAP_EXT_GUI {
         return &GUI as *const _ as *const c_void;
     }
+    if id == clap_sys::ext::timer_support::CLAP_EXT_TIMER_SUPPORT {
+        return &TIMER as *const _ as *const c_void;
+    }
+    if id == clap_sys::ext::posix_fd_support::CLAP_EXT_POSIX_FD_SUPPORT {
+        return &FD as *const _ as *const c_void;
+    }
     std::ptr::null()
 }
-unsafe extern "C" fn on_main_thread(_p: *const clap_plugin) {}
+unsafe extern "C" fn on_main_thread(_p: *const clap_plugin) {
+    gui_log("clap main-thread callback");
+}
 
 // ── factory / entry ─────────────────────────────────────────────────────────
 unsafe extern "C" fn count(_f: *const clap_plugin_factory) -> u32 {
@@ -203,11 +287,16 @@ unsafe extern "C" fn count(_f: *const clap_plugin_factory) -> u32 {
 unsafe extern "C" fn descriptor(_f: *const clap_plugin_factory, i: u32) -> *const clap_plugin_descriptor {
     if i == 0 { &DESC.0 } else { std::ptr::null() }
 }
-unsafe extern "C" fn create(_f: *const clap_plugin_factory, _h: *const clap_host, id: *const c_char) -> *const clap_plugin {
+unsafe extern "C" fn create(_f: *const clap_plugin_factory, h: *const clap_host, id: *const c_char) -> *const clap_plugin {
     if CStr::from_ptr(id) != ID {
         return std::ptr::null();
     }
-    let st = Box::into_raw(Box::new(State { gain_bits: AtomicU32::new(0.5f32.to_bits()) }));
+    let st = Box::into_raw(Box::new(State {
+        gain_bits: AtomicU32::new(0.5f32.to_bits()),
+        host: h,
+        pipe: std::cell::Cell::new([-1, -1]),
+        timer: std::cell::Cell::new(0),
+    }));
     Box::into_raw(Box::new(clap_plugin {
         desc: &DESC.0,
         plugin_data: st as *mut c_void,

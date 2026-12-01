@@ -83,8 +83,39 @@ fn editors_open_in_native_windows_for_clap_and_vst3() {
             }
         }
     }
+    // The helper's run loop drives the editors' timers, the CLAP editor's
+    // watched pipe and its main-thread callback.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let mut wanted = vec!["clap timer", "clap main-thread callback", "vst3 timer"];
+    if cfg!(unix) {
+        wanted.push("clap fd 1");
+    }
+    loop {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        let missing: Vec<_> = wanted.iter().filter(|w| !text.contains(*w)).collect();
+        if missing.is_empty() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "never saw {missing:?}:\n{text}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     bus.close_editor(0).unwrap();
     bus.close_editor(1).unwrap();
+    // Unregistered: no more timer calls after the editors closed.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let before = std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .matches("timer")
+        .count();
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let after = std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .matches("timer")
+        .count();
+    assert_eq!(before, after, "timers stopped with their editors");
     let text = std::fs::read_to_string(&log).unwrap_or_default();
     assert!(
         text.contains("clap destroy") && text.contains("vst3 removed"),

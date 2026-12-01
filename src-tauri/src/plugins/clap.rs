@@ -18,6 +18,12 @@ use clap_sys::events::{
     CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE,
 };
 use clap_sys::ext::params::{clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS};
+use clap_sys::ext::posix_fd_support::{
+    clap_host_posix_fd_support, clap_plugin_posix_fd_support, CLAP_EXT_POSIX_FD_SUPPORT,
+};
+use clap_sys::ext::timer_support::{
+    clap_host_timer_support, clap_plugin_timer_support, CLAP_EXT_TIMER_SUPPORT,
+};
 use clap_sys::factory::plugin_factory::{clap_plugin_factory, CLAP_PLUGIN_FACTORY_ID};
 use clap_sys::host::clap_host;
 use clap_sys::plugin::clap_plugin;
@@ -174,11 +180,108 @@ impl Drop for ClapLibrary {
     }
 }
 
-// ── host callbacks (Cued answers no extensions; requests are no-ops) ────────
-unsafe extern "C" fn host_get_extension(_h: *const clap_host, _id: *const c_char) -> *const c_void {
+// ── host callbacks ──────────────────────────────────────────────────────────
+// Cued offers timers and file-descriptor watches (what plug-in GUIs on Linux
+// need) and main-thread callbacks, all run by the helper's event loop
+// (`runloop`). Restart / process requests are no-ops: the chain always runs.
+
+/// What a `clap_host` knows about its plug-in (its `host_data`).
+struct HostCtx {
+    plugin: std::cell::Cell<*const clap_plugin>,
+}
+
+/// The run-loop owner key for a host's plug-in (0 before it exists).
+unsafe fn owner_of(h: *const clap_host) -> super::runloop::Owner {
+    let ctx = (*h).host_data as *const HostCtx;
+    if ctx.is_null() {
+        return 0;
+    }
+    (*ctx).plugin.get() as usize
+}
+
+unsafe fn plugin_ext<T>(plugin: *const clap_plugin, id: &CStr) -> *const T {
+    match (*plugin).get_extension {
+        Some(g) => g(plugin, id.as_ptr()) as *const T,
+        None => std::ptr::null(),
+    }
+}
+
+unsafe extern "C" fn host_get_extension(_h: *const clap_host, id: *const c_char) -> *const c_void {
+    let id = CStr::from_ptr(id);
+    if id == CLAP_EXT_TIMER_SUPPORT {
+        return &HOST_TIMERS as *const _ as *const c_void;
+    }
+    if id == CLAP_EXT_POSIX_FD_SUPPORT && cfg!(unix) {
+        return &HOST_FDS as *const _ as *const c_void;
+    }
     std::ptr::null()
 }
 unsafe extern "C" fn host_request(_h: *const clap_host) {}
+unsafe extern "C" fn host_request_callback(h: *const clap_host) {
+    let owner = owner_of(h);
+    if owner != 0 {
+        super::runloop::request_callback(owner);
+    }
+}
+
+static HOST_TIMERS: clap_host_timer_support = clap_host_timer_support {
+    register_timer: Some(host_register_timer),
+    unregister_timer: Some(host_unregister_timer),
+};
+static HOST_FDS: clap_host_posix_fd_support = clap_host_posix_fd_support {
+    register_fd: Some(host_register_fd),
+    modify_fd: Some(host_modify_fd),
+    unregister_fd: Some(host_unregister_fd),
+};
+
+unsafe extern "C" fn host_register_timer(
+    h: *const clap_host,
+    period_ms: u32,
+    id: *mut u32,
+) -> bool {
+    let owner = owner_of(h);
+    if owner == 0 || id.is_null() {
+        return false;
+    }
+    let plugin = owner as *const clap_plugin;
+    let ext: *const clap_plugin_timer_support = plugin_ext(plugin, CLAP_EXT_TIMER_SUPPORT);
+    let Some(on_timer) = ext.as_ref().and_then(|e| e.on_timer) else {
+        return false;
+    };
+    *id = super::runloop::add_timer(
+        owner,
+        std::time::Duration::from_millis(period_ms as u64),
+        std::rc::Rc::new(move |tid| on_timer(plugin, tid)),
+    );
+    true
+}
+unsafe extern "C" fn host_unregister_timer(h: *const clap_host, id: u32) -> bool {
+    super::runloop::remove_timer(owner_of(h), id)
+}
+unsafe extern "C" fn host_register_fd(h: *const clap_host, fd: i32, flags: u32) -> bool {
+    let owner = owner_of(h);
+    if owner == 0 {
+        return false;
+    }
+    let plugin = owner as *const clap_plugin;
+    let ext: *const clap_plugin_posix_fd_support = plugin_ext(plugin, CLAP_EXT_POSIX_FD_SUPPORT);
+    let Some(on_fd) = ext.as_ref().and_then(|e| e.on_fd) else {
+        return false;
+    };
+    super::runloop::watch_fd(
+        owner,
+        fd,
+        flags,
+        std::rc::Rc::new(move |fd, ready| on_fd(plugin, fd, ready)),
+    );
+    true
+}
+unsafe extern "C" fn host_modify_fd(h: *const clap_host, fd: i32, flags: u32) -> bool {
+    super::runloop::modify_fd(owner_of(h), fd, flags)
+}
+unsafe extern "C" fn host_unregister_fd(h: *const clap_host, fd: i32) -> bool {
+    super::runloop::unwatch_fd(owner_of(h), fd)
+}
 
 static HOST_NAME: &CStr = c"Cued";
 static HOST_VENDOR: &CStr = c"Cued contributors";
@@ -206,6 +309,7 @@ unsafe extern "C" fn out_push(_l: *const clap_output_events, _e: *const clap_eve
 pub struct ClapInstance {
     plugin: *const clap_plugin,
     host: Box<clap_host>,
+    _ctx: Box<HostCtx>,
     params: *const clap_plugin_params,
     channels: usize,
     max_frames: u32,
@@ -229,9 +333,12 @@ impl ClapInstance {
         max_frames: u32,
         channels: usize,
     ) -> Result<Self> {
+        let ctx = Box::new(HostCtx {
+            plugin: std::cell::Cell::new(std::ptr::null()),
+        });
         let host = Box::new(clap_host {
             clap_version: CLAP_VERSION,
-            host_data: std::ptr::null_mut(),
+            host_data: &*ctx as *const HostCtx as *mut c_void,
             name: HOST_NAME.as_ptr(),
             vendor: HOST_VENDOR.as_ptr(),
             url: HOST_URL.as_ptr(),
@@ -239,7 +346,7 @@ impl ClapInstance {
             get_extension: Some(host_get_extension),
             request_restart: Some(host_request),
             request_process: Some(host_request),
-            request_callback: Some(host_request),
+            request_callback: Some(host_request_callback),
         });
         let cid = CString::new(id)?;
         let f = unsafe { &*lib.factory };
@@ -250,8 +357,14 @@ impl ClapInstance {
         if plugin.is_null() {
             bail!("plug-in {id} not found in {}", lib.path.display());
         }
+        ctx.plugin.set(plugin);
+        let owner = plugin as usize;
+        if let Some(cb) = unsafe { (*plugin).on_main_thread } {
+            super::runloop::set_callback(owner, std::rc::Rc::new(move || unsafe { cb(plugin) }));
+        }
         let p = unsafe { &*plugin };
         let destroy = |why: &str| -> anyhow::Error {
+            super::runloop::forget(owner);
             if let Some(d) = p.destroy {
                 unsafe { d(plugin) };
             }
@@ -279,6 +392,7 @@ impl ClapInstance {
         Ok(Self {
             plugin,
             host,
+            _ctx: ctx,
             params,
             channels,
             max_frames,
@@ -526,6 +640,7 @@ impl ClapInstance {
 
 impl Drop for ClapInstance {
     fn drop(&mut self) {
+        super::runloop::forget(self.plugin as usize);
         let p = unsafe { &*self.plugin };
         unsafe {
             if let Some(f) = p.stop_processing {
