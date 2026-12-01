@@ -23,6 +23,8 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Load to Time… for audio, video and MIDI file cues.
 - Phone / tablet remote: a passcode-protected web page with GO, Stop, Pause,
   the standby cue and its notes, and the cue list.
+- Send outputs to other apps: Spout on Windows, Syphon on macOS
+  (Preferences → Outputs → Send to other apps). NDI via a bridge app.
 - Object audio: drag an audio cue's sound around a plan of the speakers
   (distance-based panning for any layout); moves live while playing.
 - Audition: right-click an audio cue → Audition plays it on a separate

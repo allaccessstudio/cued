@@ -396,3 +396,17 @@ example; Test send shows the projector's reply; failures raise a warning).
   cue plays updates live. Speaker positions are saved on the output patch (*Move
   speakers* / *Reset layout*); without placed positions a patch uses stereo
   L/R or an even ring. Editing the matrix by hand turns the object off.
+- **Spout / Syphon output:** Preferences → Outputs → *Send to other apps*. Each
+  shared output appears in other software as "Cued – <output name>": the picture
+  after overlays and before keystone, with the master fade. Frames are read back
+  from the GPU through two pixel buffers, so the projector output doesn't wait.
+  On Windows, Cued registers a Spout sender exactly as the Spout 2 SDK does
+  (D3D11 shared texture, sender list, info map, access mutex, frame counter).
+  On macOS it publishes through Syphon's own framework, built from a pinned
+  upstream commit and bundled (and signed) in release builds.
+  Tested: the tap on Linux (exact colour and orientation, projector unaffected).
+  On the Windows CI runner, a receiver-side test opens the shared texture and
+  gets the exact pixels back. On the macOS CI runner, a real Syphon client gets
+  the exact pixels. Not yet tested with third-party apps (Resolume, OBS…) or on
+  a GPU machine. NDI isn't built in, for GPL licensing reasons; NDI bridge apps
+  can turn a Spout/Syphon source into NDI.
