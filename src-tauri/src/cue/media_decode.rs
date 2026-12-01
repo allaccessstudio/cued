@@ -5,20 +5,20 @@
 //! container).
 //!
 //! Decode chain:
-//! 1. Symphonia with gapless enabled  (handles most MP3/WAV/FLAC/OGG/AAC)
-//! 2. Symphonia with gapless disabled (handles MP3s with malformed Xing/LAME headers)
+//! 1. Symphonia with gapless decoding  (handles most MP3/WAV/FLAC/OGG/AAC)
+//! 2. Symphonia without gapless trimming (MP3s with malformed Xing/LAME headers)
 //! 3. libmpv → temp WAV → symphonia   (handles anything ffmpeg can read: MP2,
 //!    unusual MPEG encodings, edge-case containers)
 
 use std::path::Path;
 
 use anyhow::{anyhow, Context, Result};
-use symphonia::core::audio::{AudioBufferRef, Signal};
-use symphonia::core::codecs::DecoderOptions;
+use symphonia::core::codecs::audio::AudioDecoderOptions;
+use symphonia::core::codecs::CodecParameters;
+use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 use crate::engine::sample_store::{SampleWriter, Samples};
 
@@ -149,85 +149,68 @@ pub fn decode_audio_shared(path: &Path) -> Result<Option<SharedAudio>> {
 /// Separating this from [`decode_audio_track`] ensures that [`decode_via_mpv`]
 /// can call it on the temp WAV without risking infinite recursion.
 fn decode_with_symphonia(path: &Path) -> Result<Option<(Samples, u16, u32)>> {
+    match decode_with_symphonia_opts(path, true) {
+        Ok(r) => Ok(r),
+        // Some MP3s have malformed Xing/LAME gapless headers — retry without.
+        Err(first) => decode_with_symphonia_opts(path, false).map_err(|_| first),
+    }
+}
+
+fn decode_with_symphonia_opts(path: &Path, gapless: bool) -> Result<Option<(Samples, u16, u32)>> {
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
     }
-
-    let probed = {
-        let file = std::fs::File::open(path)
-            .with_context(|| format!("Cannot open media file: {}", path.display()))?;
-        let mss = MediaSourceStream::new(Box::new(file), Default::default());
-
-        match symphonia::default::get_probe().format(
+    let file = std::fs::File::open(path)
+        .with_context(|| format!("Cannot open media file: {}", path.display()))?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &hint,
             mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
-        ) {
-            Ok(p) => p,
-            Err(_) => {
-                // Some MP3s have malformed Xing/LAME gapless headers — retry without.
-                let file2 = std::fs::File::open(path)
-                    .with_context(|| format!("Cannot open media file: {}", path.display()))?;
-                let mss2 = MediaSourceStream::new(Box::new(file2), Default::default());
-                let mut hint2 = Hint::new();
-                if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-                    hint2.with_extension(ext);
-                }
-                symphonia::default::get_probe()
-                    .format(
-                        &hint2,
-                        mss2,
-                        &FormatOptions {
-                            enable_gapless: false,
-                            ..Default::default()
-                        },
-                        &MetadataOptions::default(),
-                    )
-                    .with_context(|| format!("Unsupported media format: {}", path.display()))?
-            }
-        }
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .with_context(|| format!("Unsupported media format: {}", path.display()))?;
+
+    // The first audio track (video and subtitle tracks are skipped).
+    let Some((track_id, codec_params)) = format.tracks().iter().find_map(|t| match &t.codec_params {
+        Some(CodecParameters::Audio(a)) => Some((t.id, a.clone())),
+        _ => None,
+    }) else {
+        return Ok(None);
     };
-
-    let mut format = probed.format;
-
-    // Pick the first track that actually reports a sample rate (audio tracks do;
-    // video/subtitle tracks do not).
-    let track = match format
+    let num_frames = format
         .tracks()
         .iter()
-        .find(|t| t.codec_params.sample_rate.is_some())
-    {
-        Some(t) => t,
-        None => return Ok(None),
-    };
-
-    let track_id = track.id;
-    let codec_params = track.codec_params.clone();
+        .find(|t| t.id == track_id)
+        .and_then(|t| t.num_frames);
 
     // Container-level guesses only.  An MP4 track (.m4a) carries no channel
     // layout, so AAC there reports `None` — and a mono file guessed as stereo
     // plays at twice the speed.  The decoder's output spec is authoritative:
     // the first decoded buffer overrides both values below.
-    let mut channels = codec_params.channels.map(|c| c.count() as u16).unwrap_or(2);
+    let mut channels = codec_params.channels.as_ref().map(|c| c.count() as u16).unwrap_or(2);
     let mut sample_rate = codec_params.sample_rate.unwrap_or(44100);
     let mut spec_locked = false;
 
+    let mut opts = AudioDecoderOptions::default();
+    opts.gapless = gapless;
     let mut decoder = symphonia::default::get_codecs()
-        .make(&codec_params, &DecoderOptions::default())
+        .make_audio_decoder(&codec_params, &opts)
         .with_context(|| "Failed to create audio decoder")?;
 
-    let estimated_samples = codec_params
-        .n_frames
+    let estimated_samples = num_frames
         .map(|n| n as usize * channels as usize)
         .unwrap_or(44_100 * 2 * 60);
     // Long tracks stream to the PCM disk cache instead of RAM (issue #20).
     let mut samples = SampleWriter::new(estimated_samples);
+    let mut scratch: Vec<f32> = Vec::new();
 
     loop {
         let packet = match format.next_packet() {
-            Ok(p) => p,
+            Ok(Some(p)) => p,
+            Ok(None) => break,
             Err(symphonia::core::errors::Error::IoError(_)) => break,
             Err(symphonia::core::errors::Error::ResetRequired) => {
                 decoder.reset();
@@ -236,7 +219,7 @@ fn decode_with_symphonia(path: &Path) -> Result<Option<(Samples, u16, u32)>> {
             Err(e) => return Err(anyhow!("Decode error: {e}")),
         };
 
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
 
@@ -251,13 +234,13 @@ fn decode_with_symphonia(path: &Path) -> Result<Option<(Samples, u16, u32)>> {
         };
 
         let n_frames = decoded.frames();
-        let n_ch = decoded.spec().channels.count();
-        if n_ch == 0 {
+        let n_ch = decoded.spec().channels().count();
+        if n_ch == 0 || n_frames == 0 {
             continue;
         }
         if !spec_locked {
             channels = n_ch as u16;
-            sample_rate = decoded.spec().rate;
+            sample_rate = decoded.spec().rate();
             spec_locked = true;
         } else if n_ch != channels as usize {
             // Interleaving a buffer of another width would shift every later
@@ -268,48 +251,13 @@ fn decode_with_symphonia(path: &Path) -> Result<Option<(Samples, u16, u32)>> {
             );
             continue;
         }
-        samples.reserve(n_frames * n_ch);
-
-        match decoded {
-            AudioBufferRef::F32(buf) => {
-                for frame in 0..n_frames {
-                    for ch in 0..n_ch {
-                        samples.push(buf.chan(ch)[frame]);
-                    }
-                }
-            }
-            AudioBufferRef::S16(buf) => {
-                for frame in 0..n_frames {
-                    for ch in 0..n_ch {
-                        samples.push(buf.chan(ch)[frame] as f32 / i16::MAX as f32);
-                    }
-                }
-            }
-            AudioBufferRef::S32(buf) => {
-                for frame in 0..n_frames {
-                    for ch in 0..n_ch {
-                        samples.push(buf.chan(ch)[frame] as f32 / i32::MAX as f32);
-                    }
-                }
-            }
-            AudioBufferRef::U8(buf) => {
-                for frame in 0..n_frames {
-                    for ch in 0..n_ch {
-                        samples.push(buf.chan(ch)[frame] as f32 / 128.0 - 1.0);
-                    }
-                }
-            }
-            other => {
-                let mut f32_buf = other.make_equivalent::<f32>();
-                other.convert(&mut f32_buf);
-                let n_frames = f32_buf.frames();
-                let n_ch = f32_buf.spec().channels.count();
-                for frame in 0..n_frames {
-                    for ch in 0..n_ch {
-                        samples.push(f32_buf.chan(ch)[frame]);
-                    }
-                }
-            }
+        // Any sample format → interleaved f32 (symphonia converts).
+        scratch.clear();
+        scratch.resize(n_frames * n_ch, 0.0);
+        decoded.copy_to_slice_interleaved(&mut scratch[..]);
+        samples.reserve(scratch.len());
+        for &v in &scratch {
+            samples.push(v);
         }
     }
 
