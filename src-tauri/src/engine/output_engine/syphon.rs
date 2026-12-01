@@ -273,7 +273,7 @@ mod tests {
                 initWithServerDescription: &*desc,
                 device: &*sender.device,
                 options: std::ptr::null::<AnyObject>(),
-                newFrameHandler: std::ptr::null::<c_void>()
+                newFrameHandler: None::<&block2::Block<dyn Fn(*mut AnyObject)>>
             ];
             let client = client.expect("client");
             let mut got = Vec::new();
