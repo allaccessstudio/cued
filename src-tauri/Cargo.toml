@@ -136,7 +136,7 @@ cpal = { version = "0.18", features = ["pipewire"] }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.52"
+winreg = "0.56"
 # Spout sender (engine/output_engine/spout.rs): D3D11 shared texture + named
 # shared memory. Same `windows` version Tauri already pulls in.
 windows = { version = "0.62", features = [
