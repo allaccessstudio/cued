@@ -301,6 +301,26 @@ green tint with D3D11 hwdec, software-decode fallback (1.3.2) · #7 megathread
 - Conventions of show-control software (GO + standby at the top, list in the
   middle, inspector below); Cued keeps its own icons, colours and name.
 
+## Round 9 — workspace polish (from QLab's documented layout)
+
+Compared against QLab 5's documented workspace (masthead with GO, standby,
+notes and toolbar; list columns status/type/number/name/target/pre-wait/
+duration/post-wait/continue; inspector below; footer with Edit/Show, cue
+count, warnings, inspector toggle). Same conventions, Cued's own visuals:
+
+- One 16-px line icon set for every cue type (no more emoji), coloured by
+  cue type, used in the list, inspector, palette, toolbar, active cues, cart
+  and clip editor.
+- Columns in that order; Name fills the spare width; status glyphs (green
+  triangle playing, yellow bars paused, red X broken, warning triangle) and
+  continue-mode glyphs; group disclosure triangle moved into the Name cell.
+- Masthead row 2: grouped one-click cue toolbar (drag-to-insert kept) and
+  "All cue types" search.
+- Footer: Edit / Show, cue count, problems button, Preferences, Inspector.
+  The header is now menus, title and sync status only.
+- Room for the list: search bar hidden until Ctrl+F; inspector 290 px so the
+  tallest section sits whole.
+
 ## Known gaps vs QLab (not done yet)
 
 - **QLab Target cues in *patch* mode**, which retarget an audio patch rather

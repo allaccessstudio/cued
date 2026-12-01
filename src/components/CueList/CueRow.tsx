@@ -255,25 +255,6 @@ function CueRowImpl({
   const renderCell = (id: string) => {
     switch (id) {
       case "playhead":
-        if (isGroup) {
-          return (
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", height: "100%", paddingLeft: 6 }}>
-              <PlayheadIndicator visible={isAtPlayhead} />
-              <button
-                style={{
-                  background: "none", border: "none", cursor: "pointer",
-                  color: "var(--wc-text-muted)", fontSize: 10, padding: "0 4px",
-                  lineHeight: 1, display: "flex", alignItems: "center",
-                  flexShrink: 0,
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => { e.stopPropagation(); onToggleExpand?.(cue.id); }}
-              >
-                {isGroupExpanded ? "▼" : "▶"}
-              </button>
-            </div>
-          );
-        }
         return (
           <div style={{ display: "flex", justifyContent: "flex-start", alignItems: "center", width: "100%", height: "100%", paddingLeft: 6 }}>
             <PlayheadIndicator visible={isAtPlayhead} />
@@ -325,6 +306,24 @@ function CueRowImpl({
                 paddingLeft: 5,
               }}
             >
+              {isGroup && (
+                <button
+                  aria-label={isGroupExpanded ? "Collapse group" : "Expand group"}
+                  aria-expanded={isGroupExpanded}
+                  style={{
+                    background: "none", border: "none", cursor: "pointer", padding: 0,
+                    width: 14, height: 14, display: "grid", placeItems: "center", flexShrink: 0,
+                    color: "var(--wc-text-secondary)",
+                  }}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => { e.stopPropagation(); onToggleExpand?.(cue.id); }}
+                >
+                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden
+                    style={{ transform: isGroupExpanded ? "rotate(90deg)" : "none", transition: "transform 0.12s" }}>
+                    <path d="M3 1.5L7.5 5 3 8.5z" fill="currentColor" />
+                  </svg>
+                </button>
+              )}
               {isDisabled && (
                 <span title="Disabled" style={{ color: "var(--wc-text-faint)", flexShrink: 0, fontSize: 10 }}>off</span>
               )}

@@ -624,9 +624,10 @@ const INSPECTOR_DEFAULT_WIDTH = 360;
 const clampInspectorWidth = (w: number) =>
   Math.min(INSPECTOR_MAX_WIDTH, Math.max(INSPECTOR_MIN_WIDTH, w));
 
-const INSPECTOR_DEFAULT_HEIGHT = 250;
+// Tall enough for the tallest standard section (Identity) to sit whole.
+const INSPECTOR_DEFAULT_HEIGHT = 290;
 const clampInspectorHeight = (h: number) =>
-  Math.min(Math.max(window.innerHeight * 0.7, 200), Math.max(170, h));
+  Math.min(Math.max(window.innerHeight * 0.7, 280), Math.max(270, h));
 
 const DEFAULT_UI_LAYOUT: UiLayout = {
   showCueListTabs: true,
