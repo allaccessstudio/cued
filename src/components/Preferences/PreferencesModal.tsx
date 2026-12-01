@@ -38,6 +38,7 @@ import { TcPreferences } from "../Timecode/TcPreferences";
 import { MidiTriggerPreferences } from "./MidiTriggerPreferences";
 import { NetworkInterfaceSection } from "./NetworkInterfaceSection";
 import { SyncSection } from "../Sync/SyncSection";
+import { AuditionSection } from "../Audition/AuditionSection";
 import { RemoteSection } from "../Sync/RemoteSection";
 import { OutputsSection } from "./OutputsSection";
 import { ProjectorToolsSection } from "./ProjectorToolsSection";
@@ -313,6 +314,10 @@ function AudioContent({
             </span>
           </Row>
         )}
+      </Section>
+
+      <Section title="Audition">
+        <AuditionSection devices={devices} mainDeviceId={machineConfig.device_id ?? null} Row={Row} selectStyle={selectStyle} />
       </Section>
 
       <Section title="Audio Input">

@@ -3,6 +3,7 @@
 // shared settings in one undo step, create a Fade / Stop / … aimed at the
 // selection, renumber, group, duplicate, delete. On empty space it adds a cue.
 
+import { startAudition } from "../Audition/audition";
 import { clearCueTemplate, listCueTemplates, setCueTemplateFrom } from "../../lib/commands";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -221,11 +222,14 @@ function CueMenuBody(props: BodyProps) {
       {!multiple && (
         <CtxItem label="Set Playhead Here" onClick={() => run(() => movePlayheadToSelection(onRefresh))} />
       )}
+      {!multiple && clicked.cue.cue_type === "audio" && (
+        <CtxItem label="Audition" hint="headphones" onClick={() => run(() =>
+          startAudition(clicked.cue.id, `${clicked.cue.number ? clicked.cue.number + " " : ""}${clicked.cue.name}`, clicked.cue.duration_ms))} />
+      )}
       {!multiple && ["audio", "video", "midi_file"].includes(clicked.cue.cue_type) && (
-        <CtxItem label="Load to Time…" onClick={() => {
+        <CtxItem label="Load to Time…" onClick={() => run(() => {
           document.dispatchEvent(new CustomEvent("cued:load-to-time", { detail: { cueId: clicked.cue.id } }));
-          props.onRefresh();
-        }} />
+        })} />
       )}
       {!multiple && <TemplateItems cueId={clicked.cue.id} cueType={clicked.cue.cue_type} run={run} />}
 

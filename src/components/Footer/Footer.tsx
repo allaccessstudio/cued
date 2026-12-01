@@ -5,6 +5,7 @@
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { flattenCues } from "../../lib/cueTree";
 import { StatusGlyph } from "../icons/CueTypeIcon";
+import { AuditionPill } from "../Audition/AuditionPill";
 
 export function Footer({ showMode, onShowMode, inspectorOpen, onToggleInspector, onPreferences }: {
   showMode: boolean;
@@ -30,6 +31,7 @@ export function Footer({ showMode, onShowMode, inspectorOpen, onToggleInspector,
         {lists > 1 ? ` in ${lists} lists` : ""}
       </span>
       <div style={{ flex: 1 }} />
+      <AuditionPill />
       {problems.length > 0 && (
         <button
           className="cued-quick"

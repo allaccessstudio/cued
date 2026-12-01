@@ -23,6 +23,8 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Load to Time… for audio, video and MIDI file cues.
 - Phone / tablet remote: a passcode-protected web page with GO, Stop, Pause,
   the standby cue and its notes, and the cue list.
+- Audition: right-click an audio cue → Audition plays it on a separate
+  audition output (e.g. headphones), never the show output.
 - Network fades: an OSC message ramps its numbers to end values over a time
   (linear or S-curve, 1–60 messages a second); the cue runs for the fade.
 - Network device library: patches and ready-made messages for QLab, ETC Eos,

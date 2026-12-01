@@ -259,3 +259,20 @@ button.cued-standby-notes:hover { border-color: var(--wc-border-strong); }
 .cued-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .cued-dialog button:disabled { opacity: 0.5; cursor: default; }
 .cued-dialog button:focus-visible, .cued-dialog input:focus-visible { outline: 2px solid var(--wc-accent); outline-offset: 1px; }
+
+/* ── Audition pill (footer) ──────────────────────────────────────────── */
+.cued-audition-pill {
+  display: inline-flex; align-items: center; gap: 8px; margin-right: 10px;
+  padding: 3px 4px 3px 10px; border-radius: 999px; font-size: 12px;
+  background: color-mix(in srgb, #a855f7 22%, transparent); color: var(--wc-text);
+  border: 1px solid color-mix(in srgb, #a855f7 55%, transparent);
+  max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cued-audition-pill button {
+  border: 0; border-radius: 999px; padding: 2px 10px; font-size: 12px; cursor: pointer;
+  background: var(--wc-bg-surface); color: var(--wc-text);
+}
+.cued-audition-dot { width: 8px; height: 8px; border-radius: 50%; background: #c084fc; animation: cued-audition-pulse 1.2s ease-in-out infinite; }
+.cued-audition-error { background: color-mix(in srgb, #ef4444 18%, transparent); border-color: color-mix(in srgb, #ef4444 50%, transparent); white-space: normal; }
+@keyframes cued-audition-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .cued-audition-dot { animation: none; } }

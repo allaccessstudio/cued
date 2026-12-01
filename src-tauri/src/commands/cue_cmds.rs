@@ -1163,6 +1163,46 @@ pub fn preview_cue(
     end_ms: Option<u64>,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
+    let voice = build_preview_voice(&cue_id, start_ms, end_ms, &state)?;
+    let voice_id = state
+        .audio_engine
+        .play_voice(voice)
+        .map_err(|e| e.to_string())?;
+    Ok(voice_id.to_string())
+}
+
+/// Audition: play a cue's audio on the machine's audition output only (e.g.
+/// the operator's headphones), never the show output. The cue's state is not
+/// touched. Returns the voice ID for [`stop_preview`].
+#[tauri::command]
+pub fn audition_cue(
+    cue_id: String,
+    start_ms: Option<u64>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let config = crate::machine_config::load_audition();
+    let device = config
+        .device_id
+        .filter(|d| !d.is_empty())
+        .ok_or("Choose an audition output in Preferences → Audio first")?;
+    let voice = build_preview_voice(&cue_id, start_ms, None, &state)?;
+    voice
+        .inner
+        .set_gain(voice.inner.gain() * crate::cue::types::db_to_linear(config.level_db) as f32);
+    state
+        .audio_engine
+        .play_voice_on_device_only(voice, &device)
+        .map(|id| id.to_string())
+        .map_err(|e| e.to_string())
+}
+
+/// The independent voice that previews / auditions a cue's audio.
+fn build_preview_voice(
+    cue_id: &str,
+    start_ms: Option<u64>,
+    end_ms: Option<u64>,
+    state: &State<'_, AppState>,
+) -> Result<Voice, String> {
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     // Brief lock: clone the decoded audio Arc and grab volume/pan.
@@ -1172,7 +1212,7 @@ pub fn preview_cue(
         let cue = cue_list.get_recursive(&id).ok_or("Cue not found")?;
         let (samples, channels, sample_rate, _dur) = cue
             .extract_decoded_audio()
-            .ok_or("Audio not loaded yet — assign a file first")?;
+            .ok_or("This cue has no audio loaded to play")?;
         let json = cue.serialize();
         let volume_db = json
             .get("volume_db")
@@ -1209,13 +1249,19 @@ pub fn preview_cue(
             .loop_start_frame
             .store(start_frame, Ordering::Relaxed);
     }
+    Ok(voice)
+}
 
-    let voice_id = state
-        .audio_engine
-        .play_voice(voice)
-        .map_err(|e| e.to_string())?;
+/// Audition output settings (machine-level).
+#[tauri::command]
+pub fn get_audition_config() -> crate::machine_config::AuditionConfig {
+    crate::machine_config::load_audition()
+}
 
-    Ok(voice_id.to_string())
+/// Save the audition output settings.
+#[tauri::command]
+pub fn set_audition_config(config: crate::machine_config::AuditionConfig) -> Result<(), String> {
+    crate::machine_config::save_audition(&config).map_err(|e| e.to_string())
 }
 
 /// Immediately stop a preview voice started by [`preview_cue`].

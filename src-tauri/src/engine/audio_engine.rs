@@ -726,6 +726,19 @@ impl AudioEngine {
         }
     }
 
+    /// Play `voice` on `device_id` and nowhere else — for Audition, where
+    /// falling back to the main output would put a private preview into the
+    /// house. Errors if the device is the main output or cannot be opened.
+    pub fn play_voice_on_device_only(&self, voice: Voice, device_id: &str) -> Result<VoiceId> {
+        if device_id.is_empty() || self.routes_to_main(Some(device_id)) {
+            return Err(anyhow!(
+                "the audition output is the main show output; choose a different device in Preferences → Audio"
+            ));
+        }
+        self.submit_to_aux(voice, device_id, true)
+            .map_err(|(_, e)| e)
+    }
+
     /// [`Self::play_voice_paused`] with Output Patch device routing.
     /// Used for a video's audio track when its patch targets another device.
     pub fn play_voice_paused_routed(

@@ -260,3 +260,36 @@ pub fn save_remote(config: &crate::remote::RemoteConfig) -> anyhow::Result<()> {
     std::fs::write(&path, serde_json::to_string_pretty(config)?)?;
     Ok(())
 }
+
+/// Audition output: where right-click → Audition plays (machine-level).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AuditionConfig {
+    /// Output device id (never the main show output). `None` = not set up.
+    #[serde(default)]
+    pub device_id: Option<String>,
+    /// Extra level for auditions, dB.
+    #[serde(default)]
+    pub level_db: f64,
+}
+
+fn audition_config_path() -> PathBuf {
+    config_base_dir().join("Cued").join("audition.json")
+}
+
+/// Load the audition output settings.
+pub fn load_audition() -> AuditionConfig {
+    std::fs::read_to_string(audition_config_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// Persist the audition output settings.
+pub fn save_audition(config: &AuditionConfig) -> anyhow::Result<()> {
+    let path = audition_config_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(config)?)?;
+    Ok(())
+}

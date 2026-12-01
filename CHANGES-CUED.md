@@ -382,3 +382,10 @@ example; Test send shows the projector's reply; failures raise a warning).
 - **Device library:** Preferences → Network → OSC Patches → *Add from device
   library* creates a patch with the vendor's documented default port and a setup
   note; the message's *presets* menu then fills in common commands for that device.
+- **Audition:** choose an audition output and level in Preferences → Audio; then
+  right-click an audio cue → *Audition*. It plays on that device only, and the
+  cue's state and the playhead are untouched. Unlike output patches, it never
+  falls back to the main output: if the device is missing it stays silent and
+  says why. Tested: the refusal paths and the no-fallback rule (with a control);
+  real playback to a second device couldn't be heard in the build sandbox, which
+  has no sound card.

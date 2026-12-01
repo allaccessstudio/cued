@@ -578,3 +578,11 @@ export interface RemoteConfig { enabled: boolean; port: number; passcode: string
 export const getRemoteConfig = () => invoke<RemoteConfig>("get_remote_config");
 export const setRemoteConfig = (config: RemoteConfig) => invoke<void>("set_remote_config", { config });
 export const remoteUrls = (port: number) => invoke<string[]>("remote_urls", { port });
+
+/** Audition output (machine-level): where Audition plays. */
+export interface AuditionConfig { device_id: string | null; level_db: number }
+export const getAuditionConfig = () => invoke<AuditionConfig>("get_audition_config");
+export const setAuditionConfig = (config: AuditionConfig) => invoke<void>("set_audition_config", { config });
+/** Play a cue's audio on the audition output only; returns the voice ID. */
+export const auditionCue = (cueId: CueId, startMs?: number) =>
+  invoke<string>("audition_cue", { cueId, startMs: startMs === undefined ? null : Math.round(startMs) });
