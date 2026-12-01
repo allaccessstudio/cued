@@ -252,8 +252,22 @@ pub fn add_cue(
     app_handle: tauri::AppHandle,
 ) -> Result<String, String> {
     super::undo_cmds::push_current_snapshot(&state)?;
+    let template = state
+        .workspace
+        .lock()
+        .map_err(|e| e.to_string())?
+        .cue_templates
+        .get(&cue_type.to_string())
+        .cloned();
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let cue = registry.create(&cue_type).map_err(|e| e.to_string())?;
+    let mut cue = registry.create(&cue_type).map_err(|e| e.to_string())?;
+    // A cue template for this type sets the new cue's starting settings.
+    if let Some(t) = template {
+        let json = crate::show::workspace::apply_template(cue.serialize(), &t);
+        if let Ok(templated) = registry.from_json(json) {
+            cue = templated;
+        }
+    }
     let id = cue.id().to_string();
     drop(registry);
 
@@ -1820,4 +1834,58 @@ mod tests {
             assert!((r - 0.5).abs() < 1e-4);
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Cue templates
+// ---------------------------------------------------------------------------
+
+/// Make `cue_id`'s settings the template for new cues of its type.
+#[tauri::command]
+pub fn set_cue_template_from(
+    cue_id: String,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<String, String> {
+    let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let (ty, json) = {
+        let cue = ws
+            .active_cue_list()
+            .and_then(|l| l.get_recursive(&id))
+            .ok_or("Cue not found")?;
+        (cue.cue_type().to_string(), cue.serialize())
+    };
+    ws.cue_templates.insert(
+        ty.clone(),
+        crate::show::workspace::template_from_cue_json(json),
+    );
+    ws.mark_modified();
+    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    Ok(ty)
+}
+
+/// Remove the template for a cue type (new cues use built-in defaults again).
+#[tauri::command]
+pub fn clear_cue_template(
+    cue_type: String,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<(), String> {
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    if ws.cue_templates.remove(&cue_type).is_some() {
+        ws.mark_modified();
+        let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    }
+    Ok(())
+}
+
+/// Cue types that have a template.
+#[tauri::command]
+pub fn list_cue_templates(state: State<'_, AppState>) -> Vec<String> {
+    state
+        .workspace
+        .lock()
+        .map(|ws| ws.cue_templates.keys().cloned().collect())
+        .unwrap_or_default()
 }

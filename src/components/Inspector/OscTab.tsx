@@ -141,6 +141,8 @@ function MessageRow({
           <option value="osc">OSC</option>
           <option value="udp_text">UDP text</option>
           <option value="udp_hex">UDP hex</option>
+          <option value="tcp_text">TCP text</option>
+          <option value="tcp_hex">TCP hex</option>
           <option value="pjlink">PJLink</option>
         </Select>
         {kind === "pjlink" ? (
@@ -164,8 +166,8 @@ function MessageRow({
         ) : (
           <input
             style={{ ...inputStyle, flex: 1, minWidth: 0, fontFamily: "monospace" }}
-            placeholder={kind === "udp_text" ? "PWR ON\\r" : "0D 0A"}
-            title={kind === "udp_text"
+            placeholder={kind === "udp_text" || kind === "tcp_text" ? "PWR ON\\r" : "0D 0A"}
+            title={kind === "udp_text" || kind === "tcp_text"
               ? "Sent as UTF-8. Escapes: \\r \\n \\t \\0 \\\\ \\xHH"
               : "Hex bytes, e.g. 0D 0A or 0x0d,0x0a"}
             value={msg.payload ?? ""}

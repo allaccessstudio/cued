@@ -125,6 +125,12 @@ pub fn send_osc_test(patch_id: String, message: OscMessage, state: State<'_, App
         Ok(b) => b,
         Err(e) => return format!("Error: {e}"),
     };
+    if message.is_tcp() {
+        return match crate::cue::osc_cue::send_tcp(&target, &bytes) {
+            Ok(()) => format!("OK: sent {} bytes over TCP → {target}", bytes.len()),
+            Err(e) => format!("Error: TCP {target} — {e}"),
+        };
+    }
 
     match crate::engine::net_interface::udp_send_socket() {
         Ok(socket) => match socket.send_to(&bytes, &target) {

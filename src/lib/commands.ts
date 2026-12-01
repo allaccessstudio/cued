@@ -559,3 +559,16 @@ export const syncFollowAgain = () => invoke<void>("sync_follow_again");
 export const listFlaggedCues = () => invoke<string[]>("list_flagged_cues");
 export const setCuesFlagged = (cueIds: string[], flagged: boolean) =>
   invoke<void>("set_cues_flagged", { cueIds, flagged });
+
+// ---------------------------------------------------------------------------
+// Cue templates
+// ---------------------------------------------------------------------------
+
+/** Make a cue's settings the template for new cues of its type; returns the type. */
+export const setCueTemplateFrom = (cueId: CueId) => invoke<string>("set_cue_template_from", { cueId });
+export const clearCueTemplate = (cueType: string) => invoke<void>("clear_cue_template", { cueType });
+export const listCueTemplates = () => invoke<string[]>("list_cue_templates");
+
+/** Load to Time: start the cue, pause it and move it to `positionMs`. */
+export const loadCueToTime = (cueId: CueId, positionMs: number) =>
+  invoke<void>("load_cue_to_time", { cueId, positionMs: Math.round(positionMs) });

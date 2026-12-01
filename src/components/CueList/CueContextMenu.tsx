@@ -3,6 +3,7 @@
 // shared settings in one undo step, create a Fade / Stop / … aimed at the
 // selection, renumber, group, duplicate, delete. On empty space it adds a cue.
 
+import { clearCueTemplate, listCueTemplates, setCueTemplateFrom } from "../../lib/commands";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 
@@ -220,6 +221,13 @@ function CueMenuBody(props: BodyProps) {
       {!multiple && (
         <CtxItem label="Set Playhead Here" onClick={() => run(() => movePlayheadToSelection(onRefresh))} />
       )}
+      {!multiple && ["audio", "video", "midi_file"].includes(clicked.cue.cue_type) && (
+        <CtxItem label="Load to Time…" onClick={() => {
+          document.dispatchEvent(new CustomEvent("cued:load-to-time", { detail: { cueId: clicked.cue.id } }));
+          props.onRefresh();
+        }} />
+      )}
+      {!multiple && <TemplateItems cueId={clicked.cue.id} cueType={clicked.cue.cue_type} run={run} />}
 
       <GroupItems clicked={clicked} targetIds={targetIds} flatItems={flatItems} run={run} onRefresh={onRefresh} />
 
@@ -314,4 +322,31 @@ async function assignFile(cueType: MediaCueType, cueId: string, onRefresh: () =>
 
 function mediaTypeOf(type: CueType): MediaCueType | null {
   return type === "audio" || type === "video" || type === "image" || type === "midi_file" ? type : null;
+}
+
+/** "Use as Template for New … Cues" / "Clear … Template" (QLab-style cue
+ *  templates: new cues of the type start with these settings). */
+function TemplateItems({ cueId, cueType, run }: {
+  cueId: string;
+  cueType: string;
+  run: (action: () => Promise<unknown> | void) => void;
+}) {
+  const [hasTemplate, setHasTemplate] = useState(false);
+  useEffect(() => {
+    listCueTemplates().then((t) => setHasTemplate(t.includes(cueType))).catch(() => {});
+  }, [cueType]);
+  const label = cueTypeLabel(cueType);
+  return (
+    <>
+      <CtxItem label={`Use as Template for New ${label} Cues`} onClick={() => run(() => setCueTemplateFrom(cueId))} />
+      {hasTemplate && (
+        <CtxItem label={`Clear ${label} Template`} onClick={() => run(() => clearCueTemplate(cueType))} />
+      )}
+    </>
+  );
+}
+
+function cueTypeLabel(t: string): string {
+  const special: Record<string, string> = { osc: "Network", midi_file: "MIDI File", midi: "MIDI", powerpoint: "PowerPoint" };
+  return special[t] ?? t.charAt(0).toUpperCase() + t.slice(1).replace("_", " ");
 }

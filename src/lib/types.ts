@@ -755,7 +755,7 @@ export type OscArg =
   | { type: "bool";  value: boolean };
 
 /** What a Network-cue message sends: OSC, or a raw UDP datagram. */
-export type NetMessageKind = "osc" | "udp_text" | "udp_hex" | "pjlink";
+export type NetMessageKind = "osc" | "udp_text" | "udp_hex" | "tcp_text" | "tcp_hex" | "pjlink";
 
 export interface OscMessage {
   patch_id: string;

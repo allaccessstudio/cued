@@ -25,6 +25,12 @@ pub enum NetMessageKind {
     UdpText,
     /// Raw UDP bytes from `payload` written as hex ("0D 0A", "0x7F,…").
     UdpHex,
+    /// Text from `payload` (same escapes as UDP text) over a TCP connection to
+    /// the patch — for devices that only listen on TCP (many matrices,
+    /// displays, media servers).
+    TcpText,
+    /// Hex bytes from `payload` over TCP.
+    TcpHex,
     /// PJLink projector command from `payload` (e.g. `POWR 1`), sent over TCP
     /// 4352 to the patch's address, authenticated with `password` if set.
     Pjlink,
@@ -64,6 +70,11 @@ pub enum NetMessageError {
 }
 
 impl OscMessage {
+    /// `true` for kinds sent over a TCP connection rather than UDP.
+    pub fn is_tcp(&self) -> bool {
+        matches!(self.kind, NetMessageKind::TcpText | NetMessageKind::TcpHex)
+    }
+
     /// The datagram this message sends.
     pub fn to_bytes(&self) -> Result<Vec<u8>, NetMessageError> {
         match self.kind {
@@ -74,7 +85,7 @@ impl OscMessage {
                 });
                 rosc::encoder::encode(&packet).map_err(|e| NetMessageError::Osc(e.to_string()))
             }
-            NetMessageKind::UdpText => {
+            NetMessageKind::UdpText | NetMessageKind::TcpText => {
                 let bytes = unescape_text(&self.payload);
                 if bytes.is_empty() {
                     Err(NetMessageError::Empty)
@@ -82,7 +93,7 @@ impl OscMessage {
                     Ok(bytes)
                 }
             }
-            NetMessageKind::UdpHex => parse_hex(&self.payload),
+            NetMessageKind::UdpHex | NetMessageKind::TcpHex => parse_hex(&self.payload),
             // TCP request/reply, not a datagram: sent by `engine::pjlink`.
             NetMessageKind::Pjlink => {
                 if self.payload.trim().is_empty() {

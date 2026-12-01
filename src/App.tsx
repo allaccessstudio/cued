@@ -36,6 +36,7 @@ import type { AddCueItem } from "./components/Toolbar/AddCuePalette";
 import { SyncPill } from "./components/Sync/SyncPill";
 import { CueToolbar } from "./components/Toolbar/CueToolbar";
 import { Footer } from "./components/Footer/Footer";
+import { LoadToTimeDialog } from "./components/Dialogs/LoadToTimeDialog";
 
 // ---------------------------------------------------------------------------
 // Recent files
@@ -1011,6 +1012,13 @@ export default function App() {
   // PowerPoint → one Video cue per slide, rendered by PowerPoint itself so
   // transitions and animations are kept. Appends to the current list.
   const [pptProgress, setPptProgress] = useState<{ done: number; total: number } | null>(null);
+  // Load to Time dialog (opened from the cue's right-click menu).
+  const [loadToTimeCue, setLoadToTimeCue] = useState<string | null>(null);
+  useEffect(() => {
+    const open = (e: Event) => setLoadToTimeCue((e as CustomEvent<{ cueId: string }>).detail.cueId);
+    document.addEventListener("cued:load-to-time", open);
+    return () => document.removeEventListener("cued:load-to-time", open);
+  }, []);
   const handleImportPowerpoint = useCallback(async () => {
     if (!(await powerpointSupported().catch(() => false))) {
       setLoadError(
@@ -1361,6 +1369,19 @@ export default function App() {
           </button>
         </div>
       )}
+
+      {loadToTimeCue && (() => {
+        const c = flattenCues(useWorkspaceStore.getState().cues).find((x) => x.id === loadToTimeCue);
+        return c ? (
+          <LoadToTimeDialog
+            cueId={c.id}
+            cueName={`${c.number ? c.number + " " : ""}${c.name}`}
+            durationMs={c.duration_ms ?? null}
+            onClose={() => setLoadToTimeCue(null)}
+            onDone={() => void refreshCues()}
+          />
+        ) : null;
+      })()}
 
       {/* PowerPoint import progress */}
       {pptProgress && (

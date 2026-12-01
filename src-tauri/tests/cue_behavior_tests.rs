@@ -1062,3 +1062,31 @@ mod geometry_fade {
         assert!(motion_calls(&log).is_empty(), "{:?}", motion_calls(&log));
     }
 }
+
+/// Load to Time: start, pause and seek in one step leaves the cue paused at
+/// the requested point, and resuming carries on from there.
+#[test]
+fn load_to_time_leaves_an_audio_cue_paused_at_the_point() {
+    use cued_lib::cue::audio_cue::AudioCue;
+    use cued_lib::cue::types::CueState;
+
+    let (ctx, _rx, _log) = recording_context();
+    let mut cue = AudioCue::new();
+    let (samples, ch, sr, dur) = silence(10_000);
+    cue.accept_preloaded_audio(samples, ch, sr, dur);
+    assert!(cue.supports_seek());
+
+    cue.go(&ctx).unwrap();
+    cue.pause(&ctx).unwrap();
+    cue.seek(6_000, &ctx);
+    assert_eq!(cue.state(), CueState::Paused);
+    let at = cue.elapsed();
+    assert!(
+        (5_990..=6_010).contains(&(at.as_millis() as u64)),
+        "loaded to 6 s, elapsed reads {at:?}"
+    );
+
+    cue.resume(&ctx).unwrap();
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(cue.elapsed() >= Duration::from_millis(6_000), "resumes from the loaded point");
+}

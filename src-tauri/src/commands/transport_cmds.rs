@@ -474,3 +474,49 @@ pub fn seek_cue(
     }
     Ok(())
 }
+
+/// Load to Time (QLab): start a cue, pause it in the same step and move it to
+/// `position_ms` — it waits there, paused, and Resume plays from that point.
+/// Everything happens under one workspace lock, so the start, pause and seek
+/// reach the audio engine back to back. For rehearsing from mid-cue.
+#[tauri::command]
+pub fn load_cue_to_time(
+    cue_id: String,
+    position_ms: u64,
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if !crate::sync::local_go_allowed() {
+        return Ok(());
+    }
+    let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
+    let context = make_context(&state, stop_fade_ms);
+    let mut transport = Transport::new(context.clone());
+    let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
+    {
+        let cue = cue_list.get_recursive(&id).ok_or("Cue not found")?;
+        if !cue.supports_seek() {
+            return Err(
+                "This cue type can't be loaded to a time (only audio, video and MIDI file cues)."
+                    .into(),
+            );
+        }
+    }
+    transport
+        .go_by_id(cue_list, &id)
+        .map_err(|e| e.to_string())?;
+    transport
+        .pause_cue(cue_list, &id)
+        .map_err(|e| e.to_string())?;
+    if let Some(cue) = cue_list.get_mut_recursive(&id) {
+        cue.seek(position_ms, &context);
+    }
+    let _ = app_handle.emit(
+        "cue-state-changed",
+        serde_json::json!({ "cue_id": cue_id, "old_state": "standby", "new_state": "paused" }),
+    );
+    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+    Ok(())
+}

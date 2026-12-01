@@ -307,6 +307,9 @@ pub struct Workspace {
     pub fixtures: Vec<PatchedFixture>,
     /// Fixture groups (drive several fixtures from one Light Cue control).
     pub fixture_groups: Vec<FixtureGroup>,
+    /// Cue templates (QLab-style): per cue type, the settings new cues of that
+    /// type start with. Keyed by the cue type's JSON name ("audio", "fade"…).
+    pub cue_templates: std::collections::BTreeMap<String, serde_json::Value>,
     /// Application-wide preferences (audio engine, defaults, …).
     pub preferences: AppPreferences,
     /// Path to the .cued file on disk, if it has been saved.
@@ -322,6 +325,54 @@ pub struct Workspace {
     /// (never serialised); read once after load so the operator can be warned
     /// that part of the show is missing instead of it vanishing silently.
     pub cues_skipped_on_load: usize,
+}
+
+/// Keys a template never carries: identity, numbering, media and targets
+/// belong to each cue, not to its type's defaults.
+pub const TEMPLATE_EXCLUDED_KEYS: &[&str] = &[
+    "id",
+    "number",
+    "name",
+    "file_path",
+    "target_cue_id",
+    "target_cue_ids",
+    "children",
+    "cached_duration_ms",
+    "slices",
+    "messages",
+    "memo_text",
+    "script",
+    "command",
+    "args",
+];
+
+/// A cue's JSON reduced to template settings.
+pub fn template_from_cue_json(mut v: serde_json::Value) -> serde_json::Value {
+    if let Some(o) = v.as_object_mut() {
+        for k in TEMPLATE_EXCLUDED_KEYS {
+            o.remove(*k);
+        }
+    }
+    v
+}
+
+/// Apply `template` onto a freshly created cue's JSON: template values win for
+/// keys the cue has; identity keys are never touched.
+pub fn apply_template(
+    mut fresh: serde_json::Value,
+    template: &serde_json::Value,
+) -> serde_json::Value {
+    if let (Some(f), Some(t)) = (fresh.as_object_mut(), template.as_object()) {
+        for (k, v) in t {
+            if TEMPLATE_EXCLUDED_KEYS.contains(&k.as_str()) || k == "type" || k == "cue_type" {
+                continue;
+            }
+            if f.contains_key(k) {
+                f.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    fresh
 }
 
 impl Workspace {
@@ -341,6 +392,7 @@ impl Workspace {
             universe_outputs: Vec::new(),
             fixtures: Vec::new(),
             fixture_groups: Vec::new(),
+            cue_templates: Default::default(),
             preferences: AppPreferences::default(),
             file_path: None,
             is_modified: false,
@@ -432,6 +484,7 @@ impl Workspace {
             "universe_outputs": self.universe_outputs,
             "fixtures": self.fixtures,
             "fixture_groups": self.fixture_groups,
+            "cue_templates": self.cue_templates,
             "preferences": self.preferences,
             "cue_lists": cue_lists_json,
             "active_cue_list_id": self.active_cue_list_id,
@@ -464,6 +517,7 @@ impl Workspace {
             "universe_outputs": self.universe_outputs,
             "fixtures": self.fixtures,
             "fixture_groups": self.fixture_groups,
+            "cue_templates": self.cue_templates,
             "preferences": self.preferences,
             "cue_lists": cue_lists_json,
             "active_cue_list_id": self.active_cue_list_id,
@@ -644,6 +698,7 @@ impl Workspace {
             "universe_outputs": self.universe_outputs,
             "fixtures": self.fixtures,
             "fixture_groups": self.fixture_groups,
+            "cue_templates": self.cue_templates,
             "preferences": self.preferences,
             "cue_lists": cue_lists_json,
             "active_cue_list_id": self.active_cue_list_id,
@@ -736,6 +791,11 @@ impl Workspace {
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default();
 
+        let cue_templates: std::collections::BTreeMap<String, serde_json::Value> = doc
+            .get("cue_templates")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+
         let default_patch: Option<Uuid> = doc
             .get("default_output_patch")
             .and_then(|v| v.as_str())
@@ -808,11 +868,41 @@ impl Workspace {
             universe_outputs,
             fixtures,
             fixture_groups,
+            cue_templates,
             preferences,
             file_path: None,
             is_modified: false,
             revision: 0,
             cues_skipped_on_load,
         })
+    }
+}
+
+#[cfg(test)]
+mod template_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn templates_carry_settings_not_identity() {
+        let t = template_from_cue_json(json!({
+            "id": "x", "number": "4", "name": "Thunder", "file_path": "/a.wav",
+            "volume_db": -6.0, "fade_in_ms": 500, "color": "red", "cue_type": "audio"
+        }));
+        assert!(t.get("id").is_none() && t.get("file_path").is_none() && t.get("name").is_none());
+        assert_eq!(t["volume_db"], -6.0);
+
+        let fresh = json!({ "id": "new", "number": null, "name": "Audio Cue", "volume_db": 0.0, "fade_in_ms": 0, "cue_type": "audio" });
+        let out = apply_template(
+            fresh,
+            &json!({ "volume_db": -6.0, "fade_in_ms": 500, "pan": 0.3, "id": "evil" }),
+        );
+        assert_eq!(out["id"], "new");
+        assert_eq!(out["volume_db"], -6.0);
+        assert_eq!(out["fade_in_ms"], 500);
+        assert!(
+            out.get("pan").is_none(),
+            "keys the cue type lacks are not added"
+        );
     }
 }

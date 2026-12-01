@@ -137,6 +137,27 @@ impl Cue for OscCue {
                     continue;
                 }
                 let target = format!("{}:{}", patch.ip, patch.port);
+                if msg.is_tcp() {
+                    // Connect + write off the GO path (a dead device must not stall GO).
+                    match msg.to_bytes() {
+                        Ok(bytes) => {
+                            std::thread::spawn(move || {
+                                if let Err(e) = send_tcp(&target, &bytes) {
+                                    log::warn!("TCP send to {target} failed: {e}");
+                                    crate::health::set(crate::health::HealthAlert::new(
+                                        "network-tcp",
+                                        crate::health::HealthLevel::Warning,
+                                        format!(
+                                            "Network cue couldn't reach {target} over TCP: {e}"
+                                        ),
+                                    ));
+                                }
+                            });
+                        }
+                        Err(e) => log::warn!("TCP message to {target}: {e}"),
+                    }
+                    continue;
+                }
                 if let Err(e) = send_message(&target, msg) {
                     log::warn!("OSC send failed to {target}: {e}");
                 }
@@ -252,6 +273,22 @@ impl Cue for OscCue {
 // UDP send helper
 // ---------------------------------------------------------------------------
 
+/// Open a TCP connection, write `bytes`, close. Used by TCP text/hex messages.
+pub fn send_tcp(target: &str, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::net::ToSocketAddrs;
+    let addr = target
+        .to_socket_addrs()?
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("cannot resolve {target}"))?;
+    let mut stream =
+        std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(3))?;
+    stream.set_write_timeout(Some(std::time::Duration::from_secs(3)))?;
+    stream.write_all(bytes)?;
+    stream.flush()?;
+    Ok(())
+}
+
 fn send_message(target: &str, msg: &OscMessage) -> Result<()> {
     let bytes = msg.to_bytes()?;
     let socket = crate::engine::net_interface::udp_send_socket()?;
@@ -346,5 +383,38 @@ mod tests {
         assert_eq!(back.name(), "My OSC");
         assert_eq!(back.number(), Some("5"));
         assert_eq!(back.cue_type(), CueType::Osc);
+    }
+}
+
+#[cfg(test)]
+mod tcp_tests {
+    use super::*;
+    use crate::cue::osc_types::NetMessageKind;
+    use std::io::Read;
+
+    #[test]
+    fn tcp_text_message_arrives_with_escapes_decoded() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut got = Vec::new();
+            s.read_to_end(&mut got).unwrap();
+            got
+        });
+        let msg = OscMessage {
+            kind: NetMessageKind::TcpText,
+            payload: "PWR ON\\r".into(),
+            ..Default::default()
+        };
+        assert!(msg.is_tcp());
+        send_tcp(&format!("127.0.0.1:{port}"), &msg.to_bytes().unwrap()).unwrap();
+        assert_eq!(h.join().unwrap(), b"PWR ON\r");
+    }
+
+    #[test]
+    fn unreachable_tcp_target_is_an_error_not_a_hang() {
+        // Port 1 on localhost: refused immediately.
+        assert!(send_tcp("127.0.0.1:1", b"x").is_err());
     }
 }
