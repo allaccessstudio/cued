@@ -374,3 +374,11 @@ example; Test send shows the projector's reply; failures raise a warning).
 - **Video colour effects:** brightness, contrast, saturation and hue per visual
   cue (Layer tab), applied in the compositor's GPU pass and live while playing.
   Checked against a CPU reference on a real output window.
+- **Network fades:** tick "Fade the numbers to end values" on an OSC message and
+  its int/float arguments ramp to the end values (linear or S-curve, 1–60 messages
+  a second). The cue runs for the longest fade, pauses with Pause and holds the
+  reached value on Stop. Checked on the wire: a 2 s Eos submaster fade arrived as
+  62 messages going from 1.0 to exactly 0.0.
+- **Device library:** Preferences → Network → OSC Patches → *Add from device
+  library* creates a patch with the vendor's documented default port and a setup
+  note; the message's *presets* menu then fills in common commands for that device.

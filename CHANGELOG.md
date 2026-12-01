@@ -23,6 +23,10 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Load to Time… for audio, video and MIDI file cues.
 - Phone / tablet remote: a passcode-protected web page with GO, Stop, Pause,
   the standby cue and its notes, and the cue list.
+- Network fades: an OSC message ramps its numbers to end values over a time
+  (linear or S-curve, 1–60 messages a second); the cue runs for the fade.
+- Network device library: patches and ready-made messages for QLab, ETC Eos,
+  X32/M32, Resolume, Millumin, WATCHOUT and PJLink projectors.
 - Video colour effects per layer: brightness, contrast, saturation, hue
   (GPU, live).
 - PowerPoint: import a deck as video cues with transitions and animations

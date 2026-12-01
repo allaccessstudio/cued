@@ -1,9 +1,10 @@
 // Inspector tab for OSC cues — manages the list of messages to send on GO.
 
 import { useEffect, useState } from "react";
-import type { NetMessageKind, OscArg, OscCueData, OscMessage, OscPatch } from "../../lib/types";
+import type { NetFade, NetMessageKind, OscArg, OscCueData, OscMessage, OscPatch } from "../../lib/types";
 import { listOscPatches, sendOscTest } from "../../lib/commands";
 import { Select } from "../common/Select";
+import { DEVICE_LIBRARY, applyPreset, deviceForPatch } from "../../lib/deviceLibrary";
 
 interface Props {
   cue: OscCueData;
@@ -87,6 +88,91 @@ function ArgRow({
   );
 }
 
+/** "Fade" section of an OSC message: numeric arguments ramp to end values. */
+function FadeEditor({ msg, onChange }: { msg: OscMessage; onChange: (m: OscMessage) => void }) {
+  const numeric = msg.args.some((a) => a.type === "int" || a.type === "float");
+  const fade = msg.fade ?? null;
+  if (!numeric && !fade) return null;
+  const set = (f: Partial<NetFade>) => fade && onChange({ ...msg, fade: { ...fade, ...f } });
+  const endFor = (i: number): OscArg => fade?.end_args[i] ?? msg.args[i];
+  return (
+    <div style={{ marginTop: 8, paddingTop: 6, borderTop: "1px dashed var(--wc-border)" }}>
+      <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "var(--wc-text-secondary)" }}>
+        <input
+          type="checkbox"
+          checked={!!fade}
+          onChange={(e) => onChange({
+            ...msg,
+            fade: e.target.checked ? { duration_ms: 2000, rate_hz: 30, end_args: msg.args.map((a) => ({ ...a })), curve: "linear" } : null,
+          })}
+        />
+        Fade the numbers to end values
+      </label>
+      {fade && (
+        <>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "6px 0", fontSize: 12 }}>
+            <span style={{ color: "var(--wc-text-secondary)" }}>Over</span>
+            <input style={{ ...inputStyle, width: 64 }} type="number" min={0} step={0.1} aria-label="Fade time in seconds"
+              value={fade.duration_ms / 1000}
+              onChange={(e) => set({ duration_ms: Math.max(0, Math.round((parseFloat(e.target.value) || 0) * 1000)) })} />
+            <span style={{ color: "var(--wc-text-secondary)" }}>s,</span>
+            <Select style={{ ...selectStyle, width: 90 }} value={fade.curve}
+              onChange={(e) => set({ curve: e.target.value as NetFade["curve"] })}>
+              <option value="linear">Linear</option>
+              <option value="s_curve">S-curve</option>
+            </Select>
+            <input style={{ ...inputStyle, width: 46 }} type="number" min={1} max={60} aria-label="Messages per second"
+              value={fade.rate_hz} onChange={(e) => set({ rate_hz: Math.min(60, Math.max(1, parseInt(e.target.value, 10) || 30)) })} />
+            <span style={{ color: "var(--wc-text-secondary)" }}>per second</span>
+          </div>
+          {msg.args.map((a, i) => (a.type === "int" || a.type === "float") && (
+            <div key={i} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4, fontSize: 12 }}>
+              <span style={{ width: 92, color: "var(--wc-text-secondary)" }}>Arg {i + 1}: {String(a.value)} →</span>
+              <input style={{ ...inputStyle, flex: 1 }} type="number" step={a.type === "float" ? "any" : "1"}
+                aria-label={`End value for argument ${i + 1}`}
+                value={String(endFor(i).value)}
+                onChange={(e) => {
+                  const end = msg.args.map((_, j) => ({ ...endFor(j) }));
+                  const v = a.type === "int" ? parseInt(e.target.value, 10) || 0 : parseFloat(e.target.value) || 0;
+                  end[i] = { type: a.type, value: v } as OscArg;
+                  set({ end_args: end });
+                }} />
+            </div>
+          ))}
+          <div style={{ fontSize: 11, color: "var(--wc-text-muted)" }}>
+            The cue runs for the fade. Stop holds the value it reached.
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Ready-made messages from the device library — the patch's device first. */
+function PresetPicker({ msg, patches, onChange }: { msg: OscMessage; patches: OscPatch[]; onChange: (m: OscMessage) => void }) {
+  const device = deviceForPatch(patches.find((p) => p.id === msg.patch_id)?.name);
+  const devices = device ? [device] : DEVICE_LIBRARY;
+  return (
+    <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 4 }}>
+      <Select
+        style={{ ...selectStyle, width: 220 }}
+        value=""
+        aria-label="Fill in a preset message"
+        onChange={(e) => {
+          const [d, idx] = e.target.value.split(":");
+          const preset = DEVICE_LIBRARY.find((x) => x.id === d)?.presets[Number(idx)];
+          if (preset) onChange(applyPreset(msg, preset));
+        }}
+      >
+        <option value="">{device ? `${device.name} presets…` : "Device presets…"}</option>
+        {devices.flatMap((d) => d.presets.map((p, idx) => (
+          <option key={`${d.id}:${idx}`} value={`${d.id}:${idx}`}>{device ? p.label : `${d.name}: ${p.label}`}</option>
+        )))}
+      </Select>
+    </div>
+  );
+}
+
 function MessageRow({
   msg,
   patches,
@@ -121,6 +207,7 @@ function MessageRow({
         marginBottom: 8,
       }}
     >
+      <PresetPicker msg={msg} patches={patches} onChange={onChange} />
       {/* Row 1: patch + address */}
       <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}>
         <Select
@@ -248,6 +335,7 @@ function MessageRow({
           + Arg
         </button>
       )}
+      {kind === "osc" && <FadeEditor msg={msg} onChange={onChange} />}
     </div>
   );
 }
@@ -285,6 +373,7 @@ export function OscTab({ cue, onSave }: Props) {
         </p>
       )}
 
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(380px, 1fr))", gap: "0 12px", alignItems: "start" }}>
       {messages.map((msg, i) => (
         <MessageRow
           key={i}
@@ -298,9 +387,10 @@ export function OscTab({ cue, onSave }: Props) {
           onRemove={() => save(messages.filter((_, idx) => idx !== i))}
         />
       ))}
+      </div>
 
       <button
-        style={{ ...btnStyle, width: "100%", padding: "6px 0", marginTop: 4 }}
+        style={{ ...btnStyle, width: "100%", maxWidth: 380, padding: "6px 0", marginTop: 4 }}
         onClick={() =>
           save([
             ...messages,

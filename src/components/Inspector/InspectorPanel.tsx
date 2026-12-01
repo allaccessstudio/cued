@@ -53,6 +53,10 @@ interface Props {
   docked?: "right" | "bottom";
 }
 
+/** Tabs holding open-ended lists: they scroll instead of flowing into
+ *  columns (a tall item would otherwise split across two columns). */
+const SCROLLING_TABS = new Set<string>(["messages"]);
+
 type Tab =
   | "basics" | "time" | "levels" | "fade" | "layer" | "geometry" | "messages"
   | "fade-cue" | "stop" | "devamp" | "group" | "light" | "mic" | "timecode"
@@ -275,8 +279,8 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
       {/* Tab content — docked at the bottom, sections flow into columns
           (wide and short, like a show-control inspector). */}
       <div
-        className={docked === "bottom" ? "cued-inspector-columns" : undefined}
-        style={docked === "bottom" ? { flex: 1, minHeight: 0, padding: 12 } : { flex: 1, overflowY: "auto", padding: 12 }}
+        className={docked === "bottom" && !SCROLLING_TABS.has(activeTab) ? "cued-inspector-columns" : undefined}
+        style={docked === "bottom" && !SCROLLING_TABS.has(activeTab) ? { flex: 1, minHeight: 0, padding: 12 } : { flex: 1, minHeight: 0, overflowY: "auto", padding: 12 }}
       >
         {activeTab === "basics" && (
           <BasicsTab

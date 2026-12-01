@@ -4,6 +4,8 @@
 //! instantly (duration = `None`), emitting `ActionStarted` + `ActionCompleted`
 //! synchronously inside `go()`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -30,8 +32,70 @@ pub struct OscCue {
     post_wait: Duration,
     started_at: Option<Instant>,
     is_disabled: bool,
+    /// Time accumulated before the last pause (network fades).
+    elapsed_before_pause: Duration,
+    /// Shared with running fade threads: stop / pause them.
+    fade_control: Option<Arc<FadeControl>>,
     /// The messages to send on GO.
     pub messages: Vec<OscMessage>,
+}
+
+/// Lets the cue stop or pause the threads sending its network fades.
+#[derive(Default)]
+struct FadeControl {
+    cancel: AtomicBool,
+    paused: AtomicBool,
+}
+
+impl OscCue {
+    /// Longest network fade among the messages (`None` = an instant cue).
+    fn fade_length(&self) -> Option<Duration> {
+        self.messages
+            .iter()
+            .filter(|m| m.kind == super::osc_types::NetMessageKind::Osc)
+            .filter_map(|m| m.fade.as_ref())
+            .map(|f| Duration::from_millis(f.duration_ms))
+            .max()
+    }
+
+    fn cancel_fades(&mut self) {
+        if let Some(c) = self.fade_control.take() {
+            c.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Send `msg`'s fade to `target` until done or cancelled. Pauses hold the
+/// current value; the exact end value is always the last message sent.
+fn run_fade(target: String, msg: OscMessage, control: Arc<FadeControl>) {
+    let Some(fade) = msg.fade.clone() else { return };
+    let Ok(socket) = crate::engine::net_interface::udp_send_socket() else {
+        return;
+    };
+    let mut elapsed = Duration::ZERO;
+    let mut last = Instant::now();
+    loop {
+        if control.cancel.load(Ordering::SeqCst) {
+            return;
+        }
+        let now = Instant::now();
+        if !control.paused.load(Ordering::SeqCst) {
+            elapsed += now - last;
+        }
+        last = now;
+        let t = fade.progress(elapsed.as_millis() as u64);
+        let mut m = msg.clone();
+        m.args = super::osc_types::fade_args(&msg.args, &fade.end_args, t);
+        if !control.paused.load(Ordering::SeqCst) || t == 0.0 {
+            if let Ok(bytes) = m.to_bytes() {
+                let _ = socket.send_to(&bytes, &target);
+            }
+        }
+        if t >= 1.0 {
+            return;
+        }
+        std::thread::sleep(fade.interval());
+    }
 }
 
 impl OscCue {
@@ -49,6 +113,8 @@ impl OscCue {
             post_wait: Duration::ZERO,
             started_at: None,
             is_disabled: false,
+            elapsed_before_pause: Duration::ZERO,
+            fade_control: None,
             messages: Vec::new(),
         }
     }
@@ -106,12 +172,27 @@ impl Cue for OscCue {
     }
 
     fn go(&mut self, context: &CueContext) -> Result<()> {
+        self.cancel_fades();
         self.state = CueState::Running;
         self.started_at = Some(Instant::now());
+        self.elapsed_before_pause = Duration::ZERO;
         context.emit(CueEvent::ActionStarted { cue_id: self.id });
+        let control = Arc::new(FadeControl::default());
 
         for msg in &self.messages {
             if let Some(patch) = context.resolve_osc_patch(msg.patch_id) {
+                if msg.kind == super::osc_types::NetMessageKind::Osc && msg.fade.is_some() {
+                    let (target, m, c) = (
+                        format!("{}:{}", patch.ip, patch.port),
+                        msg.clone(),
+                        Arc::clone(&control),
+                    );
+                    std::thread::Builder::new()
+                        .name("cued-net-fade".into())
+                        .spawn(move || run_fade(target, m, c))
+                        .ok();
+                    continue;
+                }
                 if msg.kind == super::osc_types::NetMessageKind::Pjlink {
                     // TCP with a reply: off the GO path, on its own thread.
                     let (host, password, command) =
@@ -166,22 +247,45 @@ impl Cue for OscCue {
             }
         }
 
+        if self.fade_length().is_some() {
+            // Runs for the fade; the event loop completes it at `duration()`.
+            self.fade_control = Some(control);
+            return Ok(());
+        }
         self.state = CueState::Completed;
         context.emit(CueEvent::ActionCompleted { cue_id: self.id });
         Ok(())
     }
 
     fn stop(&mut self, context: &CueContext) -> Result<()> {
+        self.cancel_fades();
         self.state = CueState::Standby;
         self.started_at = None;
+        self.elapsed_before_pause = Duration::ZERO;
         context.emit(CueEvent::Stopped { cue_id: self.id });
         Ok(())
     }
 
     fn pause(&mut self, _context: &CueContext) -> Result<()> {
+        if self.state == CueState::Running {
+            if let Some(t) = self.started_at.take() {
+                self.elapsed_before_pause += t.elapsed();
+            }
+            if let Some(c) = &self.fade_control {
+                c.paused.store(true, Ordering::SeqCst);
+            }
+            self.state = CueState::Paused;
+        }
         Ok(())
     }
     fn resume(&mut self, _context: &CueContext) -> Result<()> {
+        if self.state == CueState::Paused {
+            self.started_at = Some(Instant::now());
+            if let Some(c) = &self.fade_control {
+                c.paused.store(false, Ordering::SeqCst);
+            }
+            self.state = CueState::Running;
+        }
         Ok(())
     }
 
@@ -190,8 +294,12 @@ impl Cue for OscCue {
     }
 
     fn reset(&mut self) -> Result<()> {
+        // A finished fade's thread ends by itself after its last value; only
+        // drop our handle so it is not cancelled before sending it.
+        self.fade_control = None;
         self.state = CueState::Standby;
         self.started_at = None;
+        self.elapsed_before_pause = Duration::ZERO;
         Ok(())
     }
 
@@ -209,13 +317,15 @@ impl Cue for OscCue {
     }
 
     fn duration(&self) -> Option<Duration> {
-        None
+        self.fade_length()
     }
 
     fn elapsed(&self) -> Duration {
-        self.started_at
-            .map(|t| t.elapsed())
-            .unwrap_or(Duration::ZERO)
+        self.elapsed_before_pause
+            + self
+                .started_at
+                .map(|t| t.elapsed())
+                .unwrap_or(Duration::ZERO)
     }
 
     fn action_elapsed(&self) -> Duration {
@@ -416,5 +526,76 @@ mod tcp_tests {
     fn unreachable_tcp_target_is_an_error_not_a_hang() {
         // Port 1 on localhost: refused immediately.
         assert!(send_tcp("127.0.0.1:1", b"x").is_err());
+    }
+}
+
+#[cfg(test)]
+mod net_fade_tests {
+    use super::*;
+    use crate::cue::osc_types::{NetFade, NetFadeCurve, OscArg};
+
+    fn recv_all(sock: &std::net::UdpSocket) -> Vec<f32> {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 1024];
+        while let Ok(n) = sock.recv(&mut buf) {
+            if let Ok((_, rosc::OscPacket::Message(m))) = rosc::decoder::decode_udp(&buf[..n]) {
+                if let Some(rosc::OscType::Float(v)) = m.args.first() {
+                    out.push(*v);
+                }
+            }
+        }
+        out
+    }
+
+    fn fade_msg(ms: u64) -> OscMessage {
+        OscMessage {
+            address: "/fader".into(),
+            args: vec![OscArg::Float(0.0)],
+            fade: Some(NetFade {
+                duration_ms: ms,
+                rate_hz: 50,
+                end_args: vec![OscArg::Float(1.0)],
+                curve: NetFadeCurve::Linear,
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_fade_ramps_up_and_ends_exactly_on_the_target() {
+        let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let target = sock.local_addr().unwrap().to_string();
+        run_fade(target, fade_msg(300), Arc::new(FadeControl::default()));
+        let v = recv_all(&sock);
+        assert!(v.len() >= 8, "only {} messages", v.len());
+        assert!(v.windows(2).all(|w| w[1] >= w[0]), "not rising: {v:?}");
+        assert_eq!(*v.first().unwrap(), 0.0);
+        assert_eq!(*v.last().unwrap(), 1.0);
+    }
+
+    #[test]
+    fn cancel_stops_before_the_end() {
+        let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let target = sock.local_addr().unwrap().to_string();
+        let c = Arc::new(FadeControl::default());
+        let c2 = Arc::clone(&c);
+        let h = std::thread::spawn(move || run_fade(target, fade_msg(2000), c2));
+        std::thread::sleep(Duration::from_millis(200));
+        c.cancel.store(true, Ordering::SeqCst);
+        h.join().unwrap();
+        let v = recv_all(&sock);
+        assert!(!v.is_empty() && *v.last().unwrap() < 0.5, "{v:?}");
+    }
+
+    #[test]
+    fn cue_runs_for_its_longest_fade() {
+        let mut cue = OscCue::new();
+        assert_eq!(cue.duration(), None);
+        cue.messages = vec![fade_msg(1500), fade_msg(400)];
+        assert_eq!(cue.duration(), Some(Duration::from_millis(1500)));
     }
 }

@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import type { OscPatch } from "../../lib/types";
 import { listOscPatches, addOscPatch, updateOscPatch, removeOscPatch } from "../../lib/commands";
 import { DragNumber } from "../common/DragNumber";
+import { Select } from "../common/Select";
+import { DEVICE_LIBRARY } from "../../lib/deviceLibrary";
 
 const inputStyle: React.CSSProperties = {
   background: "var(--wc-bg-app)",
@@ -41,6 +43,17 @@ export function OscPatchesPanel() {
     try {
       const patch = await addOscPatch("New Patch", "127.0.0.1", 53000);
       setPatches((prev) => [...prev, patch]);
+    } catch (e) { console.error(e); }
+  };
+
+  const [libNote, setLibNote] = useState<string | null>(null);
+  const handleAddFromLibrary = async (id: string) => {
+    const d = DEVICE_LIBRARY.find((x) => x.id === id);
+    if (!d) return;
+    try {
+      const patch = await addOscPatch(d.name, "127.0.0.1", d.port);
+      setPatches((prev) => [...prev, patch]);
+      setLibNote(`${d.name}: ${d.note} Set the IP address to the device’s.`);
     } catch (e) { console.error(e); }
   };
 
@@ -130,9 +143,23 @@ export function OscPatchesPanel() {
         </div>
       ))}
 
-      <button style={{ ...btnStyle, marginTop: 4 }} onClick={handleAdd}>
-        + Add Patch
-      </button>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4 }}>
+        <button style={btnStyle} onClick={handleAdd}>
+          + Add Patch
+        </button>
+        <Select
+          style={{ ...inputStyle, width: 220, cursor: "pointer" }}
+          value=""
+          aria-label="Add a patch from the device library"
+          onChange={(e) => void handleAddFromLibrary(e.target.value)}
+        >
+          <option value="">+ Add from device library…</option>
+          {DEVICE_LIBRARY.map((d) => (
+            <option key={d.id} value={d.id}>{d.name} (port {d.port})</option>
+          ))}
+        </Select>
+      </div>
+      {libNote && <p style={{ fontSize: 11, color: "var(--wc-text-muted)", margin: "6px 0 18px" }}>{libNote}</p>}
     </div>
   );
 }

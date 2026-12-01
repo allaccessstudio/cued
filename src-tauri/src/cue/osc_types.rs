@@ -56,6 +56,121 @@ pub struct OscMessage {
     /// PJLink password (empty = none). Stored in the show file.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub password: String,
+    /// OSC only: ramp the numeric arguments from `args` to `fade.end_args`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade: Option<NetFade>,
+}
+
+/// A network fade (QLab "fade" OSC message): the numeric arguments move from
+/// their start values to `end_args` over `duration_ms`, sent `rate_hz` times a
+/// second. Non-numeric arguments keep their start value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NetFade {
+    /// Fade length in milliseconds.
+    pub duration_ms: u64,
+    /// Messages per second (1–60, default 30).
+    #[serde(default = "default_rate")]
+    pub rate_hz: u32,
+    /// Target values, matched to `args` by position.
+    #[serde(default)]
+    pub end_args: Vec<OscArg>,
+    /// Shape of the ramp.
+    #[serde(default)]
+    pub curve: NetFadeCurve,
+}
+
+fn default_rate() -> u32 {
+    30
+}
+
+/// Shape of a network fade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NetFadeCurve {
+    #[default]
+    Linear,
+    /// Slow at both ends (smoothstep).
+    SCurve,
+}
+
+impl NetFade {
+    /// Fade position 0–1 after `elapsed_ms`, shaped by the curve.
+    pub fn progress(&self, elapsed_ms: u64) -> f32 {
+        let t = if self.duration_ms == 0 {
+            1.0
+        } else {
+            (elapsed_ms as f64 / self.duration_ms as f64).clamp(0.0, 1.0) as f32
+        };
+        match self.curve {
+            NetFadeCurve::Linear => t,
+            NetFadeCurve::SCurve => t * t * (3.0 - 2.0 * t),
+        }
+    }
+
+    /// Interval between messages.
+    pub fn interval(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(1000 / u64::from(self.rate_hz.clamp(1, 60)))
+    }
+}
+
+/// The arguments at fade position `t` (0–1). Int and Float pairs are
+/// interpolated (Int rounds); anything else holds its start value until the
+/// end, where the end value (if given) is sent.
+pub fn fade_args(start: &[OscArg], end: &[OscArg], t: f32) -> Vec<OscArg> {
+    let lerp = |a: f32, b: f32| a + (b - a) * t;
+    start
+        .iter()
+        .enumerate()
+        .map(|(i, a)| match (a, end.get(i)) {
+            (OscArg::Float(x), Some(OscArg::Float(y))) => OscArg::Float(lerp(*x, *y)),
+            (OscArg::Float(x), Some(OscArg::Int(y))) => OscArg::Float(lerp(*x, *y as f32)),
+            (OscArg::Int(x), Some(OscArg::Int(y))) => {
+                OscArg::Int(lerp(*x as f32, *y as f32).round() as i32)
+            }
+            (OscArg::Int(x), Some(OscArg::Float(y))) => OscArg::Float(lerp(*x as f32, *y)),
+            (_, Some(e)) if t >= 1.0 => e.clone(),
+            _ => a.clone(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod fade_tests {
+    use super::*;
+
+    #[test]
+    fn interpolates_numbers_and_holds_the_rest() {
+        let start = [OscArg::Float(0.0), OscArg::Int(0), OscArg::Str("a".into())];
+        let end = [OscArg::Float(1.0), OscArg::Int(10), OscArg::Str("b".into())];
+        assert_eq!(
+            fade_args(&start, &end, 0.25),
+            vec![OscArg::Float(0.25), OscArg::Int(3), OscArg::Str("a".into())]
+        );
+        assert_eq!(fade_args(&start, &end, 1.0), end.to_vec());
+        // Missing end values keep the start value.
+        assert_eq!(fade_args(&start, &[], 0.5), start.to_vec());
+    }
+
+    #[test]
+    fn curves_and_rate() {
+        let mut f = NetFade {
+            duration_ms: 1000,
+            rate_hz: 30,
+            end_args: vec![],
+            curve: NetFadeCurve::Linear,
+        };
+        assert_eq!(f.progress(500), 0.5);
+        assert_eq!(f.progress(5000), 1.0);
+        f.curve = NetFadeCurve::SCurve;
+        assert!(f.progress(250) < 0.25 && (f.progress(500) - 0.5).abs() < 1e-6);
+        f.rate_hz = 0;
+        assert_eq!(f.interval().as_millis(), 1000);
+        let zero = NetFade {
+            duration_ms: 0,
+            ..f
+        };
+        assert_eq!(zero.progress(0), 1.0);
+    }
 }
 
 /// Errors building a message's datagram.

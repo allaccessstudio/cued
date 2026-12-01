@@ -784,6 +784,16 @@ export interface OscMessage {
   payload?: string;
   /** PJLink password (empty = none). */
   password?: string;
+  /** OSC only: ramp numeric args to `end_args`. */
+  fade?: NetFade | null;
+}
+
+/** Network fade: numeric args move from `args` to `end_args`. */
+export interface NetFade {
+  duration_ms: number;
+  rate_hz: number;
+  end_args: OscArg[];
+  curve: "linear" | "s_curve";
 }
 
 export interface OscPatch {
