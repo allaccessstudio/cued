@@ -75,7 +75,25 @@ pub enum Msg {
         /// snapshot (editors use it to know which of their edits it holds).
         #[serde(default)]
         rev: u64,
+        /// Editors: number of this version; the next [`Msg::Delta`] builds on it.
+        #[serde(default)]
+        seq: u64,
     },
+    /// Main → editor: what changed since version `prev` (editors only; a
+    /// backup always gets whole snapshots). `media` is sent when it changed.
+    Delta {
+        seq: u64,
+        prev: u64,
+        patch: super::collab::EditPatch,
+        #[serde(default)]
+        media: Option<Vec<MediaEntry>>,
+        rev: u64,
+    },
+    /// Editor → main: missed a version (or could not apply it); send the
+    /// whole show.
+    NeedSnapshot,
+    /// Editor → main: the cue this editor has selected (`None`: nothing).
+    Select { cue: Option<String> },
     /// Main → backup: mirror this transport action now.
     Transport { event: TransportEvent },
     /// Main → backup: still here.
@@ -104,8 +122,18 @@ pub enum Msg {
         #[serde(default)]
         uploads: Vec<Uploaded>,
     },
-    /// Main → editors: who else is editing.
-    Peers { names: Vec<String> },
+    /// Main → editors: who else is editing, and on which cue.
+    Peers { peers: Vec<Peer> },
+}
+
+/// Someone editing the show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peer {
+    /// Their computer's name.
+    pub name: String,
+    /// The cue they have selected.
+    #[serde(default)]
+    pub cue: Option<String>,
 }
 
 /// Where an editor's uploaded file landed on the main.

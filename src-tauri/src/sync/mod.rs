@@ -142,8 +142,10 @@ struct Shared {
     status: SyncStatus,
     /// Main: one sender per connected backup control connection.
     backups: Vec<Sender<Msg>>,
-    /// Main: connected editors (id, name, sender).
-    editors: Vec<(u64, String, Sender<Msg>)>,
+    /// Main: connected editors.
+    editors: Vec<EditorConn>,
+    /// Main: the cue selected on the main itself (shown to editors).
+    main_selection: Option<String>,
     /// Main: paths the current show references (the only files served).
     manifest: HashSet<String>,
     /// Bumped on every (re)configure so old threads exit.
@@ -159,6 +161,7 @@ fn shared() -> &'static Mutex<Shared> {
             status: SyncStatus::Off,
             backups: Vec::new(),
             editors: Vec::new(),
+            main_selection: None,
             manifest: HashSet::new(),
             generation: 0,
         })
@@ -168,6 +171,18 @@ fn shared() -> &'static Mutex<Shared> {
 static FOLLOWING: AtomicBool = AtomicBool::new(false);
 static SNAPSHOT_DIRTY: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Main: one connected editor.
+#[derive(Clone)]
+struct EditorConn {
+    id: u64,
+    name: String,
+    tx: Sender<Msg>,
+    /// The show version it has (`None`: needs a whole snapshot).
+    seq: Option<u64>,
+    /// The cue it has selected.
+    selection: Option<String>,
+}
+
 /// Main: editors' edits merged so far (stamped on snapshots).
 static COLLAB_REV: AtomicU64 = AtomicU64::new(0);
 static NEXT_EDITOR_ID: AtomicU64 = AtomicU64::new(1);
@@ -368,6 +383,64 @@ pub(crate) fn set_status_for(generation: u64, st: SyncStatus) {
 
 /// Build the current snapshot: the workspace (absolute media paths) and the
 /// media it references with size + mtime.
+/// Main: the show versions sent to editors. After a whole snapshot an editor
+/// gets only what changed ([`Msg::Delta`]); one that fell behind or just
+/// joined gets the whole show again.
+#[derive(Default)]
+struct EditorVersions {
+    seq: u64,
+    doc: Option<serde_json::Value>,
+    media: Vec<MediaEntry>,
+}
+
+impl EditorVersions {
+    fn publish(
+        &mut self,
+        editors: &mut Vec<EditorConn>,
+        workspace: String,
+        media: Vec<MediaEntry>,
+        rev: u64,
+    ) {
+        let Ok(doc) = serde_json::from_str::<serde_json::Value>(&workspace) else {
+            return;
+        };
+        let delta = self
+            .doc
+            .as_ref()
+            .map(|old| collab::diff(old, &doc, &HashSet::new()));
+        let media_changed = media != self.media;
+        let changed = delta.as_ref().is_none_or(|d| !d.is_empty()) || media_changed;
+        let prev = self.seq;
+        if changed {
+            self.seq += 1;
+        }
+        let seq = self.seq;
+        let delta_msg = delta.filter(|_| changed).map(|patch| Msg::Delta {
+            seq,
+            prev,
+            patch,
+            media: media_changed.then(|| media.clone()),
+            rev,
+        });
+        editors.retain_mut(|e| {
+            let msg = match (&delta_msg, e.seq) {
+                (_, Some(have)) if have == seq => return true,
+                (Some(d), Some(have)) if have == prev => d.clone(),
+                _ => Msg::Snapshot {
+                    workspace: workspace.clone(),
+                    media: media.clone(),
+                    rev,
+                    seq,
+                },
+            };
+            e.seq = Some(seq);
+            e.tx.send(msg).is_ok()
+        });
+        self.doc = Some(doc);
+        self.media = media;
+    }
+}
+
 fn build_snapshot(state: &AppState) -> Result<(String, Vec<MediaEntry>, u64)> {
     let (json, rev) = {
         let ws = state
@@ -450,6 +523,7 @@ fn run_main(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
         let app = app.clone();
         std::thread::spawn(move || {
             let mut last_beat = Instant::now();
+            let mut editor_versions = EditorVersions::default();
             while alive(generation) {
                 std::thread::sleep(SNAPSHOT_DEBOUNCE);
                 if SNAPSHOT_DIRTY.load(Ordering::SeqCst) {
@@ -462,13 +536,14 @@ fn run_main(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
                         Ok((workspace, media, rev)) => {
                             if let Ok(mut s) = shared().lock() {
                                 s.manifest = media.iter().map(|m| m.path.clone()).collect();
-                                let msg = Msg::Snapshot {
-                                    workspace,
-                                    media,
+                                let full = Msg::Snapshot {
+                                    workspace: workspace.clone(),
+                                    media: media.clone(),
                                     rev,
+                                    seq: 0,
                                 };
-                                s.backups.retain(|tx| tx.send(msg.clone()).is_ok());
-                                s.editors.retain(|(_, _, tx)| tx.send(msg.clone()).is_ok());
+                                s.backups.retain(|tx| tx.send(full.clone()).is_ok());
+                                editor_versions.publish(&mut s.editors, workspace, media, rev);
                             }
                         }
                         Err(e) => log::warn!("[sync] snapshot failed: {e:#}"),
@@ -488,10 +563,9 @@ fn run_main(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
                     last_beat = Instant::now();
                     if let Ok(mut s) = shared().lock() {
                         s.backups.retain(|tx| tx.send(Msg::Heartbeat).is_ok());
-                        s.editors
-                            .retain(|(_, _, tx)| tx.send(Msg::Heartbeat).is_ok());
+                        s.editors.retain(|e| e.tx.send(Msg::Heartbeat).is_ok());
                         let n = s.backups.len();
-                        let editors = s.editors.iter().map(|(_, n, _)| n.clone()).collect();
+                        let editors = s.editors.iter().map(|e| e.name.clone()).collect();
                         drop(s);
                         set_status_for(
                             generation,
@@ -1091,6 +1165,57 @@ fn ensure_active_list(app: &tauri::AppHandle, list_id: uuid::Uuid) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editors_get_one_snapshot_then_deltas_that_rebuild_the_show() {
+        let (tx, rx) = channel();
+        let mut editors = vec![EditorConn {
+            id: 1,
+            name: "Sam".into(),
+            tx,
+            seq: None,
+            selection: None,
+        }];
+        let mut v = EditorVersions::default();
+        let show = |name: &str| {
+            serde_json::json!({ "workspace": { "name": "G" }, "cue_lists": [{ "id": "L", "cues": [
+                { "id": "1", "name": name }, { "id": "2", "name": "big", "notes": "x".repeat(5000) }
+            ] }] })
+            .to_string()
+        };
+        v.publish(&mut editors, show("a"), vec![], 0);
+        let Ok(Msg::Snapshot { workspace, seq, .. }) = rx.try_recv() else {
+            panic!("first a whole snapshot")
+        };
+        let mut doc: serde_json::Value = serde_json::from_str(&workspace).unwrap();
+        // Nothing changed: nothing sent.
+        v.publish(&mut editors, show("a"), vec![], 0);
+        assert!(rx.try_recv().is_err());
+        v.publish(&mut editors, show("b"), vec![], 1);
+        let msg = rx.try_recv().unwrap();
+        let wire = serde_json::to_string(&msg).unwrap();
+        assert!(
+            wire.len() < 1000,
+            "a delta, not the whole show ({} bytes)",
+            wire.len()
+        );
+        let Msg::Delta {
+            prev, patch, rev, ..
+        } = msg
+        else {
+            panic!("then a delta")
+        };
+        assert_eq!((prev, rev), (seq, 1));
+        collab::apply(&mut doc, &patch);
+        assert_eq!(
+            doc,
+            serde_json::from_str::<serde_json::Value>(&show("b")).unwrap()
+        );
+        // An editor that fell behind gets the whole show again.
+        editors[0].seq = None;
+        v.publish(&mut editors, show("c"), vec![], 1);
+        assert!(matches!(rx.try_recv(), Ok(Msg::Snapshot { .. })));
+    }
 
     #[test]
     fn mirror_paths_stay_inside_the_mirror_folder() {

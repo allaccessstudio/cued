@@ -1,8 +1,10 @@
 // Header pill: Main/Backup sync status, with Take control / Follow again.
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { getSyncStatus, syncFollowAgain, syncTakeControl } from "../../lib/commands";
-import type { SyncStatus } from "../../lib/types";
+import { collabSelect, getSyncStatus, syncFollowAgain, syncTakeControl } from "../../lib/commands";
+import type { CollabPeer, SyncStatus } from "../../lib/types";
+import { usePresenceStore } from "../../stores/presenceStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { syncDetail, syncPillText, syncTone } from "./syncText";
 
 const TONE: Record<string, string> = {
@@ -21,6 +23,23 @@ export function SyncPill() {
     const un = listen<SyncStatus>("sync-status", (e) => setStatus(e.payload));
     return () => { void un.then((f) => f()); };
   }, []);
+
+  // Live collaboration: show who is on which cue, and share our selection.
+  const editing = status.state === "serving" || status.state === "editing";
+  useEffect(() => {
+    const un = listen<CollabPeer[]>("collab-presence", (e) => usePresenceStore.getState().setPeers(e.payload));
+    return () => { void un.then((f) => f()); };
+  }, []);
+  useEffect(() => {
+    if (!editing) {
+      usePresenceStore.getState().setPeers([]);
+      return;
+    }
+    collabSelect(useWorkspaceStore.getState().selectedCueId).catch(() => {});
+    return useWorkspaceStore.subscribe((s, prev) => {
+      if (s.selectedCueId !== prev.selectedCueId) collabSelect(s.selectedCueId).catch(() => {});
+    });
+  }, [editing]);
 
   const text = syncPillText(status);
   if (!text) return null;

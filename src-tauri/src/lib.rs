@@ -87,7 +87,8 @@ use commands::{
     preflight_cmds::{check_workspace, relink_media},
     recovery_cmds::{check_recovery, discard_recovery, restore_recovery},
     sync_cmds::{
-        get_sync_config, get_sync_status, set_sync_config, sync_follow_again, sync_take_control,
+        collab_select, get_sync_config, get_sync_status, set_sync_config, sync_follow_again,
+        sync_take_control,
     },
     timecode_cmds::{
         get_cue_tc_trigger, get_cuelist_tc_config, get_tc_config, get_tc_position,
@@ -683,6 +684,7 @@ pub fn run() {
             remote_urls,
             set_sync_config,
             get_sync_status,
+            collab_select,
             sync_take_control,
             sync_follow_again,
             load_cue_to_time,

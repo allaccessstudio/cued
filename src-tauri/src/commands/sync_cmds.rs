@@ -33,3 +33,10 @@ pub fn sync_take_control() {
 pub fn sync_follow_again(app_handle: tauri::AppHandle) {
     sync::configure(&app_handle, crate::machine_config::load_sync());
 }
+
+/// The operator's selected cue changed: shown to the other people editing
+/// (main and editors only; otherwise does nothing).
+#[tauri::command]
+pub fn collab_select(app: tauri::AppHandle, cue_id: Option<String>) {
+    crate::sync::editor::set_selection(&app, cue_id);
+}

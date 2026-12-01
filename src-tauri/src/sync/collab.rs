@@ -12,8 +12,11 @@
 //!   section; cue-list settings (name, triggers, flags) per list.
 //!
 //! The main merges each edit into its current show, so two people editing
-//! different cues never overwrite each other. When two people change the
-//! *same* cue at once, the edit that reaches the main last wins.
+//! different cues never overwrite each other. A changed cue (or section)
+//! travels with the version it was changed from, so the main can merge
+//! property by property ([`merge3`]): one person retiming a cue while another
+//! renames it keeps both. Only when two people change the *same property* at
+//! once does the edit that reaches the main last win.
 //!
 //! The playhead and the active cue list are per computer and never travel.
 //!
@@ -43,6 +46,9 @@ pub struct EditPatch {
     /// `workspace` carries only `{ "name": … }`.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub top: Map<String, Value>,
+    /// The versions those sections were changed from (for merging).
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub top_base: Map<String, Value>,
     /// Per cue list changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lists: Vec<ListPatch>,
@@ -65,6 +71,12 @@ pub struct ListPatch {
     /// Changed or new top-level cues, whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cues_set: Vec<Value>,
+    /// For changed (not new) cues: the version they were changed from, by id.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub cues_base: Map<String, Value>,
+    /// For changed list settings: the values they were changed from.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub fields_base: Map<String, Value>,
     /// Removed top-level cue ids.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cues_removed: Vec<String>,
@@ -169,6 +181,9 @@ pub fn diff(base: &Value, local: &Value, skip: &HashSet<String>) -> EditPatch {
             patch
                 .top
                 .insert(k.clone(), lv.cloned().unwrap_or(Value::Null));
+            if let Some(bv) = bv {
+                patch.top_base.insert(k.clone(), bv.clone());
+            }
         }
     }
 
@@ -227,6 +242,9 @@ fn diff_list(id: &str, old: &Value, new: &Value, skip: &HashSet<String>) -> List
         if o.get(k) != n.get(k) {
             lp.fields
                 .insert(k.clone(), n.get(k).cloned().unwrap_or(Value::Null));
+            if let Some(ov) = o.get(k) {
+                lp.fields_base.insert(k.clone(), ov.clone());
+            }
         }
     }
 
@@ -241,8 +259,13 @@ fn diff_list(id: &str, old: &Value, new: &Value, skip: &HashSet<String>) -> List
         if skip.contains(cid) {
             continue;
         }
-        if old_cues.get(cid) != Some(&cue) {
-            lp.cues_set.push(cue.clone());
+        match old_cues.get(cid) {
+            Some(old) if *old == cue => {}
+            Some(old) => {
+                lp.cues_set.push(cue.clone());
+                lp.cues_base.insert(cid.to_string(), (*old).clone());
+            }
+            None => lp.cues_set.push(cue.clone()),
         }
     }
     let new_set: HashSet<&str> = new_ids.iter().copied().collect();
@@ -276,7 +299,11 @@ pub fn apply(doc: &mut Value, patch: &EditPatch) {
         if LOCAL_TOP_KEYS.contains(&k.as_str()) {
             continue;
         }
-        root.insert(k.clone(), v.clone());
+        let merged = match (patch.top_base.get(k), root.get(k)) {
+            (Some(base), Some(cur)) => merge3(base, v, cur),
+            _ => v.clone(),
+        };
+        root.insert(k.clone(), merged);
     }
 
     let lists = root
@@ -312,7 +339,11 @@ fn apply_list(list: &mut Value, lp: &ListPatch) {
     };
     for (k, v) in &lp.fields {
         if !LOCAL_LIST_KEYS.contains(&k.as_str()) {
-            obj.insert(k.clone(), v.clone());
+            let merged = match (lp.fields_base.get(k), obj.get(k)) {
+                (Some(base), Some(cur)) => merge3(base, v, cur),
+                _ => v.clone(),
+            };
+            obj.insert(k.clone(), merged);
         }
     }
     let cues = obj
@@ -331,7 +362,12 @@ fn apply_list(list: &mut Value, lp: &ListPatch) {
     for cue in &lp.cues_set {
         let Some(cid) = id_of(cue) else { continue };
         match cues.iter().position(|c| id_of(c) == Some(cid)) {
-            Some(i) => cues[i] = cue.clone(),
+            Some(i) => {
+                cues[i] = match lp.cues_base.get(cid) {
+                    Some(base) => merge3(base, cue, &cues[i]),
+                    None => cue.clone(),
+                }
+            }
             None => cues.push(cue.clone()),
         }
     }
@@ -371,6 +407,91 @@ fn apply_list(list: &mut Value, lp: &ListPatch) {
         out.extend(rest);
         *cues = out.into_iter().filter_map(|i| by_id.remove(&i)).collect();
     }
+}
+
+/// Three-way merge: `theirs` and `current` both started from `base`. Each
+/// property takes whichever side changed it; when both changed the same
+/// property, objects merge deeper, arrays of things with ids merge by id, and
+/// otherwise `theirs` (the edit arriving now) wins.
+pub fn merge3(base: &Value, theirs: &Value, current: &Value) -> Value {
+    if theirs == base {
+        return current.clone();
+    }
+    if current == base || current == theirs {
+        return theirs.clone();
+    }
+    match (base, theirs, current) {
+        (Value::Object(b), Value::Object(t), Value::Object(c)) => {
+            let mut out = Map::new();
+            // Keep `theirs`' key order, then keys only the current side has.
+            for (k, tv) in t {
+                let merged = match (b.get(k), c.get(k)) {
+                    (Some(bv), Some(cv)) => merge3(bv, tv, cv),
+                    // Removed on the current side and untouched by them: stays removed.
+                    (Some(bv), None) if bv == tv => continue,
+                    _ => tv.clone(),
+                };
+                out.insert(k.clone(), merged);
+            }
+            for (k, cv) in c {
+                if t.contains_key(k) {
+                    continue;
+                }
+                match b.get(k) {
+                    // They removed it and the current side did not change it.
+                    Some(bv) if bv == cv => {}
+                    _ => {
+                        out.insert(k.clone(), cv.clone());
+                    }
+                }
+            }
+            Value::Object(out)
+        }
+        (Value::Array(b), Value::Array(t), Value::Array(c))
+            if [b, t, c]
+                .iter()
+                .all(|a| a.iter().all(|v| id_of(v).is_some())) =>
+        {
+            merge_by_id(b, t, c)
+        }
+        _ => theirs.clone(),
+    }
+}
+
+fn merge_by_id(base: &[Value], theirs: &[Value], current: &[Value]) -> Value {
+    let index = |a: &[Value]| -> HashMap<String, Value> {
+        a.iter()
+            .filter_map(|v| id_of(v).map(|i| (i.to_string(), v.clone())))
+            .collect()
+    };
+    let (b, t, c) = (index(base), index(theirs), index(current));
+    let ids =
+        |a: &[Value]| -> Vec<String> { a.iter().filter_map(id_of).map(String::from).collect() };
+    let (bo, to, co) = (ids(base), ids(theirs), ids(current));
+    // Order: theirs if they reordered, else the current one; then the rest.
+    let mut order: Vec<String> = if to != bo { to.clone() } else { co.clone() };
+    for id in co.iter().chain(to.iter()) {
+        if !order.contains(id) {
+            order.push(id.clone());
+        }
+    }
+    let mut out = Vec::new();
+    for id in order {
+        let item = match (b.get(&id), t.get(&id), c.get(&id)) {
+            (Some(bv), Some(tv), Some(cv)) => merge3(bv, tv, cv),
+            // Removed by them; keep only if the current side changed it.
+            (Some(bv), None, Some(cv)) if bv != cv => cv.clone(),
+            (Some(_), None, Some(_)) => continue,
+            // Removed on the current side; keep only if they changed it.
+            (Some(bv), Some(tv), None) if bv != tv => tv.clone(),
+            (Some(_), Some(_), None) => continue,
+            (None, Some(tv), Some(cv)) => merge3(&Value::Null, tv, cv),
+            (None, Some(v), None) | (None, None, Some(v)) => v.clone(),
+            _ => continue,
+        };
+        out.push(item);
+    }
+    Value::Array(out)
 }
 
 #[cfg(test)]
@@ -424,6 +545,58 @@ mod tests {
         apply(&mut main, &pa);
         apply(&mut main, &pb);
         assert_eq!(names(&main), ["1:A!", "2:B!"]);
+    }
+
+    #[test]
+    fn same_cue_different_properties_both_survive() {
+        let base = show(json!([{ "id": "1", "name": "a", "level": 0, "pre_wait": 0 }]));
+        let mut x = base.clone();
+        x["cue_lists"][0]["cues"][0]["name"] = json!("renamed");
+        let mut y = base.clone();
+        y["cue_lists"][0]["cues"][0]["level"] = json!(-6);
+        let mut main = base.clone();
+        apply(&mut main, &diff(&base, &x, &HashSet::new()));
+        apply(&mut main, &diff(&base, &y, &HashSet::new()));
+        assert_eq!(
+            main["cue_lists"][0]["cues"][0],
+            json!({ "id": "1", "name": "renamed", "level": -6, "pre_wait": 0 })
+        );
+    }
+
+    #[test]
+    fn group_children_merge_by_id() {
+        let kid = |id: &str, n: &str| json!({ "id": id, "name": n });
+        let base =
+            show(json!([{ "id": "G", "name": "g", "children": [kid("a", "a"), kid("b", "b")] }]));
+        // One renames child a; the other adds child c and renames b.
+        let mut x = base.clone();
+        x["cue_lists"][0]["cues"][0]["children"][0]["name"] = json!("A");
+        let mut y = base.clone();
+        y["cue_lists"][0]["cues"][0]["children"][1]["name"] = json!("B");
+        y["cue_lists"][0]["cues"][0]["children"]
+            .as_array_mut()
+            .unwrap()
+            .push(kid("c", "c"));
+        let mut main = base.clone();
+        apply(&mut main, &diff(&base, &x, &HashSet::new()));
+        apply(&mut main, &diff(&base, &y, &HashSet::new()));
+        assert_eq!(
+            main["cue_lists"][0]["cues"][0]["children"],
+            json!([kid("a", "A"), kid("b", "B"), kid("c", "c")])
+        );
+    }
+
+    #[test]
+    fn settings_merge_per_property() {
+        let base = show(json!([]));
+        let mut x = base.clone();
+        x["preferences"] = json!({ "a": 1, "b": 2 });
+        let mut y = base.clone();
+        y["preferences"] = json!({ "a": 5 });
+        let mut main = base.clone();
+        apply(&mut main, &diff(&base, &x, &HashSet::new()));
+        apply(&mut main, &diff(&base, &y, &HashSet::new()));
+        assert_eq!(main["preferences"], json!({ "a": 5, "b": 2 }));
     }
 
     #[test]

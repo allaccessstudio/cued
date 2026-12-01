@@ -637,3 +637,7 @@ export const restartPlugins = () => invoke<unknown>("restart_plugins");
 /** Open an insert's own editor window (shown by the plug-in helper). */
 export const openInsertEditor = (target: InsertTarget, slot: number) =>
   invoke<void>("open_insert_editor", { target, slot });
+
+/** Tell the other people editing which cue is selected here (main/editor only). */
+export const collabSelect = (cueId: string | null): Promise<void> =>
+  invoke("collab_select", { cueId });

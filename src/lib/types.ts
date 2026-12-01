@@ -1194,6 +1194,12 @@ export interface SyncConfig {
   passcode: string;
 }
 
+/** Someone else editing the show, and the cue they have selected (`collab-presence`). */
+export interface CollabPeer {
+  name: string;
+  cue: string | null;
+}
+
 /** Main/Backup sync status (pushed as `sync-status`). */
 export type SyncStatus =
   | { state: "off" }

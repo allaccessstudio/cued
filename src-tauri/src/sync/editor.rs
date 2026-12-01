@@ -25,14 +25,15 @@ use std::time::Duration;
 
 use anyhow::{bail, Result};
 use serde_json::Value;
-use tauri::{Listener, Manager};
+use tauri::{Emitter, Listener, Manager};
 
 use super::collab::{self, EditPatch};
-use super::protocol::{read_frame, write_frame, Frame, MediaEntry, Msg, Uploaded};
+use super::protocol::{read_frame, write_frame, Frame, MediaEntry, Msg, Peer, Uploaded};
 use super::reconcile::{self, Held};
 use super::{
-    alive, connect, file_worker, files_needed, load_index, mirror_path, save_index, set_status_for,
-    shared, SyncConfig, SyncStatus, COLLAB_REV, MAIN_TIMEOUT, NEXT_EDITOR_ID, SNAPSHOT_DIRTY,
+    alive, connect, file_worker, files_needed, load_index, machine_name, mirror_path, save_index,
+    set_status_for, shared, EditorConn, SyncConfig, SyncStatus, COLLAB_REV, MAIN_TIMEOUT,
+    NEXT_EDITOR_ID, SNAPSHOT_DIRTY,
 };
 use crate::state::app_state::AppState;
 
@@ -80,27 +81,53 @@ pub fn upload_dest(root: &Path, editor: &str, their_path: &str, size: u64) -> Pa
     mirror_path(&folder, &format!("{h:08x}-{name}"))
 }
 
-/// Tell every editor who else is there, and update the main's status.
-fn announce_peers(generation: u64) {
+/// Everyone editing and the cue each has selected, the main included.
+fn everyone() -> Vec<Peer> {
+    let Ok(s) = shared().lock() else {
+        return Vec::new();
+    };
+    let mut all = vec![Peer {
+        name: machine_name(),
+        cue: s.main_selection.clone(),
+    }];
+    all.extend(s.editors.iter().map(|e| Peer {
+        name: e.name.clone(),
+        cue: e.selection.clone(),
+    }));
+    all
+}
+
+/// Tell every editor who else is there (and where), tell the main's own
+/// interface, and update the main's status.
+pub(crate) fn announce_peers(app: &tauri::AppHandle, generation: u64) {
+    let peers = everyone();
     let Ok(s) = shared().lock() else { return };
-    let all: Vec<(u64, String, Sender<Msg>)> = s.editors.clone();
+    let editors: Vec<EditorConn> = s.editors.clone();
     let backups = s.backups.len();
     drop(s);
-    for (id, _, tx) in &all {
-        let names = all
+    for (i, e) in editors.iter().enumerate() {
+        // Index 0 is the main; editor i is at i + 1.
+        let others = peers
             .iter()
-            .filter(|(o, _, _)| o != id)
-            .map(|(_, n, _)| n.clone())
+            .enumerate()
+            .filter(|(k, _)| *k != i + 1)
+            .map(|(_, p)| p.clone())
             .collect();
-        let _ = tx.send(Msg::Peers { names });
+        let _ = e.tx.send(Msg::Peers { peers: others });
     }
+    emit_presence(app, peers.into_iter().skip(1).collect());
     set_status_for(
         generation,
         SyncStatus::Serving {
             backups,
-            editors: all.into_iter().map(|(_, n, _)| n).collect(),
+            editors: editors.into_iter().map(|e| e.name).collect(),
         },
     );
+}
+
+/// Tell this computer's interface who else is editing which cue.
+fn emit_presence(app: &tauri::AppHandle, peers: Vec<Peer>) {
+    let _ = app.emit("collab-presence", peers);
 }
 
 /// Main: serve one editor's `edit` connection until it closes.
@@ -119,10 +146,16 @@ pub(crate) fn serve_editor(
     let id = NEXT_EDITOR_ID.fetch_add(1, Ordering::SeqCst);
     let (tx, rx) = channel::<Msg>();
     if let Ok(mut s) = shared().lock() {
-        s.editors.push((id, name.clone(), tx.clone()));
+        s.editors.push(EditorConn {
+            id,
+            name: name.clone(),
+            tx: tx.clone(),
+            seq: None,
+            selection: None,
+        });
     }
     log::info!("[collab] {name} joined");
-    announce_peers(generation);
+    announce_peers(&app, generation);
     SNAPSHOT_DIRTY.store(true, Ordering::SeqCst);
 
     let writer_thread = std::thread::spawn(move || {
@@ -133,14 +166,14 @@ pub(crate) fn serve_editor(
         }
     });
 
-    let result = editor_reader(&app, &mut reader, &tx, &name, generation);
+    let result = editor_reader(&app, &mut reader, &tx, id, &name, generation);
     if let Ok(mut s) = shared().lock() {
-        s.editors.retain(|(i, _, _)| *i != id);
+        s.editors.retain(|e| e.id != id);
     }
     drop(tx);
     let _ = writer_thread.join();
     log::info!("[collab] {name} left");
-    announce_peers(generation);
+    announce_peers(&app, generation);
     result
 }
 
@@ -148,6 +181,7 @@ fn editor_reader(
     app: &tauri::AppHandle,
     reader: &mut BufReader<TcpStream>,
     tx: &Sender<Msg>,
+    id: u64,
     name: &str,
     generation: u64,
 ) -> Result<()> {
@@ -206,6 +240,22 @@ fn editor_reader(
                     .collect();
                 let _ = tx.send(Msg::EditApplied { seq, rev, uploads });
             }
+            Frame::Msg(Msg::NeedSnapshot) => {
+                if let Ok(mut s) = shared().lock() {
+                    if let Some(e) = s.editors.iter_mut().find(|e| e.id == id) {
+                        e.seq = None;
+                    }
+                }
+                SNAPSHOT_DIRTY.store(true, Ordering::SeqCst);
+            }
+            Frame::Msg(Msg::Select { cue }) => {
+                if let Ok(mut s) = shared().lock() {
+                    if let Some(e) = s.editors.iter_mut().find(|e| e.id == id) {
+                        e.selection = cue;
+                    }
+                }
+                announce_peers(app, generation);
+            }
             _ => bail!("unexpected message from editor"),
         }
     }
@@ -246,6 +296,43 @@ fn receive_file(reader: &mut BufReader<TcpStream>, dest: &Path, size: u64) -> Re
 // Editor side
 // ---------------------------------------------------------------------------
 
+/// Editor: the link to the main, for messages from outside the sync thread.
+fn editor_link() -> &'static Mutex<Option<Sender<Out>>> {
+    static L: std::sync::OnceLock<Mutex<Option<Sender<Out>>>> = std::sync::OnceLock::new();
+    L.get_or_init(|| Mutex::new(None))
+}
+
+/// The cue selected on this computer (sent again after a reconnect).
+fn local_selection() -> &'static Mutex<Option<String>> {
+    static S: std::sync::OnceLock<Mutex<Option<String>>> = std::sync::OnceLock::new();
+    S.get_or_init(|| Mutex::new(None))
+}
+
+/// The operator selected a cue (or nothing): tell the others, so they can see
+/// who is working where. Does nothing unless this computer is a main or an
+/// editor.
+pub fn set_selection(app: &tauri::AppHandle, cue: Option<String>) {
+    if let Ok(mut s) = local_selection().lock() {
+        if *s == cue {
+            return;
+        }
+        *s = cue.clone();
+    }
+    let link = editor_link().lock().ok().and_then(|l| l.clone());
+    if let Some(out) = link {
+        let _ = out.send(Out::Msg(Msg::Select { cue }));
+        return;
+    }
+    let generation = match shared().lock() {
+        Ok(mut s) if s.config.role == super::Role::Main => {
+            s.main_selection = cue;
+            s.generation
+        }
+        _ => return,
+    };
+    announce_peers(app, generation);
+}
+
 /// Folder where an editor keeps copies of the main's media.
 pub fn editor_mirror_root() -> PathBuf {
     crate::machine_config::config_base_dir()
@@ -285,6 +372,10 @@ struct EditorState {
     out: Option<Sender<Out>>,
     /// Others editing (for the status).
     others: Vec<String>,
+    /// The main's show as last received (the main's own paths), and its
+    /// version — deltas build on it.
+    main_doc: Option<Value>,
+    main_seq: Option<u64>,
     /// Changes made here for a show the main no longer had open (it
     /// restarted, or opened another show): sent when it has that show again.
     /// With the ids of the lists that show had.
@@ -473,10 +564,27 @@ pub(crate) fn run_editor(app: tauri::AppHandle, config: SyncConfig, generation: 
                     uploads: p.uploads.clone(),
                 }));
             }
+            if let Ok(mut l) = editor_link().lock() {
+                *l = Some(out_tx.clone());
+            }
             e.out = Some(out_tx);
             set_status_for(generation, editor_status(&e, &label, 0));
         }
 
+        let request_media = |media: &[MediaEntry]| {
+            let need = files_needed(&root, &load_index(&root), media);
+            if !need.is_empty() {
+                files_pending.fetch_add(need.len() as u64, Ordering::SeqCst);
+                let _ = req_tx.send(need);
+            }
+        };
+        if let Ok(e) = es.lock() {
+            if let Some(out) = &e.out {
+                let _ = out.send(Out::Msg(Msg::Select {
+                    cue: local_selection().lock().ok().and_then(|s| s.clone()),
+                }));
+            }
+        }
         loop {
             if !alive(generation) {
                 break;
@@ -504,14 +612,50 @@ pub(crate) fn run_editor(app: tauri::AppHandle, config: SyncConfig, generation: 
                     workspace,
                     media,
                     rev,
+                    seq,
                 }) => {
-                    let need = files_needed(&root, &load_index(&root), &media);
-                    if !need.is_empty() {
-                        files_pending.fetch_add(need.len() as u64, Ordering::SeqCst);
-                        let _ = req_tx.send(need);
+                    request_media(&media);
+                    let Ok(doc) = serde_json::from_str::<Value>(&workspace) else {
+                        continue;
+                    };
+                    if let Ok(mut e) = es.lock() {
+                        e.main_doc = Some(doc.clone());
+                        e.main_seq = Some(seq);
+                        take_snapshot(&mut e, &state, &app, doc, rev, &root);
+                    }
+                }
+                Frame::Msg(Msg::Delta {
+                    seq,
+                    prev,
+                    patch,
+                    media,
+                    rev,
+                }) => {
+                    if let Some(media) = &media {
+                        request_media(media);
                     }
                     if let Ok(mut e) = es.lock() {
-                        take_snapshot(&mut e, &state, &app, &workspace, rev, &root);
+                        let have = e.main_seq;
+                        let doc = match (&mut e.main_doc, have) {
+                            (Some(doc), Some(have)) if have == prev => {
+                                collab::apply(doc, &patch);
+                                Some(doc.clone())
+                            }
+                            _ => None,
+                        };
+                        match doc {
+                            Some(doc) => {
+                                e.main_seq = Some(seq);
+                                take_snapshot(&mut e, &state, &app, doc, rev, &root);
+                            }
+                            None => {
+                                log::info!("[collab] missed a version of the show; asking for all of it");
+                                e.main_seq = None;
+                                if let Some(out) = &e.out {
+                                    let _ = out.send(Out::Msg(Msg::NeedSnapshot));
+                                }
+                            }
+                        }
                     }
                 }
                 Frame::Msg(Msg::EditApplied { seq, rev, uploads }) => {
@@ -524,10 +668,12 @@ pub(crate) fn run_editor(app: tauri::AppHandle, config: SyncConfig, generation: 
                         }
                     }
                 }
-                Frame::Msg(Msg::Peers { names }) => {
+                Frame::Msg(Msg::Peers { peers }) => {
                     if let Ok(mut e) = es.lock() {
-                        e.others = names;
+                        // The main is listed first; "others" are other editors.
+                        e.others = peers.iter().skip(1).map(|p| p.name.clone()).collect();
                     }
+                    emit_presence(&app, peers);
                 }
                 _ => {}
             }
@@ -540,7 +686,12 @@ pub(crate) fn run_editor(app: tauri::AppHandle, config: SyncConfig, generation: 
         }
         if let Ok(mut e) = es.lock() {
             e.out = None;
+            e.main_seq = None;
         }
+        if let Ok(mut l) = editor_link().lock() {
+            *l = None;
+        }
+        emit_presence(&app, Vec::new());
         let _ = writer_thread.join();
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -553,14 +704,11 @@ fn take_snapshot(
     e: &mut EditorState,
     state: &AppState,
     app: &tauri::AppHandle,
-    workspace: &str,
+    mut doc: Value,
     rev: u64,
     root: &Path,
 ) {
-    let mut doc: Value = match serde_json::from_str(workspace) {
-        Ok(d) => d,
-        Err(err) => return log::warn!("[collab] bad snapshot: {err}"),
-    };
+    let main_form = doc.to_string();
     let snap_lists = list_ids(&doc);
     let same_show = e
         .base
@@ -598,7 +746,7 @@ fn take_snapshot(
 
     if e.base.is_none() {
         // First contact: open the main's show here.
-        super::apply_snapshot(app, workspace, root);
+        super::apply_snapshot(app, &main_form, root);
         e.held.clear();
     } else {
         match reconcile::reconcile(state, app, &doc, &HashSet::new()) {

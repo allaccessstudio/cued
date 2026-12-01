@@ -1,6 +1,7 @@
 // A single row in the cue list table.
 
 import { memo, useState } from "react";
+import { namesOnCue, peerColor, usePresenceStore } from "../../stores/presenceStore";
 import { cueTimeline, timelinePosition } from "../../lib/timeline";
 import { PlayheadIndicator } from "./PlayheadIndicator";
 import { CueTypeIcon, StatusGlyph, ContinueGlyph } from "../icons/CueTypeIcon";
@@ -332,6 +333,7 @@ function CueRowImpl({
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textDecoration: isDisabled ? "line-through" : "none" }}>
                 {cue.name}
               </span>
+              <PresenceTags cueId={cue.id} />
             </span>
           </div>
         );
@@ -505,4 +507,34 @@ function CueRowImpl({
 // Memoized: with stable props from CueListView (all callbacks + gridStyle are
 // stable), a large cue list only re-renders the rows whose data actually
 // changed, instead of all of them on every state/selection change.
+/** Name tags of other people who have this cue selected (live collaboration). */
+function PresenceTags({ cueId }: { cueId: string }) {
+  const names = usePresenceStore((s) => namesOnCue(s.peers, cueId));
+  if (!names) return null;
+  return (
+    <span style={{ display: "inline-flex", gap: 4, flexShrink: 0, marginLeft: "auto" }}>
+      {names.split(", ").map((n) => (
+        <span
+          key={n}
+          title={`${n} has this cue selected`}
+          style={{
+            fontSize: 10,
+            lineHeight: "14px",
+            padding: "0 5px",
+            borderRadius: 7,
+            color: "#0b1220",
+            background: peerColor(n),
+            maxWidth: 110,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {n}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export const CueRow = memo(CueRowImpl);
