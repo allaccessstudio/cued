@@ -125,7 +125,7 @@ pub fn flip_rows(src: &[u8], dst: &mut Vec<u8>, w: u32, h: u32) {
 
 /// Swap R and B in place (RGBA ↔ BGRA).
 pub fn swap_red_blue(px: &mut [u8]) {
-    for p in px.chunks_exact_mut(4) {
+    for p in px.as_chunks_mut::<4>().0 {
         p.swap(0, 2);
     }
 }

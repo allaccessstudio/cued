@@ -141,7 +141,7 @@ impl Drop for NamedMap {
 /// Names in a "SpoutSenderNames" buffer (up to the first empty entry).
 pub(crate) fn read_names(buf: &[u8]) -> BTreeSet<Vec<u8>> {
     let mut out = BTreeSet::new();
-    for entry in buf.chunks_exact(NAME_LEN).take(MAX_SENDERS) {
+    for entry in buf.as_chunks::<NAME_LEN>().0.iter().take(MAX_SENDERS) {
         let end = entry.iter().position(|&b| b == 0).unwrap_or(NAME_LEN - 1);
         if end == 0 {
             break;
@@ -350,7 +350,7 @@ impl super::video_tap::FrameSink for SpoutSender {
     }
 
     fn describe(&self) -> String {
-        format!("Spout sender \"{}\"", self.name)
+        format!("Spout sender \"{}\"", self.name())
     }
 
     fn wants_bgra(&self) -> bool {
