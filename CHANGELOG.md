@@ -18,6 +18,13 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - OSC passcode (`/connect <passcode>`, QLab-compatible).
 - Opt-in MIDI Machine Control transport (Play / Stop / Pause).
 - Wall clock trigger: start a cue at a time of day on chosen weekdays.
+- Network cue TCP text / hex; PJLink projector control.
+- Cue templates per cue type (right-click → Use as Template for New … Cues).
+- Load to Time… for audio, video and MIDI file cues.
+- Phone / tablet remote: a passcode-protected web page with GO, Stop, Pause,
+  the standby cue and its notes, and the cue list.
+- Video colour effects per layer: brightness, contrast, saturation, hue
+  (GPU, live).
 - PowerPoint: import a deck as video cues with transitions and animations
   (rendered by PowerPoint), and a PowerPoint cue that drives a live slide show.
 - Flagged cues, notes editable in the standby area, Paste Cue Properties,

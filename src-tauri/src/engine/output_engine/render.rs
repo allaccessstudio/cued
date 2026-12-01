@@ -47,12 +47,17 @@ struct LayerDraw {
     layer_key: u64,
     opacity: f32,
     blend_mode: i32,
+    /// `u_color`: brightness, contrast, saturation, hue (radians).
+    color: [f32; 4],
     /// `u_layer_xform`: the layer's motion (geometry / path fade), as the
     /// output-UV → layer-UV matrix.
     xform: [f32; 9],
     has_new_frame: bool,
     render_ctx: *mut c_void,
 }
+
+/// `u_color` that leaves a layer unchanged.
+const NO_COLOR: [f32; 4] = [0.0, 1.0, 1.0, 0.0];
 
 /// The GL programs of the layer compositor.
 struct Compositor {
@@ -444,11 +449,11 @@ fn render_thread_main(
             let sflags = unsafe { (lib.mpv_render_context_update)(rc) };
             let s_new_frame = sflags & MPV_RENDER_UPDATE_FRAME != 0;
             let (opacity, _still_animating) = slot::tick_slot(s);
-            let Some((voice, layer_key, blend_mode)) = s
+            let Some((voice, layer_key, blend_mode, color)) = s
                 .state
                 .lock()
                 .ok()
-                .map(|st| (st.voice_id, st.layer_key, st.blend_mode.shader_id()))
+                .map(|st| (st.voice_id, st.layer_key, st.blend_mode.shader_id(), st.color))
             else {
                 continue;
             };
@@ -471,6 +476,7 @@ fn render_thread_main(
                 layer_key,
                 opacity,
                 blend_mode,
+                color,
                 xform,
                 has_new_frame: s_new_frame,
                 render_ctx: rc,
@@ -666,6 +672,7 @@ fn render_thread_main(
                     t.tex,
                     0,
                     1.0,
+                    &NO_COLOR,
                     &motion::IDENTITY_MATRIX,
                     w_px,
                     h_px,
@@ -1045,9 +1052,21 @@ uniform sampler2D u_layer;
 uniform int   u_blend_mode;
 uniform float u_opacity;
 uniform mat3  u_layer_xform;
+uniform vec4  u_color; // brightness, contrast, saturation, hue (radians)
 in vec2 v_uv;
 out vec4 color;
 {}
+// Colour correction (types.rs ColorAdjust::apply is the CPU reference).
+vec3 adjust(vec3 rgb) {{
+    if (u_color == vec4(0.0, 1.0, 1.0, 0.0)) return rgb;
+    const vec3 k = vec3(0.57735027);
+    float cs = cos(u_color.w), sn = sin(u_color.w);
+    rgb = rgb * cs + cross(k, rgb) * sn + k * dot(k, rgb) * (1.0 - cs);
+    float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    rgb = mix(vec3(luma), rgb, u_color.z);
+    rgb = (rgb - 0.5) * u_color.y + 0.5 + u_color.x;
+    return clamp(rgb, 0.0, 1.0);
+}}
 void main() {{
     vec4 b = texture(u_backdrop, v_uv);
     // Layer motion (motion.rs): where in the layer this output pixel comes
@@ -1055,6 +1074,7 @@ void main() {{
     vec2 luv = (u_layer_xform * vec3(v_uv, 1.0)).xy;
     bool inside = all(greaterThanEqual(luv, vec2(0.0))) && all(lessThanEqual(luv, vec2(1.0)));
     vec4 s = inside ? texture(u_layer, luv) : vec4(0.0);
+    s.rgb = adjust(s.rgb);
     float sa = clamp(s.a * u_opacity, 0.0, 1.0);
     float ao = sa + b.a * (1.0 - sa);
     vec3 rgb = vec3(0.0);
@@ -1146,6 +1166,7 @@ fn draw_composite_pass(
     layer_tex: glow::Texture,
     blend_mode: i32,
     opacity: f32,
+    color: &[f32; 4],
     layer_xform: &[f32; 9],
     w: u32,
     h: u32,
@@ -1174,6 +1195,9 @@ fn draw_composite_pass(
         }
         if let Some(loc) = gl.get_uniform_location(program, "u_layer_xform") {
             gl.uniform_matrix_3_f32_slice(Some(&loc), false, layer_xform);
+        }
+        if let Some(loc) = gl.get_uniform_location(program, "u_color") {
+            gl.uniform_4_f32_slice(Some(&loc), color);
         }
         gl.bind_vertex_array(Some(vao));
         gl.draw_arrays(glow::TRIANGLES, 0, 3);
@@ -1231,6 +1255,7 @@ fn composite_stack(
             layer_t.tex,
             l.blend_mode,
             l.opacity,
+            &l.color,
             &l.xform,
             targets.w,
             targets.h,

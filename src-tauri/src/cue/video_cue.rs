@@ -1237,6 +1237,7 @@ mod tests {
             layer: Some(3),
             opacity: 0.5,
             blend_mode: BlendMode::Multiply,
+            ..Default::default()
         };
 
         let json = cue.serialize();

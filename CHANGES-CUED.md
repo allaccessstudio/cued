@@ -357,3 +357,20 @@ example; Test send shows the projector's reply; failures raise a warning).
   wall-clock trigger, and the import report flags each QLab cue that had one
   so it can be set again.
 - The new UI hasn't been clicked through in a running desktop build yet.
+
+## Matching QLab 5 — round 2
+
+- **Network cue over TCP** (text or hex bytes), sent off the GO path with a 3 s
+  timeout, like QLab's TCP network messages.
+- **Cue templates:** right-click a cue → *Use as Template for New … Cues*. New cues
+  of that type start with its settings; name, number, notes, media file and
+  targets are never copied. Templates are saved in the workspace.
+- **Load to Time…:** park an audio, video or MIDI file cue paused at a point
+  (`83`, `1:23.5`, `0:01:23`), then Resume plays from there.
+- **Phone / tablet remote** (Preferences → Network → Phone remote): a small web
+  page served by Cued itself, with no app to install. Passcode required; five
+  wrong guesses lock an address out for 30 s. It is plain HTTP, so use it on the
+  show network only.
+- **Video colour effects:** brightness, contrast, saturation and hue per visual
+  cue (Layer tab), applied in the compositor's GPU pass and live while playing.
+  Checked against a CPU reference on a real output window.

@@ -192,6 +192,8 @@ pub(super) struct SlotState {
     /// sequence breaks ties (newest on top).  See [`resolve_layer_key`].
     pub layer_key: u64,
     pub blend_mode: BlendMode,
+    /// Colour adjustment for the compositor (`ColorAdjust::shader_params`).
+    pub color: [f32; 4],
     /// The cue's base opacity; the animation multiplies against it.
     pub base_opacity: f32,
     /// Runtime opacity animation (0 → base on reveal, → 0 on stop).
@@ -251,6 +253,7 @@ impl SlotState {
             crop_applied: true,
             layer_key: 0,
             blend_mode: BlendMode::Normal,
+            color: super::types::ColorAdjust::default().shader_params(),
             base_opacity: 1.0,
             anim: OpacityAnim::resting(0.0),
             pending_reveal: None,
@@ -594,6 +597,7 @@ pub(super) fn load_into_slot(slot: &Arc<VideoSlot>, load: SlotLoad) {
         st.crop_applied = !load.geometry.has_crop();
         st.layer_key = resolve_layer_key(load.layer_style.layer, seq);
         st.blend_mode = load.layer_style.blend_mode;
+        st.color = load.layer_style.color.shader_params();
         st.base_opacity = load.layer_style.opacity.clamp(0.0, 1.0) as f32;
         st.pending_unload = false;
         st.clear_motion();
@@ -1124,6 +1128,7 @@ pub(super) fn dissolve_of(slot: &Arc<VideoSlot>, now: Instant) -> Option<(Vec<Vo
 pub(super) fn set_layer_style(slot: &Arc<VideoSlot>, style: &LayerStyle) {
     if let Ok(mut st) = slot.state.lock() {
         st.blend_mode = style.blend_mode;
+        st.color = style.color.shader_params();
         let new_base = style.opacity.clamp(0.0, 1.0) as f32;
         // Re-key only the explicit band; the sequence part is kept so the
         // stacking among same-layer content is stable.

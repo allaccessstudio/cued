@@ -736,6 +736,10 @@ impl OutputEngine {
     pub fn set_layer_props(&self, voice_id: VoiceId, style: &LayerStyle) {
         if let Some(slot) = output::slot_for_voice(voice_id) {
             slot::set_layer_style(&slot, style);
+            // Redraw now so a paused frame or still image shows the edit.
+            for o in output::all_outputs() {
+                o.mark_overlay_dirty();
+            }
         }
     }
 

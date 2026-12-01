@@ -353,7 +353,23 @@ export interface LayerStyle {
   /** Base opacity 0.0–1.0. */
   opacity: number;
   blend_mode: BlendMode;
+  /** Colour correction; absent = unchanged. */
+  color?: ColorAdjust;
 }
+
+/** Per-layer colour correction (applied on the GPU before blending). */
+export interface ColorAdjust {
+  /** −1 … 1, 0 = unchanged. */
+  brightness: number;
+  /** 0 … 2, 1 = unchanged. */
+  contrast: number;
+  /** 0 (greyscale) … 2, 1 = unchanged. */
+  saturation: number;
+  /** Degrees −180 … 180, 0 = unchanged. */
+  hue: number;
+}
+
+export const DEFAULT_COLOR_ADJUST: ColorAdjust = { brightness: 0, contrast: 1, saturation: 1, hue: 0 };
 
 /** Default compositing (automatic layer, fully opaque, normal blending). */
 export const DEFAULT_LAYER_STYLE: LayerStyle = {

@@ -2,8 +2,8 @@
 // plays on and how it composites with the other layers there — stacking
 // order, opacity, blend mode.
 
-import type { BlendMode, CameraCueData, ImageCueData, LayerStyle, VideoCueData } from "../../lib/types";
-import { DEFAULT_LAYER_STYLE } from "../../lib/types";
+import type { BlendMode, ColorAdjust, CameraCueData, ImageCueData, LayerStyle, VideoCueData } from "../../lib/types";
+import { DEFAULT_COLOR_ADJUST, DEFAULT_LAYER_STYLE } from "../../lib/types";
 import { NumberInput, Section, SliderRow, ToggleRow, inputStyle } from "./Field";
 import { Select } from "../common/Select";
 import { OutputPicker } from "./OutputPicker";
@@ -35,8 +35,12 @@ export function LayerTab({
   const layerStyle: LayerStyle = cue.layer_style ?? DEFAULT_LAYER_STYLE;
   const patch = (partial: Partial<LayerStyle>) =>
     onSave({ layer_style: { ...layerStyle, ...partial } });
+  const color: ColorAdjust = { ...DEFAULT_COLOR_ADJUST, ...layerStyle.color };
+  const patchColor = (partial: Partial<ColorAdjust>) => patch({ color: { ...color, ...partial } });
+  const colorChanged = JSON.stringify(color) !== JSON.stringify(DEFAULT_COLOR_ADJUST);
 
   return (
+    <>
     <Section
       title="Compositing"
       hint="Visual cues stack as layers on the output; changes apply live."
@@ -84,5 +88,19 @@ export function LayerTab({
         </Select>
       </div>
     </Section>
+    <Section title="Color" hint="Adjusts this layer on the output before blending; changes apply live.">
+      <SliderRow label="Brightness" value={color.brightness} min={-1} max={1} step={0.01}
+        format={(v) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}`} onChange={(v) => patchColor({ brightness: v })} />
+      <SliderRow label="Contrast" value={color.contrast} min={0} max={2} step={0.01}
+        format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => patchColor({ contrast: v })} />
+      <SliderRow label="Saturation" value={color.saturation} min={0} max={2} step={0.01}
+        format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => patchColor({ saturation: v })} />
+      <SliderRow label="Hue" value={color.hue} min={-180} max={180} step={1}
+        format={(v) => `${Math.round(v)}°`} onChange={(v) => patchColor({ hue: v })} />
+      <button className="cued-quick" disabled={!colorChanged} onClick={() => patch({ color: undefined })}>
+        Reset color
+      </button>
+    </Section>
+    </>
   );
 }

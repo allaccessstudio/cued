@@ -42,6 +42,7 @@ export function MediaThumbnail({
 
   return (
     <div
+      className="cued-media-thumb"
       style={{
         marginBottom: 10,
         borderRadius: 4,

@@ -215,6 +215,9 @@ pub struct LayerStyle {
     /// How the cue's pixels combine with the layers below.
     #[serde(default)]
     pub blend_mode: super::blend::BlendMode,
+    /// Colour adjustments applied to the layer before it is blended.
+    #[serde(default, skip_serializing_if = "ColorAdjust::is_identity")]
+    pub color: ColorAdjust,
 }
 
 impl Default for LayerStyle {
@@ -223,7 +226,111 @@ impl Default for LayerStyle {
             layer: None,
             opacity: 1.0,
             blend_mode: super::blend::BlendMode::Normal,
+            color: ColorAdjust::default(),
         }
+    }
+}
+
+/// Per-layer colour correction (video effects), applied in the compositor's
+/// GPU pass: hue rotation, then saturation, contrast and brightness.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ColorAdjust {
+    /// Added to every channel, −1.0 … 1.0 (0 = unchanged).
+    #[serde(default)]
+    pub brightness: f64,
+    /// Around mid-grey, 0.0 … 2.0 (1 = unchanged).
+    #[serde(default = "one")]
+    pub contrast: f64,
+    /// 0.0 (greyscale) … 2.0 (1 = unchanged).
+    #[serde(default = "one")]
+    pub saturation: f64,
+    /// Hue rotation in degrees, −180 … 180 (0 = unchanged).
+    #[serde(default)]
+    pub hue: f64,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+impl Default for ColorAdjust {
+    fn default() -> Self {
+        Self { brightness: 0.0, contrast: 1.0, saturation: 1.0, hue: 0.0 }
+    }
+}
+
+impl ColorAdjust {
+    /// `true` when it changes nothing.
+    pub fn is_identity(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Clamped values for the shader: `[brightness, contrast, saturation,
+    /// hue in radians]`.
+    pub fn shader_params(&self) -> [f32; 4] {
+        let f = |v: f64, lo: f64, hi: f64, d: f64| if v.is_finite() { v.clamp(lo, hi) } else { d } as f32;
+        [
+            f(self.brightness, -1.0, 1.0, 0.0),
+            f(self.contrast, 0.0, 2.0, 1.0),
+            f(self.saturation, 0.0, 2.0, 1.0),
+            f(self.hue, -180.0, 180.0, 0.0).to_radians(),
+        ]
+    }
+
+    /// CPU reference of the shader maths (straight RGB, 0–1), for tests and
+    /// thumbnails.
+    pub fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let [b, c, s, h] = self.shader_params();
+        let k = 1.0f32 / 3.0f32.sqrt();
+        let (sn, cs) = h.sin_cos();
+        let dot = k * (rgb[0] + rgb[1] + rgb[2]);
+        let cross = [k * (rgb[2] - rgb[1]), k * (rgb[0] - rgb[2]), k * (rgb[1] - rgb[0])];
+        let mut v = [0.0f32; 3];
+        for i in 0..3 {
+            v[i] = rgb[i] * cs + cross[i] * sn + k * dot * (1.0 - cs);
+        }
+        let luma = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+        for x in &mut v {
+            *x = luma + (*x - luma) * s;
+            *x = (*x - 0.5) * c + 0.5 + b;
+            *x = x.clamp(0.0, 1.0);
+        }
+        v
+    }
+}
+
+#[cfg(test)]
+mod color_adjust_tests {
+    use super::*;
+
+    fn close(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3)
+    }
+
+    #[test]
+    fn identity_changes_nothing_and_is_not_saved() {
+        let c = ColorAdjust::default();
+        assert!(close(c.apply([0.2, 0.5, 0.9]), [0.2, 0.5, 0.9]));
+        let json = serde_json::to_value(LayerStyle::default()).unwrap();
+        assert!(json.get("color").is_none());
+        let old: LayerStyle = serde_json::from_str(r#"{"opacity":1.0,"blend_mode":"normal"}"#).unwrap();
+        assert!(old.color.is_identity());
+    }
+
+    #[test]
+    fn saturation_zero_is_greyscale_and_hue_120_cycles_primaries() {
+        let grey = ColorAdjust { saturation: 0.0, ..Default::default() }.apply([1.0, 0.0, 0.0]);
+        assert!((grey[0] - grey[1]).abs() < 1e-4 && (grey[1] - grey[2]).abs() < 1e-4);
+        let rot = ColorAdjust { hue: 120.0, ..Default::default() }.apply([1.0, 0.0, 0.0]);
+        assert!(close(rot, [0.0, 1.0, 0.0]), "{rot:?}");
+    }
+
+    #[test]
+    fn brightness_and_contrast_clamp_and_bad_values_fall_back() {
+        assert!(close(ColorAdjust { brightness: 1.0, ..Default::default() }.apply([0.5; 3]), [1.0; 3]));
+        assert!(close(ColorAdjust { contrast: 0.0, ..Default::default() }.apply([0.1, 0.9, 0.3]), [0.5; 3]));
+        let bad = ColorAdjust { contrast: f64::NAN, brightness: 9.0, ..Default::default() };
+        assert_eq!(bad.shader_params()[..2], [1.0, 1.0]);
     }
 }
 
@@ -642,6 +749,7 @@ mod tests {
             layer: Some(42),
             opacity: 0.35,
             blend_mode: super::super::blend::BlendMode::Screen,
+            ..Default::default()
         };
         let json = serde_json::to_value(s).unwrap();
         assert_eq!(json["blend_mode"], "screen");

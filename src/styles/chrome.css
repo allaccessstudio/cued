@@ -191,6 +191,8 @@ button.cued-standby-notes:hover { border-color: var(--wc-border-strong); }
 }
 .cued-inspector-columns > * { break-inside: avoid; }
 .cued-inspector-columns .cued-section { display: inline-block; width: 100%; vertical-align: top; }
+/* Keep the media preview short enough that its section fits one column. */
+.cued-inspector-columns .cued-media-thumb img { max-height: 110px !important; }
 
 /* Native controls (scrollbars, date/number inputs) follow the theme. */
 :root, :root[data-theme="dark"], :root[data-theme="navy"] { color-scheme: dark; }
