@@ -572,3 +572,9 @@ export const listCueTemplates = () => invoke<string[]>("list_cue_templates");
 /** Load to Time: start the cue, pause it and move it to `positionMs`. */
 export const loadCueToTime = (cueId: CueId, positionMs: number) =>
   invoke<void>("load_cue_to_time", { cueId, positionMs: Math.round(positionMs) });
+
+/** Phone / tablet remote settings (machine-level). */
+export interface RemoteConfig { enabled: boolean; port: number; passcode: string }
+export const getRemoteConfig = () => invoke<RemoteConfig>("get_remote_config");
+export const setRemoteConfig = (config: RemoteConfig) => invoke<void>("set_remote_config", { config });
+export const remoteUrls = (port: number) => invoke<string[]>("remote_urls", { port });

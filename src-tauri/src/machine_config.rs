@@ -238,3 +238,25 @@ pub fn save_sync(config: &crate::sync::SyncConfig) -> anyhow::Result<()> {
     std::fs::write(&path, serde_json::to_string_pretty(config)?)?;
     Ok(())
 }
+
+fn remote_config_path() -> PathBuf {
+    config_base_dir().join("Cued").join("remote.json")
+}
+
+/// Load the phone/tablet remote settings (default: off).
+pub fn load_remote() -> crate::remote::RemoteConfig {
+    std::fs::read_to_string(remote_config_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// Persist the phone/tablet remote settings.
+pub fn save_remote(config: &crate::remote::RemoteConfig) -> anyhow::Result<()> {
+    let path = remote_config_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(config)?)?;
+    Ok(())
+}

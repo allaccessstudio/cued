@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1c1d20">
+<title>Cued remote</title>
+<style>
+:root{color-scheme:dark;--bg:#1c1d20;--panel:#26272b;--line:#36373c;--text:#e8e8ea;--dim:#9a9ba1;--go:#2f9e44;--stop:#c92a2a;--run:#3a8dde;--pause:#e0a526}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 12px calc(12px + env(safe-area-inset-bottom))}
+header{display:flex;justify-content:space-between;align-items:baseline;padding:10px 2px;color:var(--dim);font-size:14px}
+header b{color:var(--text);font-weight:600}
+#standby{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+#standby small{color:var(--dim);display:block;font-size:13px}
+#sbname{font-size:22px;font-weight:600;margin:2px 0}
+#sbnotes{color:var(--dim);white-space:pre-wrap;font-size:14px;max-height:5.6em;overflow:auto}
+#go{width:100%;height:96px;border:0;border-radius:12px;background:var(--go);color:#fff;font-size:34px;font-weight:700;letter-spacing:.04em}
+#go:active{filter:brightness(1.2)}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0 12px}
+.row button{height:52px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);font-size:15px}
+.row .stop{background:var(--stop);border-color:var(--stop);color:#fff}
+button:focus-visible,li:focus-visible{outline:2px solid #fff;outline-offset:2px}
+ul{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+li{display:grid;grid-template-columns:14px 3.5em 1fr;gap:8px;align-items:center;padding:11px 12px;border-top:1px solid var(--line);background:var(--panel)}
+li:first-child{border-top:0}
+li.ph{background:#2f3b4d}
+li .dot{width:10px;height:10px;border-radius:50%}
+li.running .dot{background:var(--run)} li.paused .dot{background:var(--pause)}
+li .n{color:var(--dim);font-variant-numeric:tabular-nums}
+#login{max-width:340px;margin:22vh auto 0;text-align:center}
+#login input{width:100%;height:48px;font-size:18px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);margin:12px 0}
+#login button{width:100%;height:48px;border:0;border-radius:10px;background:var(--go);color:#fff;font-size:17px}
+#msg{color:#ff8787;min-height:1.4em;font-size:14px}
+#follow{display:none;background:#5c4813;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:14px}
+</style></head>
+<body>
+<div id="login">
+  <h1 style="font-size:22px;margin:0">Cued remote</h1>
+  <form id="lf"><input id="pw" type="password" autocomplete="current-password" placeholder="Passcode" aria-label="Passcode"><button>Connect</button></form>
+  <p id="msg" role="alert"></p>
+</div>
+<main id="app" hidden>
+  <header><span><b id="ws"></b> <span id="ln"></span></span><span id="conn">Connected</span></header>
+  <div id="follow">This machine is a backup following its main — GO here does nothing.</div>
+  <section id="standby" aria-live="polite"><small>Standing by</small><div id="sbname">—</div><div id="sbnotes"></div></section>
+  <button id="go">GO</button>
+  <div class="row">
+    <button data-a="pause" aria-label="Pause all">Pause</button><button data-a="resume" aria-label="Resume all">Resume</button>
+    <button data-a="stop" class="stop">Stop all</button><button data-a="panic" class="stop">Panic</button>
+  </div>
+  <ul id="cues" aria-label="Cue list — tap a cue to stand by on it"></ul>
+</main>
+<script>
+"use strict";
+let pass = "";
+try { pass = sessionStorage.getItem("cued-pass") || ""; } catch (e) {}
+const $ = (id) => document.getElementById(id);
+async function api(path, body) {
+  const r = await fetch("/api/" + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "X-Cued-Passcode": pass, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status });
+  return j;
+}
+function render(s) {
+  $("ws").textContent = s.workspace || "";
+  $("ln").textContent = s.list ? "· " + s.list : "";
+  $("follow").style.display = s.following_main ? "block" : "none";
+  $("sbname").textContent = s.standby ? ((s.standby.number ? s.standby.number + "  " : "") + (s.standby.name || "(unnamed)")) : "End of list";
+  $("sbnotes").textContent = s.standby ? s.standby.notes || "" : "";
+  const ul = $("cues"), ph = s.standby && s.standby.id;
+  ul.replaceChildren(...(s.cues || []).map((c) => {
+    const li = document.createElement("li");
+    li.className = c.state + (c.id === ph ? " ph" : "");
+    li.tabIndex = 0;
+    li.innerHTML = '<span class="dot"></span><span class="n"></span><span class="t"></span>';
+    li.querySelector(".n").textContent = c.number || "";
+    li.querySelector(".t").textContent = c.name || "(unnamed)";
+    const pick = () => act("playhead", { cue_id: c.id });
+    li.onclick = pick; li.onkeydown = (e) => { if (e.key === "Enter") pick(); };
+    return li;
+  }));
+}
+let timer = null;
+async function poll() {
+  try { render(await api("state")); $("conn").textContent = "Connected"; }
+  catch (e) {
+    if (e.status === 401 || e.status === 429) return logout(e.message);
+    $("conn").textContent = "Reconnecting…";
+  }
+  timer = setTimeout(poll, 600);
+}
+async function act(a, body) {
+  try { await api(a, body || {}); clearTimeout(timer); poll(); }
+  catch (e) { $("conn").textContent = e.message; }
+}
+function logout(m) {
+  clearTimeout(timer); $("app").hidden = true; $("login").hidden = false; $("msg").textContent = m || "";
+}
+$("lf").onsubmit = async (e) => {
+  e.preventDefault(); pass = $("pw").value;
+  try { await api("state"); try { sessionStorage.setItem("cued-pass", pass); } catch (x) {}
+    $("login").hidden = true; $("app").hidden = false; poll(); }
+  catch (x) { $("msg").textContent = x.message; }
+};
+$("go").onclick = () => act("go");
+document.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => act(b.dataset.a));
+if (pass) api("state").then(() => { $("login").hidden = true; $("app").hidden = false; poll(); }).catch(() => logout(""));
+</script>
+</body></html>

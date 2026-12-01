@@ -11,12 +11,14 @@ pub mod powerpoint;
 pub mod preferences;
 pub mod qlab_import;
 pub mod recovery;
+pub mod remote;
 pub mod show;
 pub mod state;
 pub mod sync;
 
 use std::sync::Arc;
 
+use commands::remote_cmds::{get_remote_config, remote_urls, set_remote_config};
 use commands::{
     batch_edit_cmds::{add_targeting_cue, update_cues},
     cue_cmds::{
@@ -219,6 +221,9 @@ pub fn run() {
             // Main/Backup redundancy, as configured on this machine (needs the
             // managed AppState, so it starts only now).
             crate::sync::configure(app.handle(), crate::machine_config::load_sync());
+            if let Err(e) = crate::remote::configure(app.handle(), crate::machine_config::load_remote()) {
+                log::warn!("[remote] not started: {e}");
+            }
             // Inject the machine buffer size into the runtime audio prefs so that
             // the CueContext can forward it to ensure_input_feed for Mic Cues.
             {
@@ -650,6 +655,9 @@ pub fn run() {
             import_powerpoint,
             powerpoint_supported,
             get_sync_config,
+            get_remote_config,
+            set_remote_config,
+            remote_urls,
             set_sync_config,
             get_sync_status,
             sync_take_control,
