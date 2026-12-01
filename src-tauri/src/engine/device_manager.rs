@@ -45,6 +45,22 @@ pub struct OutputPatch {
     /// multiplier to every voice routed through the patch.
     #[serde(default)]
     pub gain_db: f32,
+    /// Object audio: plan position of each channel's speaker ([x, y], −1…1),
+    /// in `channels` order. Empty = `object_audio::default_layout`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub speakers: Vec<[f32; 2]>,
+}
+
+impl OutputPatch {
+    /// The speaker plan used for object audio (placed or default).
+    pub fn speaker_layout(&self) -> Vec<[f32; 2]> {
+        let n = self.channels.len();
+        if self.speakers.len() == n {
+            self.speakers.clone()
+        } else {
+            crate::engine::object_audio::default_layout(n)
+        }
+    }
 }
 
 impl OutputPatch {
@@ -56,6 +72,7 @@ impl OutputPatch {
             device_id: device_id.into(),
             channels,
             gain_db: 0.0,
+            speakers: Vec::new(),
         }
     }
 }

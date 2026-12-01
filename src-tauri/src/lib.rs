@@ -18,6 +18,7 @@ pub mod sync;
 
 use std::sync::Arc;
 
+use commands::device_cmds::{object_audio_matrix, object_audio_plan, set_output_patch_speakers};
 use commands::remote_cmds::{get_remote_config, remote_urls, set_remote_config};
 use commands::{
     batch_edit_cmds::{add_targeting_cue, update_cues},
@@ -659,6 +660,9 @@ pub fn run() {
             import_powerpoint,
             powerpoint_supported,
             get_sync_config,
+            object_audio_plan,
+            object_audio_matrix,
+            set_output_patch_speakers,
             get_remote_config,
             set_remote_config,
             remote_urls,

@@ -151,6 +151,7 @@ pub fn set_output_patch(
             device_id,
             channels,
             gain_db: 0.0,
+            speakers: Vec::new(),
         }),
     }
     // The first patch ever created becomes the default automatically.
@@ -295,4 +296,108 @@ pub async fn refresh_devices(
 
     let _ = app_handle.emit("device-changed", serde_json::json!({ "devices": devices }));
     Ok(())
+}
+
+/// Object audio: save where each of a patch's speakers is on the plan.
+#[tauri::command]
+pub fn set_output_patch_speakers(
+    patch_id: String,
+    speakers: Vec<[f32; 2]>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let id: Uuid = patch_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let patch = ws
+        .output_patches
+        .iter_mut()
+        .find(|p| p.id == id)
+        .ok_or("Output patch not found")?;
+    if !speakers.is_empty() && speakers.len() != patch.channels.len() {
+        return Err(format!(
+            "{} speakers for {} channels",
+            speakers.len(),
+            patch.channels.len()
+        ));
+    }
+    patch.speakers = speakers
+        .into_iter()
+        .map(|[x, y]| [x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)])
+        .collect();
+    ws.mark_modified();
+    Ok(())
+}
+
+/// What the object-audio pad needs for a cue: its patch, that patch's
+/// speaker plan and channel numbers, and the source's channel count.
+#[derive(serde::Serialize)]
+pub struct ObjectAudioPlan {
+    pub patch_id: Option<String>,
+    pub patch_name: String,
+    pub speakers: Vec<[f32; 2]>,
+    /// 1-based device channel of each speaker.
+    pub channel_numbers: Vec<u16>,
+    pub source_channels: u16,
+}
+
+fn plan_for(
+    ws: &crate::show::workspace::Workspace,
+    cue_id: Uuid,
+) -> Result<ObjectAudioPlan, String> {
+    let list = ws.active_cue_list().ok_or("No active cue list")?;
+    let cue = list.get_recursive(&cue_id).ok_or("Cue not found")?;
+    let json = cue.serialize();
+    let source_channels = cue
+        .extract_decoded_audio()
+        .map(|(_, ch, _, _)| ch)
+        .unwrap_or(2);
+    let patch_id = json
+        .get("output_patch_id")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<Uuid>().ok())
+        .or(ws.default_output_patch_id);
+    let patch = patch_id.and_then(|id| ws.output_patches.iter().find(|p| p.id == id));
+    Ok(match patch {
+        Some(p) => ObjectAudioPlan {
+            patch_id: Some(p.id.to_string()),
+            patch_name: p.name.clone(),
+            speakers: p.speaker_layout(),
+            channel_numbers: p.channels.iter().map(|c| c + 1).collect(),
+            source_channels,
+        },
+        None => ObjectAudioPlan {
+            patch_id: None,
+            patch_name: "Main output".into(),
+            speakers: crate::engine::object_audio::default_layout(2),
+            channel_numbers: vec![1, 2],
+            source_channels,
+        },
+    })
+}
+
+/// The object-audio plan for a cue.
+#[tauri::command]
+pub fn object_audio_plan(
+    cue_id: String,
+    state: State<'_, AppState>,
+) -> Result<ObjectAudioPlan, String> {
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    plan_for(&ws, id)
+}
+
+/// The level matrix (dB) that puts the cue's sound at `object`.
+#[tauri::command]
+pub fn object_audio_matrix(
+    cue_id: String,
+    object: crate::engine::object_audio::AudioObject,
+    state: State<'_, AppState>,
+) -> Result<Vec<Vec<f64>>, String> {
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let plan = plan_for(&ws, id)?;
+    Ok(crate::engine::object_audio::object_matrix(
+        &object,
+        plan.source_channels as usize,
+        &plan.speakers,
+    ))
 }

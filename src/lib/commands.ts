@@ -586,3 +586,18 @@ export const setAuditionConfig = (config: AuditionConfig) => invoke<void>("set_a
 /** Play a cue's audio on the audition output only; returns the voice ID. */
 export const auditionCue = (cueId: CueId, startMs?: number) =>
   invoke<string>("audition_cue", { cueId, startMs: startMs === undefined ? null : Math.round(startMs) });
+
+/** Object audio (see engine/object_audio.rs). */
+export interface AudioObject { x: number; y: number; spread: number; width: number }
+export interface ObjectAudioPlan {
+  patch_id: string | null;
+  patch_name: string;
+  speakers: [number, number][];
+  channel_numbers: number[];
+  source_channels: number;
+}
+export const objectAudioPlan = (cueId: CueId) => invoke<ObjectAudioPlan>("object_audio_plan", { cueId });
+export const objectAudioMatrix = (cueId: CueId, object: AudioObject) =>
+  invoke<number[][]>("object_audio_matrix", { cueId, object });
+export const setOutputPatchSpeakers = (patchId: string, speakers: [number, number][]) =>
+  invoke<void>("set_output_patch_speakers", { patchId, speakers });

@@ -389,3 +389,10 @@ example; Test send shows the projector's reply; failures raise a warning).
   says why. Tested: the refusal paths and the no-fallback rule (with a control);
   real playback to a second device couldn't be heard in the build sandbox, which
   has no sound card.
+- **Object audio:** Levels tab → *Object audio*. Drag the sound on a plan of the
+  patch's speakers, with spread and (for stereo files) width. Cued computes the
+  cue's level matrix by distance-based amplitude panning (DBAP), which works for
+  any speaker arrangement and keeps total power constant, so moving it while the
+  cue plays updates live. Speaker positions are saved on the output patch (*Move
+  speakers* / *Reset layout*); without placed positions a patch uses stereo
+  L/R or an even ring. Editing the matrix by hand turns the object off.

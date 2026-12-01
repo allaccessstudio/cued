@@ -86,6 +86,10 @@ pub struct AudioCue {
     /// Columns address the **Output Patch's** channels, not raw device
     /// channels, so a matrix survives repatching.
     pub level_matrix: Option<Vec<Vec<f64>>>,
+    /// Object audio: where the sound sits on the speaker plan. The level
+    /// matrix is computed from it (see `engine::object_audio`); kept so the
+    /// Inspector can show and move the object.
+    pub object: Option<crate::engine::object_audio::AudioObject>,
 
     is_disabled: bool,
 
@@ -142,6 +146,7 @@ impl AudioCue {
             rate: 1.0,
             slices: crate::cue::types::SliceList::default(),
             level_matrix: None,
+            object: None,
             is_disabled: false,
             decoded_samples: None,
             decoded_channels: 2,
@@ -372,6 +377,13 @@ impl AudioCue {
     pub fn decode_file(path: &Path) -> Result<(crate::engine::sample_store::Samples, u16, u32)> {
         crate::cue::media_decode::decode_audio_track(path)?
             .ok_or_else(|| anyhow!("No audio track in file: {}", path.display()))
+    }
+}
+
+impl AudioCue {
+    /// Channel count of the loaded file (2 until one is decoded).
+    pub fn source_channels(&self) -> u16 {
+        self.decoded_channels
     }
 }
 
@@ -842,6 +854,7 @@ impl Cue for AudioCue {
             "rate": self.rate,
             "slices": self.slices,
             "level_matrix": self.level_matrix,
+            "object": self.object,
             "is_disabled": self.is_disabled,
         })
     }
@@ -948,6 +961,9 @@ impl CueFactory for AudioCueFactory {
             if let Ok(rows) = serde_json::from_value::<Option<Vec<Vec<f64>>>>(m.clone()) {
                 cue.level_matrix = rows.filter(|r| !r.is_empty());
             }
+        }
+        if let Some(o) = value.get("object") {
+            cue.object = serde_json::from_value(o.clone()).ok().flatten();
         }
         if let Some(b) = value.get("is_disabled").and_then(|v| v.as_bool()) {
             cue.is_disabled = b;

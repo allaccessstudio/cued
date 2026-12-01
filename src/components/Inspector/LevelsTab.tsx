@@ -4,6 +4,7 @@ import { getNormalizeDb, getOutputPatchTable, setLiveLevel } from "../../lib/com
 import { Field, NumberInput, inputStyle } from "./Field";
 import { Select } from "../common/Select";
 import { LevelMatrixGrid } from "./LevelMatrixGrid";
+import { ObjectAudioPad } from "./ObjectAudioPad";
 
 export function LevelsTab({
   cue,
@@ -185,8 +186,9 @@ export function LevelsTab({
         matrix={cue.level_matrix ?? null}
         patchName={activePatch?.name ?? "Default patch"}
         deviceChannels={activePatch?.channels ?? []}
-        onSave={(m) => onSave({ level_matrix: m } as Partial<AudioCueData>)}
+        onSave={(m) => onSave({ level_matrix: m, object: null } as Partial<AudioCueData>)}
       />
+      {isAudio && <ObjectAudioPad cue={cue as AudioCueData} onSave={onSave as (p: Partial<AudioCueData>) => void} />}
     </>
   );
 }

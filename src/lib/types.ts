@@ -294,6 +294,8 @@ export interface AudioCueData extends CueSummary {
   /** Crosspoint levels in dB, `[input channel][patch channel]`. `null` = the
    *  cue routes with Pan instead. Replaces pan when set. */
   level_matrix?: number[][] | null;
+  /** Object audio position; the level matrix is computed from it. */
+  object?: { x: number; y: number; spread: number; width: number } | null;
   fade_in_ms: number | null;
   fade_in_curve: FadeCurve | null;
   fade_out_ms: number | null;

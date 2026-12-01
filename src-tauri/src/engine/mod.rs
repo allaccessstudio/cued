@@ -28,6 +28,7 @@ pub mod midi_file;
 pub mod midi_trigger;
 pub mod mpv_sys;
 pub mod net_interface;
+pub mod object_audio;
 pub mod osc_feedback;
 pub mod osc_patch;
 pub mod osc_server;
