@@ -1793,11 +1793,21 @@ fn fill_buffer(
     // allocation in the RT callback).
     let mut patch_peaks = [0.0_f32; PATCH_VU_SLOTS * 2];
 
+    // Insert buses (cue / patch plug-in chains): cleared for this block.
+    let frames_in_block = output.len() / channels.max(1);
+    let insert_buses = crate::plugins::insert_bus::rt_begin(frames_in_block);
+
     for voice in voices_guard.iter() {
         let state = voice.voice_state();
         if state != VoiceState::Playing && state != VoiceState::FadingOut {
             continue;
         }
+        // The cue's or patch's effects bus, when it has one.
+        let insert_bus = if voice.live.is_some() {
+            None
+        } else {
+            crate::plugins::insert_bus::rt_bus_for(&insert_buses, voice.cue_id, voice.patch_id)
+        };
 
         let mut voice_peak_l = 0.0_f32;
         let mut voice_peak_r = 0.0_f32;
@@ -1978,6 +1988,15 @@ fn fill_buffer(
 
             let out_base = frame * channels;
 
+            if let Some(bus) = insert_bus {
+                // Into the effects bus (stereo, after level, pan and fade);
+                // the bus output goes to the patch's channels.
+                let out_l = sample_l * gain_l * fade_gain;
+                let out_r = sample_r * gain_r * fade_gain;
+                bus.rt_add(frame, out_l, out_r);
+                voice_peak_l = voice_peak_l.max(out_l.abs());
+                voice_peak_r = voice_peak_r.max(out_r.abs());
+            } else
             // SAFETY: `level_matrix` is written once before submission and only
             // read here.
             if let Some(matrix) = unsafe { &*matrix_ptr } {
@@ -2032,7 +2051,8 @@ fn fill_buffer(
         );
     }
 
-    // Output inserts (CLAP plug-ins in the helper process; wait-free).
+    // Cue and patch effects buses, then the main output's inserts.
+    crate::plugins::insert_bus::rt_finish(&insert_buses, output, channels, frames_in_block);
     crate::plugins::process_output(output, channels);
 
     // Apply master gain.
@@ -3128,5 +3148,80 @@ mod tests {
             engine.audio_health().desired_device.as_deref(),
             Some("Focusrite Scarlett"),
         );
+    }
+}
+
+#[cfg(test)]
+mod insert_bus_mix_tests {
+    use super::*;
+    use crate::plugins::insert_bus::{set_buses, BlockProcessor, BusKey, InsertBus};
+    use ringbuf::traits::Split;
+    use ringbuf::HeapRb;
+
+    struct Times(f32);
+    impl BlockProcessor for Times {
+        fn process_block(&self, buf: &mut [f32], _c: usize) -> bool {
+            buf.iter_mut().for_each(|v| *v *= self.0);
+            true
+        }
+    }
+
+    fn render(voice: Arc<Voice>, channels: usize) -> Vec<f32> {
+        let pool = Arc::new(ArcSwap::from_pointee(vec![voice]));
+        let feeds: Arc<Mutex<Vec<InputFeed>>> = Arc::new(Mutex::new(Vec::new()));
+        let (_p, mut cmd_cons) = HeapRb::<AudioCommand>::new(16).split();
+        let (mut status_prod, _c) = HeapRb::<AudioStatus>::new(64).split();
+        let master = Arc::new(std::sync::atomic::AtomicU32::new(f32::to_bits(1.0)));
+        let period = Arc::new(std::sync::atomic::AtomicU32::new(128));
+        let mut out = vec![0.0f32; 128 * channels];
+        fill_buffer(
+            &mut out,
+            channels,
+            48_000,
+            &pool,
+            &feeds,
+            &mut cmd_cons,
+            &mut status_prod,
+            &master,
+            &period,
+        );
+        out
+    }
+
+    fn tone(patch: Uuid, cue: Uuid) -> Arc<Voice> {
+        let samples = Arc::new(vec![0.25f32; 4096 * 2].into());
+        let mut v = Voice::new(samples, 2, 48_000, 1.0, 0.0);
+        v.patch_id = Some(patch);
+        v.cue_id = Some(cue);
+        v.out_l = 0;
+        v.out_r = 1;
+        v.set_playing();
+        Arc::new(v)
+    }
+
+    #[test]
+    fn voices_go_through_their_patch_bus_to_the_patch_channels() {
+        let (patch, cue) = (Uuid::new_v4(), Uuid::new_v4());
+        let dry = render(tone(patch, cue), 4);
+        assert!(dry[0] > 0.0);
+        // A ×2 effect on the patch, output on device channels 3/4.
+        set_buses(vec![Arc::new(InsertBus::new(
+            BusKey::Patch(patch),
+            Arc::new(Times(2.0)),
+            2,
+            3,
+            None,
+        ))]);
+        let wet = render(tone(patch, cue), 4);
+        set_buses(vec![]);
+        for f in 0..128 {
+            assert_eq!(
+                (wet[f * 4], wet[f * 4 + 1]),
+                (0.0, 0.0),
+                "nothing left on the voice's own channels"
+            );
+            assert!((wet[f * 4 + 2] - 2.0 * dry[f * 4]).abs() < 1e-6);
+            assert!((wet[f * 4 + 3] - 2.0 * dry[f * 4 + 1]).abs() < 1e-6);
+        }
     }
 }

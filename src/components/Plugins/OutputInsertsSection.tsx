@@ -3,14 +3,31 @@
 // the show: the output plays on dry and this section offers a restart.
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  getOutputInserts, openInsertEditor, restartPlugins, scanPlugins, setInsertBypass, setInsertParam, setOutputInserts,
-  type InsertSpec, type OutputInserts, type PluginInfo,
+  getInserts, openInsertEditor, restartPlugins, scanPlugins, setInsertBypass, setInsertParam, setInserts,
+  type InsertSpec, type InsertTarget, type OutputInserts, type PluginInfo,
 } from "../../lib/commands";
 import { Select } from "../common/Select";
 
 const muted: React.CSSProperties = { fontSize: 11, color: "var(--wc-text-muted)" };
 
+const OUTPUT: InsertTarget = { kind: "output" };
+
+/** The main output's chain (Preferences → Audio). */
 export function OutputInsertsSection({ selectStyle }: { selectStyle: React.CSSProperties }) {
+  return (
+    <InsertsEditor target={OUTPUT} selectStyle={selectStyle}
+      intro="Effects on outputs 1–2 of the main audio device, before the master fader." />
+  );
+}
+
+/** A plug-in chain for the main output, an output patch or a cue. Plug-ins
+ *  run in a separate process: if one crashes, the sound carries on without
+ *  the effect and this offers a restart. */
+export function InsertsEditor({ target, selectStyle, intro }: {
+  target: InsertTarget;
+  selectStyle: React.CSSProperties;
+  intro: string;
+}) {
   const [data, setData] = useState<OutputInserts | null>(null);
   const [known, setKnown] = useState<PluginInfo[]>([]);
   const [scanning, setScanning] = useState(false);
@@ -20,8 +37,8 @@ export function OutputInsertsSection({ selectStyle }: { selectStyle: React.CSSPr
   const paramTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refresh = useCallback(() => {
-    getOutputInserts().then((d) => { setData(d); if (d.known.length) setKnown(d.known); }).catch((e) => setError(String(e)));
-  }, []);
+    getInserts(target).then((d) => { setData(d); if (d.known.length) setKnown(d.known); }).catch((e) => setError(String(e)));
+  }, [target.kind, (target as { id?: string }).id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     refresh();
     const t = setInterval(refresh, 3000); // crash / late-block status
@@ -49,7 +66,7 @@ export function OutputInsertsSection({ selectStyle }: { selectStyle: React.CSSPr
     setBusy(true);
     setError(null);
     try {
-      await setOutputInserts(chain);
+      await setInserts(target, chain);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -65,8 +82,8 @@ export function OutputInsertsSection({ selectStyle }: { selectStyle: React.CSSPr
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={muted}>
-        Effects on outputs 1–2 of the main audio device, before the master fader. They run in a separate process:
-        if a plug-in crashes, the show keeps playing without the effect. Adds one audio buffer of delay.
+        {intro} Plug-ins run in a separate process: if one crashes, the show keeps playing without the effect.
+        Adds one audio buffer of delay.
       </div>
 
       {crashed && (
@@ -89,11 +106,11 @@ export function OutputInsertsSection({ selectStyle }: { selectStyle: React.CSSPr
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <strong style={{ fontSize: 12, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{i + 1}. {ins.name || ins.id}</strong>
               <button className="cued-quick" disabled={!!err || busy || !data.running}
-                onClick={() => void openInsertEditor(i).catch((e) => setError(String(e)))}>
+                onClick={() => void openInsertEditor(target, i).catch((e) => setError(String(e)))}>
                 Open editor
               </button>
               <label style={{ fontSize: 12, display: "flex", gap: 4, alignItems: "center" }}>
-                <input type="checkbox" checked={ins.bypass} onChange={(e) => void setInsertBypass(i, e.target.checked).then(refresh)} />
+                <input type="checkbox" checked={ins.bypass} onChange={(e) => void setInsertBypass(target, i, e.target.checked).then(refresh)} />
                 Bypass
               </label>
               <button className="cued-quick" aria-label={`Move ${ins.name} up`} disabled={i === 0 || busy}
@@ -116,7 +133,7 @@ export function OutputInsertsSection({ selectStyle }: { selectStyle: React.CSSPr
                       inserts: d.inserts.map((x, j) => (j === i ? { ...x, params: { ...x.params, [p.id]: v } } : x)),
                     });
                     if (paramTimer.current) clearTimeout(paramTimer.current);
-                    paramTimer.current = setTimeout(() => void setInsertParam(i, p.id, v), 30);
+                    paramTimer.current = setTimeout(() => void setInsertParam(target, i, p.id, v), 30);
                   }} />
                 <span style={{ width: 52, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{(ins.params[p.id] ?? p.value).toFixed(2)}</span>
               </label>

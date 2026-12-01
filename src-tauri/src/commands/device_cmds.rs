@@ -152,6 +152,7 @@ pub fn set_output_patch(
             channels,
             gain_db: 0.0,
             speakers: Vec::new(),
+            inserts: Vec::new(),
         }),
     }
     // The first patch ever created becomes the default automatically.
@@ -166,6 +167,9 @@ pub fn set_output_patch(
     // exactly what the new table needs.
     state.audio_engine.close_all_aux();
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    if let Ok(ws) = state.workspace.lock() {
+        crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
+    }
     Ok(id.to_string())
 }
 
@@ -192,6 +196,9 @@ pub fn remove_output_patch(
 
     state.audio_engine.close_all_aux();
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    if let Ok(ws) = state.workspace.lock() {
+        crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
+    }
     Ok(())
 }
 
@@ -247,6 +254,9 @@ pub fn set_default_output_patch(
     drop(ws);
 
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    if let Ok(ws) = state.workspace.lock() {
+        crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
+    }
     Ok(())
 }
 

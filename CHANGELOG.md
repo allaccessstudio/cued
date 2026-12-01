@@ -23,7 +23,7 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Load to Time… for audio, video and MIDI file cues.
 - Phone / tablet remote: a passcode-protected web page with GO, Stop, Pause,
   the standby cue and its notes, and the cue list.
-- Audio plug-ins (CLAP and VST3) on the main output, run in a separate process so a
+- Audio plug-ins (CLAP and VST3) on the main output, output patches and cues, with the plug-ins' own editor windows, run in a separate process so a
   crashing plug-in can't stop the show (Preferences → Audio → Output Plug-ins).
 - Send outputs to other apps: Spout on Windows, Syphon on macOS
   (Preferences → Outputs → Send to other apps). NDI via a bridge app.

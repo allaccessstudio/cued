@@ -36,6 +36,7 @@ import { TextTab } from "./TextTab";
 import { TimecodeTab } from "./TimecodeTab";
 import { TriggersTab } from "./TriggersTab";
 import { CameraTab } from "./CameraTab";
+import { InsertsEditor } from "../Plugins/OutputInsertsSection";
 
 interface Props {
   selectedCue: CueSummary | null;
@@ -55,12 +56,12 @@ interface Props {
 
 /** Tabs holding open-ended lists: they scroll instead of flowing into
  *  columns (a tall item would otherwise split across two columns). */
-const SCROLLING_TABS = new Set<string>(["messages"]);
+const SCROLLING_TABS = new Set<string>(["messages", "effects"]);
 
 type Tab =
   | "basics" | "time" | "levels" | "fade" | "layer" | "geometry" | "messages"
   | "fade-cue" | "stop" | "devamp" | "group" | "light" | "mic" | "timecode"
-  | "text" | "camera" | "triggers" | "command" | "script" | "midi-file" | "memo" | "powerpoint";
+  | "text" | "camera" | "triggers" | "command" | "script" | "midi-file" | "memo" | "powerpoint" | "effects";
 
 type CueData =
   | AudioCueData | VideoCueData | ImageCueData | WaitCueData | FadeCueData
@@ -93,6 +94,7 @@ function tabsFor(type: CueType): { id: Tab; label: string }[] {
   if (type === "powerpoint") tabs.push({ id: "powerpoint", label: "PowerPoint" });
   tabs.push({ id: "time", label: "Time" });
   if (isAV) tabs.push({ id: "levels", label: "Levels" });
+  if (type === "audio") tabs.push({ id: "effects", label: "Effects" });
   if (hasAvFade) tabs.push({ id: "fade", label: "Fade" });
   if (isVisual) tabs.push({ id: "layer", label: "Layer" });
   if (isVisual) tabs.push({ id: "geometry", label: "Geometry" });
@@ -331,6 +333,13 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
             isFade={isFade}
             onSave={save}
             onOpenWaveform={() => onOpenEditor?.(cueData.id)}
+          />
+        )}
+        {activeTab === "effects" && isAudio && cueData && (
+          <InsertsEditor
+            target={{ kind: "cue", id: (cueData as AudioCueData).id }}
+            selectStyle={{ background: "var(--wc-bg-input)", border: "1px solid var(--wc-border-strong)", borderRadius: 6, color: "var(--wc-text)", fontSize: 12, padding: "5px 8px" }}
+            intro="Effects on this cue, after its level and pan. They keep running after the cue stops, so tails ring out. Object audio and crosspoints are bypassed while a cue has effects."
           />
         )}
         {activeTab === "levels" && (isAudio || isVideo) && (

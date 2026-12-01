@@ -1,5 +1,6 @@
 //! Output inserts: CLAP plug-ins on the main output (see `crate::plugins`).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -10,6 +11,7 @@ use crate::plugins::bus::{helper_command, scan, PluginBus};
 use crate::plugins::clap::{find_plugin_files, PluginInfo};
 use crate::plugins::helper::InsertSpec;
 use crate::plugins::plugin_dirs as standard_dirs;
+use crate::show::workspace::Workspace;
 use crate::state::app_state::AppState;
 
 /// Frames per exchange slot: larger than any device buffer Cued opens.
@@ -26,12 +28,6 @@ pub struct ScanResult {
 fn last_scan() -> &'static Mutex<ScanResult> {
     static S: std::sync::OnceLock<Mutex<ScanResult>> = std::sync::OnceLock::new();
     S.get_or_init(Default::default)
-}
-
-/// Last load result per insert (parameters / errors), for the UI.
-fn last_reply() -> &'static Mutex<serde_json::Value> {
-    static S: std::sync::OnceLock<Mutex<serde_json::Value>> = std::sync::OnceLock::new();
-    S.get_or_init(|| Mutex::new(serde_json::json!({})))
 }
 
 /// A show may only load plug-ins from the standard plug-in folders: a file
@@ -59,9 +55,169 @@ pub fn resolve_insert_path(path: &Path) -> Result<PathBuf, String> {
         })
 }
 
-/// Start (or reuse) the helper and load `chain`. Returns the helper's reply
-/// (parameters and per-insert errors).
-pub fn apply_chain(state: &AppState, chain: &[InsertSpec]) -> Result<serde_json::Value, String> {
+/// Where a chain lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize, Serialize)]
+#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+pub enum Target {
+    /// The main output (all of outputs 1–2, before the master fader).
+    Output,
+    /// An output patch.
+    Patch(uuid::Uuid),
+    /// An audio cue.
+    Cue(uuid::Uuid),
+}
+
+/// Helpers for patch and cue chains (the output's is `plugins::OUTPUT_BUS`).
+fn helpers() -> &'static Mutex<HashMap<Target, Arc<PluginBus>>> {
+    static S: std::sync::OnceLock<Mutex<HashMap<Target, Arc<PluginBus>>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// Last load result (parameters / errors) per target, for the UI.
+fn replies() -> &'static Mutex<HashMap<Target, serde_json::Value>> {
+    static S: std::sync::OnceLock<Mutex<HashMap<Target, serde_json::Value>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+fn reply_for(target: Target) -> serde_json::Value {
+    replies()
+        .lock()
+        .ok()
+        .and_then(|r| r.get(&target).cloned())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
+fn helper_for(target: Target) -> Option<Arc<PluginBus>> {
+    match target {
+        Target::Output => crate::plugins::OUTPUT_BUS.load_full(),
+        t => helpers().lock().ok()?.get(&t).cloned(),
+    }
+}
+
+fn audio_cue_json(ws: &Workspace, id: uuid::Uuid) -> Option<serde_json::Value> {
+    ws.cue_lists
+        .iter()
+        .find_map(|l| l.get_recursive(&id))
+        .map(|c| c.serialize())
+}
+
+/// The chain stored in the show for `target`.
+pub fn chain_of(ws: &Workspace, target: Target) -> Vec<InsertSpec> {
+    match target {
+        Target::Output => ws.output_inserts.clone(),
+        Target::Patch(id) => ws
+            .output_patches
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.inserts.clone())
+            .unwrap_or_default(),
+        Target::Cue(id) => audio_cue_json(ws, id)
+            .and_then(|j| {
+                serde_json::from_value(j.get("inserts").cloned().unwrap_or_default()).ok()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// Every target in the show that has a chain.
+fn targets_with_chains(ws: &Workspace) -> Vec<Target> {
+    let mut out = Vec::new();
+    if !ws.output_inserts.is_empty() {
+        out.push(Target::Output);
+    }
+    out.extend(
+        ws.output_patches
+            .iter()
+            .filter(|p| !p.inserts.is_empty())
+            .map(|p| Target::Patch(p.id)),
+    );
+    fn walk(cues: &[Box<dyn crate::cue::traits::Cue>], out: &mut Vec<Target>) {
+        for c in cues {
+            let j = c.serialize();
+            if j.get("inserts")
+                .and_then(|v| v.as_array())
+                .is_some_and(|a| !a.is_empty())
+            {
+                out.push(Target::Cue(c.id()));
+            }
+            if let Some(ch) = c.child_cues() {
+                walk(ch, out);
+            }
+        }
+    }
+    for l in &ws.cue_lists {
+        walk(&l.cues, &mut out);
+    }
+    out
+}
+
+/// Rebuild the audio thread's insert buses from the running helpers and the
+/// show's routing (cheap; no helpers are started).
+pub fn rebuild_insert_buses(ws: &Workspace) {
+    use crate::plugins::insert_bus::{set_buses, BusKey, InsertBus};
+    let Ok(h) = helpers().lock() else { return };
+    let patch_channels = |pid: Option<uuid::Uuid>| -> (usize, usize, Option<uuid::Uuid>) {
+        let p = pid
+            .or(ws.default_output_patch_id)
+            .and_then(|id| ws.output_patches.iter().find(|p| p.id == id));
+        match p {
+            Some(p) => {
+                let l = p.channels.first().copied().unwrap_or(0) as usize;
+                let r = p.channels.get(1).copied().map(|c| c as usize).unwrap_or(l);
+                (l, r, Some(p.id))
+            }
+            None => (0, 1, None),
+        }
+    };
+    let mut list = Vec::new();
+    for (target, bus) in h.iter() {
+        if !bus.is_alive() {
+            // A crashed helper: leave the bus out so the audio plays dry
+            // through the normal routing.
+            continue;
+        }
+        match *target {
+            Target::Patch(id) => {
+                let (l, r, _) = patch_channels(Some(id));
+                list.push(Arc::new(InsertBus::new(
+                    BusKey::Patch(id),
+                    bus.clone(),
+                    l,
+                    r,
+                    None,
+                )));
+            }
+            Target::Cue(id) => {
+                let pid = audio_cue_json(ws, id).and_then(|j| {
+                    j.get("output_patch_id")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| s.parse().ok())
+                });
+                let (l, r, patch) = patch_channels(pid);
+                let feeds = patch.filter(|p| h.contains_key(&Target::Patch(*p)));
+                list.push(Arc::new(InsertBus::new(
+                    BusKey::Cue(id),
+                    bus.clone(),
+                    l,
+                    r,
+                    feeds,
+                )));
+            }
+            Target::Output => {}
+        }
+    }
+    set_buses(list);
+}
+
+/// Start (or reuse) `target`'s helper and load `chain`. Returns parameters
+/// and per-insert errors, lined up with the show's chain.
+pub fn apply_target(
+    state: &AppState,
+    target: Target,
+    chain: &[InsertSpec],
+) -> Result<serde_json::Value, String> {
     let mut resolved = Vec::new();
     let mut skipped: Vec<Option<String>> = Vec::new();
     for spec in chain {
@@ -76,16 +232,29 @@ pub fn apply_chain(state: &AppState, chain: &[InsertSpec]) -> Result<serde_json:
             Err(e) => skipped.push(Some(e)),
         }
     }
+    let empty_reply = || serde_json::json!({ "params": chain.iter().map(|_| serde_json::json!([])).collect::<Vec<_>>(), "errors": skipped });
     if resolved.is_empty() {
-        crate::plugins::set_output_bus(None);
-        let reply = serde_json::json!({ "params": chain.iter().map(|_| serde_json::json!([])).collect::<Vec<_>>(), "errors": skipped });
-        *last_reply().lock().map_err(|e| e.to_string())? = reply.clone();
+        match target {
+            Target::Output => crate::plugins::set_output_bus(None),
+            t => {
+                if let Ok(mut h) = helpers().lock() {
+                    h.remove(&t);
+                }
+            }
+        }
+        let reply = empty_reply();
+        replies()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(target, reply.clone());
         return Ok(reply);
     }
-    let channels = state.audio_engine.output_channels().max(2) as usize;
     let rate = state.audio_engine.sample_rate().max(8000);
-    let current = crate::plugins::OUTPUT_BUS.load_full();
-    let bus: Arc<PluginBus> = match current {
+    let channels = match target {
+        Target::Output => state.audio_engine.output_channels().max(2) as usize,
+        _ => 2,
+    };
+    let bus = match helper_for(target) {
         Some(b) if b.is_alive() => b,
         _ => {
             let cmd = helper_command().map_err(|e| e.to_string())?;
@@ -93,9 +262,12 @@ pub fn apply_chain(state: &AppState, chain: &[InsertSpec]) -> Result<serde_json:
         }
     };
     let reply = bus.set_chain(&resolved).map_err(|e| e.to_string())?;
-    crate::plugins::set_output_bus(Some(bus));
-    // Line the helper's answers up with the show's chain (skipped inserts
-    // have no parameters).
+    match target {
+        Target::Output => crate::plugins::set_output_bus(Some(bus)),
+        t => {
+            helpers().lock().map_err(|e| e.to_string())?.insert(t, bus);
+        }
+    }
     let mut params = Vec::new();
     let mut errors = Vec::new();
     let mut it = 0usize;
@@ -113,33 +285,47 @@ pub fn apply_chain(state: &AppState, chain: &[InsertSpec]) -> Result<serde_json:
         }
     }
     let merged = serde_json::json!({ "params": params, "errors": errors });
-    *last_reply().lock().map_err(|e| e.to_string())? = merged.clone();
+    replies()
+        .lock()
+        .map_err(|e| e.to_string())?
+        .insert(target, merged.clone());
     Ok(merged)
 }
 
-/// Load the open show's inserts off the UI thread (show open / new).
+/// Load every chain in the open show off the UI thread (show open / new),
+/// and stop helpers whose chains are gone.
 pub fn apply_in_background(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let Some(state) = app.try_state::<AppState>() else {
             return;
         };
-        let chain = state
-            .workspace
-            .lock()
-            .map(|w| w.output_inserts.clone())
-            .unwrap_or_default();
-        if chain.is_empty() {
+        let (targets, chains) = {
+            let Ok(ws) = state.workspace.lock() else {
+                return;
+            };
+            let t = targets_with_chains(&ws);
+            let c: Vec<_> = t.iter().map(|t| chain_of(&ws, *t)).collect();
+            (t, c)
+        };
+        if !targets.contains(&Target::Output) {
             crate::plugins::set_output_bus(None);
-            return;
         }
-        if let Err(e) = apply_chain(&state, &chain) {
-            log::warn!("[plugins] {e}");
+        if let Ok(mut h) = helpers().lock() {
+            h.retain(|t, _| targets.contains(t));
+        }
+        for (t, c) in targets.iter().zip(&chains) {
+            if let Err(e) = apply_target(&state, *t, c) {
+                log::warn!("[plugins] {t:?}: {e}");
+            }
+        }
+        if let Ok(ws) = state.workspace.lock() {
+            rebuild_insert_buses(&ws);
         }
         let _ = app.emit("plugins-changed", serde_json::json!({}));
     });
 }
 
-/// Find CLAP plug-ins in the standard folders (each file in its own helper).
+/// Find CLAP / VST3 plug-ins in the standard folders (each file in its own helper).
 #[tauri::command]
 pub async fn scan_plugins() -> Result<ScanResult, String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -163,17 +349,15 @@ pub async fn scan_plugins() -> Result<ScanResult, String> {
     .map_err(|e| e.to_string())
 }
 
-/// The show's output inserts, their parameters and the helper's state.
+/// A chain, its parameters and its helper's state.
 #[tauri::command]
-pub fn get_output_inserts(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
-    let chain = state
-        .workspace
-        .lock()
-        .map_err(|e| e.to_string())?
-        .output_inserts
-        .clone();
-    let bus = crate::plugins::OUTPUT_BUS.load_full();
-    let reply = last_reply().lock().map_err(|e| e.to_string())?.clone();
+pub fn get_inserts(
+    target: Target,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let chain = chain_of(&*state.workspace.lock().map_err(|e| e.to_string())?, target);
+    let bus = helper_for(target);
+    let reply = reply_for(target);
     Ok(serde_json::json!({
         "inserts": chain,
         "params": reply.get("params").cloned().unwrap_or_default(),
@@ -185,21 +369,45 @@ pub fn get_output_inserts(state: State<'_, AppState>) -> Result<serde_json::Valu
     }))
 }
 
-/// Replace the output inserts (and load them).
+/// Replace a chain (saved with the show) and load it.
 #[tauri::command]
-pub async fn set_output_inserts(
+pub async fn set_inserts(
+    target: Target,
     chain: Vec<InsertSpec>,
     app_handle: tauri::AppHandle,
 ) -> Result<serde_json::Value, String> {
     let app = app_handle.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        {
-            let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
-            ws.output_inserts = chain.clone();
-            ws.mark_modified();
+        match target {
+            Target::Output => {
+                let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+                ws.output_inserts = chain.clone();
+                ws.mark_modified();
+            }
+            Target::Patch(id) => {
+                let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+                let p = ws
+                    .output_patches
+                    .iter_mut()
+                    .find(|p| p.id == id)
+                    .ok_or("Output patch not found")?;
+                p.inserts = chain.clone();
+                ws.mark_modified();
+            }
+            Target::Cue(id) => {
+                crate::commands::cue_cmds::update_cue(
+                    id.to_string(),
+                    serde_json::json!({ "inserts": chain }),
+                    state.clone(),
+                    app.clone(),
+                )?;
+            }
         }
-        let r = apply_chain(&state, &chain);
+        let r = apply_target(&state, target, &chain);
+        if let Ok(ws) = state.workspace.lock() {
+            rebuild_insert_buses(&ws);
+        }
         let _ = app.emit("workspace-modified", serde_json::json!({}));
         r
     })
@@ -207,95 +415,133 @@ pub async fn set_output_inserts(
     .map_err(|e| e.to_string())?
 }
 
-/// Change one parameter of insert `slot` (live; saved with the show).
+/// The helper's slot for show slot `slot` (inserts that failed to load are
+/// not in the helper's chain).
+fn helper_slot(target: Target, slot: usize) -> Result<usize, String> {
+    let r = reply_for(target);
+    if !r["errors"][slot].is_null() {
+        return Err("this plug-in isn't loaded".into());
+    }
+    Ok((0..slot).filter(|i| r["errors"][*i].is_null()).count())
+}
+
+fn edit_spec(
+    state: &AppState,
+    target: Target,
+    slot: usize,
+    f: impl FnOnce(&mut InsertSpec),
+) -> Result<(), String> {
+    match target {
+        Target::Output | Target::Patch(_) => {
+            let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+            let list = match target {
+                Target::Output => &mut ws.output_inserts,
+                Target::Patch(id) => {
+                    &mut ws
+                        .output_patches
+                        .iter_mut()
+                        .find(|p| p.id == id)
+                        .ok_or("Output patch not found")?
+                        .inserts
+                }
+                Target::Cue(_) => unreachable!(),
+            };
+            f(list.get_mut(slot).ok_or("No such insert")?);
+            ws.mark_modified();
+            Ok(())
+        }
+        Target::Cue(id) => {
+            // Cue chains are stored on the cue; edit through its JSON.
+            let registry = state.registry.lock().map_err(|e| e.to_string())?;
+            let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+            let mut chain = chain_of(&ws, target);
+            f(chain.get_mut(slot).ok_or("No such insert")?);
+            crate::commands::cue_cmds::apply_cue_properties(
+                state,
+                &registry,
+                &mut ws,
+                id,
+                &serde_json::json!({ "inserts": chain }),
+                crate::commands::cue_cmds::MergePolicy::AllKeys,
+            )?;
+            ws.mark_modified();
+            Ok(())
+        }
+    }
+}
+
+/// Change one parameter (live; saved with the show).
 #[tauri::command]
 pub fn set_insert_param(
+    target: Target,
     slot: usize,
     id: u32,
     value: f64,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
-        let spec = ws.output_inserts.get_mut(slot).ok_or("No such insert")?;
-        spec.params.insert(id, value);
-        ws.mark_modified();
-    }
-    if let Ok(mut r) = last_reply().lock() {
-        if let Some(list) = r["params"][slot].as_array_mut() {
+    edit_spec(&state, target, slot, |s| {
+        s.params.insert(id, value);
+    })?;
+    if let Ok(mut r) = replies().lock() {
+        if let Some(list) = r
+            .get_mut(&target)
+            .and_then(|v| v["params"][slot].as_array_mut())
+        {
             for p in list.iter_mut().filter(|p| p["id"] == id) {
                 p["value"] = serde_json::json!(value);
             }
         }
     }
-    // The helper's slot index skips inserts that could not load.
-    let helper_slot = {
-        let r = last_reply().lock().map_err(|e| e.to_string())?;
-        (0..slot).filter(|i| r["errors"][*i].is_null()).count()
-    };
-    if let Some(bus) = crate::plugins::OUTPUT_BUS.load_full() {
-        bus.set_param(helper_slot, id, value)
-            .map_err(|e| e.to_string())?;
+    let hs = helper_slot(target, slot)?;
+    if let Some(bus) = helper_for(target) {
+        bus.set_param(hs, id, value).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-/// Bypass insert `slot` on or off.
+/// Bypass an insert on or off.
 #[tauri::command]
-pub fn set_insert_bypass(slot: usize, on: bool, state: State<'_, AppState>) -> Result<(), String> {
+pub fn set_insert_bypass(
+    target: Target,
+    slot: usize,
+    on: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    edit_spec(&state, target, slot, |s| s.bypass = on)?;
+    let hs = helper_slot(target, slot)?;
+    if let Some(bus) = helper_for(target) {
+        bus.set_bypass(hs, on).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Open an insert's own editor window.
+#[tauri::command]
+pub async fn open_insert_editor(target: Target, slot: usize) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let hs = helper_slot(target, slot)?;
+        let bus = helper_for(target).ok_or("plug-ins aren't running")?;
+        bus.open_editor(hs).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Restart crashed helpers and reload every chain.
+#[tauri::command]
+pub async fn restart_plugins(app_handle: tauri::AppHandle) -> Result<(), String> {
+    if crate::plugins::OUTPUT_BUS
+        .load()
+        .as_ref()
+        .is_some_and(|b| !b.is_alive())
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
-        let spec = ws.output_inserts.get_mut(slot).ok_or("No such insert")?;
-        spec.bypass = on;
-        ws.mark_modified();
+        crate::plugins::set_output_bus(None);
     }
-    let helper_slot = {
-        let r = last_reply().lock().map_err(|e| e.to_string())?;
-        (0..slot).filter(|i| r["errors"][*i].is_null()).count()
-    };
-    if let Some(bus) = crate::plugins::OUTPUT_BUS.load_full() {
-        bus.set_bypass(helper_slot, on).map_err(|e| e.to_string())?;
+    if let Ok(mut h) = helpers().lock() {
+        h.retain(|_, b| b.is_alive());
     }
+    apply_in_background(app_handle);
     Ok(())
-}
-
-/// Open insert `slot`'s own editor window.
-#[tauri::command]
-pub async fn open_insert_editor(slot: usize) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let helper_slot = {
-            let r = last_reply().lock().map_err(|e| e.to_string())?;
-            if !r["errors"][slot].is_null() {
-                return Err("this plug-in isn't loaded".to_string());
-            }
-            (0..slot).filter(|i| r["errors"][*i].is_null()).count()
-        };
-        let bus = crate::plugins::OUTPUT_BUS
-            .load_full()
-            .ok_or("plug-ins aren't running")?;
-        bus.open_editor(helper_slot).map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// Restart the helper (after a plug-in crashed) and reload the inserts.
-#[tauri::command]
-pub async fn restart_plugins(app_handle: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    crate::plugins::set_output_bus(None);
-    let app = app_handle.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let chain = state
-            .workspace
-            .lock()
-            .map_err(|e| e.to_string())?
-            .output_inserts
-            .clone();
-        apply_chain(&state, &chain)
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

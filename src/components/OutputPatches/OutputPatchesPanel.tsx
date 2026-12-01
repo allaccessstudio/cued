@@ -2,6 +2,7 @@
 // Shown in Preferences → Audio. Mirrors InputPatchesPanel; patches live in the
 // workspace and are resolved by cues at GO time.
 
+import { InsertsEditor } from "../Plugins/OutputInsertsSection";
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { DeviceInfo, OutputPatch } from "../../lib/types";
@@ -85,6 +86,8 @@ export function OutputPatchesPanel({ backend }: { backend?: string }) {
     // follows the selection instead of waiting for Apply.
   }, [backend]);
 
+  const [effectsOpen, setEffectsOpen] = useState<string | null>(null);
+
   const handleAdd = async () => {
     const device = devices[0]?.id ?? "";
     try {
@@ -151,11 +154,11 @@ export function OutputPatchesPanel({ backend }: { backend?: string }) {
       {patches.map((patch) => {
         const deviceMissing = !devices.some((d) => d.id === patch.device_id);
         return (
+        <div key={patch.id}>
         <div
-          key={patch.id}
           style={{
             display: "grid",
-            gridTemplateColumns: "18px 1fr 1.4fr 70px 24px",
+            gridTemplateColumns: "18px minmax(0, 1fr) minmax(0, 1.4fr) 64px auto 24px",
             gap: 6, alignItems: "center", marginBottom: 4,
           }}
         >
@@ -210,11 +213,29 @@ export function OutputPatchesPanel({ backend }: { backend?: string }) {
           />
           <button
             style={{ ...btnStyle, padding: "4px 6px" }}
+            aria-expanded={effectsOpen === patch.id}
+            title="Plug-in effects on this patch"
+            onClick={() => setEffectsOpen((o) => (o === patch.id ? null : patch.id))}
+          >
+            Effects
+          </button>
+          <button
+            style={{ ...btnStyle, padding: "4px 6px" }}
             title="Remove patch"
             onClick={() => void handleRemove(patch.id)}
           >
             ✕
           </button>
+        </div>
+        {effectsOpen === patch.id && (
+          <div style={{ margin: "4px 0 12px 24px", padding: 10, border: "1px solid var(--wc-border)", borderRadius: 6 }}>
+            <InsertsEditor
+              target={{ kind: "patch", id: patch.id }}
+              selectStyle={inputStyle}
+              intro={`Effects on everything played through “${patch.name}”, on its first two channels.`}
+            />
+          </div>
+        )}
         </div>
         );
       })}

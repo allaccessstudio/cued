@@ -624,12 +624,16 @@ export interface OutputInserts {
 }
 export const scanPlugins = () =>
   invoke<{ plugins: PluginInfo[]; problems: [string, string][]; dirs: string[] }>("scan_plugins");
-export const getOutputInserts = () => invoke<OutputInserts>("get_output_inserts");
-export const setOutputInserts = (chain: InsertSpec[]) =>
-  invoke<{ params: PluginParam[][]; errors: (string | null)[] }>("set_output_inserts", { chain });
-export const setInsertParam = (slot: number, id: number, value: number) =>
-  invoke<void>("set_insert_param", { slot, id, value });
-export const setInsertBypass = (slot: number, on: boolean) => invoke<void>("set_insert_bypass", { slot, on });
+/** Where a plug-in chain lives. */
+export type InsertTarget = { kind: "output" } | { kind: "patch"; id: string } | { kind: "cue"; id: string };
+export const getInserts = (target: InsertTarget) => invoke<OutputInserts>("get_inserts", { target });
+export const setInserts = (target: InsertTarget, chain: InsertSpec[]) =>
+  invoke<{ params: PluginParam[][]; errors: (string | null)[] }>("set_inserts", { target, chain });
+export const setInsertParam = (target: InsertTarget, slot: number, id: number, value: number) =>
+  invoke<void>("set_insert_param", { target, slot, id, value });
+export const setInsertBypass = (target: InsertTarget, slot: number, on: boolean) =>
+  invoke<void>("set_insert_bypass", { target, slot, on });
 export const restartPlugins = () => invoke<unknown>("restart_plugins");
 /** Open an insert's own editor window (shown by the plug-in helper). */
-export const openInsertEditor = (slot: number) => invoke<void>("open_insert_editor", { slot });
+export const openInsertEditor = (target: InsertTarget, slot: number) =>
+  invoke<void>("open_insert_editor", { target, slot });

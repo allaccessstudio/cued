@@ -90,6 +90,8 @@ pub struct AudioCue {
     /// matrix is computed from it (see `engine::object_audio`); kept so the
     /// Inspector can show and move the object.
     pub object: Option<crate::engine::object_audio::AudioObject>,
+    /// Plug-in effects on this cue (see `plugins::insert_bus`).
+    pub inserts: Vec<crate::plugins::helper::InsertSpec>,
 
     is_disabled: bool,
 
@@ -147,6 +149,7 @@ impl AudioCue {
             slices: crate::cue::types::SliceList::default(),
             level_matrix: None,
             object: None,
+            inserts: Vec::new(),
             is_disabled: false,
             decoded_samples: None,
             decoded_channels: 2,
@@ -316,6 +319,8 @@ impl AudioCue {
         // (falling back to the workspace default); if found, map its first two
         // channel indices to the voice's L/R output slots and target its
         // device (the engine opens an aux stream for non-main devices).
+        // So the voice mixes into this cue's effects bus, if it has one.
+        voice.cue_id = Some(self.id);
         let mut patch_device: Option<String> = None;
         if let Some(patch) = context.resolve_patch(self.output_patch_id) {
             if let Some(&ch_l) = patch.channels.first() {
@@ -855,6 +860,7 @@ impl Cue for AudioCue {
             "slices": self.slices,
             "level_matrix": self.level_matrix,
             "object": self.object,
+            "inserts": self.inserts,
             "is_disabled": self.is_disabled,
         })
     }
@@ -961,6 +967,9 @@ impl CueFactory for AudioCueFactory {
             if let Ok(rows) = serde_json::from_value::<Option<Vec<Vec<f64>>>>(m.clone()) {
                 cue.level_matrix = rows.filter(|r| !r.is_empty());
             }
+        }
+        if let Some(i) = value.get("inserts") {
+            cue.inserts = serde_json::from_value(i.clone()).unwrap_or_default();
         }
         if let Some(o) = value.get("object") {
             cue.object = serde_json::from_value(o.clone()).ok().flatten();

@@ -49,6 +49,9 @@ pub struct OutputPatch {
     /// in `channels` order. Empty = `object_audio::default_layout`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub speakers: Vec<[f32; 2]>,
+    /// Plug-in effects on this patch (see `plugins::insert_bus`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inserts: Vec<crate::plugins::helper::InsertSpec>,
 }
 
 impl OutputPatch {
@@ -73,6 +76,7 @@ impl OutputPatch {
             channels,
             gain_db: 0.0,
             speakers: Vec::new(),
+            inserts: Vec::new(),
         }
     }
 }

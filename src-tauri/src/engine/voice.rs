@@ -412,6 +412,8 @@ pub struct Voice {
     /// Output Patch this voice was routed through, for live mixer-fader
     /// updates (`SetPatchGain`).  Written once before `play_voice()`.
     pub patch_id: Option<Uuid>,
+    /// The cue that started this voice (routes it into the cue's insert bus).
+    pub cue_id: Option<Uuid>,
     /// Index of the patch in the workspace table at GO time — the per-patch
     /// VU accumulator slot (`PATCH_VU_SLOTS`-bounded).  `None` = unmetered.
     pub patch_slot: Option<u8>,
@@ -454,6 +456,7 @@ impl Voice {
             live: None,
             patched: false,
             patch_id: None,
+            cue_id: None,
             patch_slot: None,
         }
     }
@@ -488,6 +491,7 @@ impl Voice {
             live: Some(Arc::new(live)),
             patched: false,
             patch_id: None,
+            cue_id: None,
             patch_slot: None,
         }
     }

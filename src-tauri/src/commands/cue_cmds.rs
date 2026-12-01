@@ -577,6 +577,8 @@ pub fn update_cue(
         &properties,
         MergePolicy::AllKeys,
     )?;
+    // A cue's patch decides where its effects bus goes.
+    crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
 
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())

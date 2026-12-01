@@ -441,3 +441,17 @@ example; Test send shows the projector's reply; failures raise a warning).
   Linux, editors need X11 and `libxkbcommon-x11`, and plug-ins that need host
   timers or file-descriptor callbacks for their GUI may not redraw yet. Not yet
   tried with commercial plug-ins on Windows or macOS.
+- **Effects on output patches and cues:** each output patch has an *Effects*
+  button (Preferences → Audio → Output Patches) and audio cues have an
+  *Effects* tab. A cue's effects come after its level and pan and feed its
+  patch's effects (if any) and then the patch's channels. Patch effects work on
+  the patch's first two channels. Effects buses keep running when nothing is
+  playing, so tails ring out after a cue stops. Each patch or cue chain runs in
+  its own helper process. Limits: object audio and crosspoints are bypassed
+  while a cue has effects, and voices on a second audio device play without
+  patch or cue effects. Tested: the mixer routes voices through a bus to the
+  patch's channels (exact ×2 check), a real helper as a patch bus, and in the
+  app (adding effects to a cue and a patch, a live parameter change saved on the
+  cue, crash recovery bringing the chain back).
+- **Fixed:** plug-in parameter values didn't load back from a saved or
+  recovered show (JSON keys are strings; they're now read as numbers too).

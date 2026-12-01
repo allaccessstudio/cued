@@ -30,11 +30,28 @@ pub struct InsertSpec {
     /// Display name.
     #[serde(default)]
     pub name: String,
-    /// Parameter values by parameter id.
-    #[serde(default)]
+    /// Parameter values by parameter id. JSON object keys are strings, so
+    /// they are read back from either "12" or 12.
+    #[serde(default, deserialize_with = "params_from_map")]
     pub params: std::collections::BTreeMap<u32, f64>,
     #[serde(default)]
     pub bypass: bool,
+}
+
+fn params_from_map<'de, D>(d: D) -> Result<std::collections::BTreeMap<u32, f64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::Error;
+    let raw: std::collections::BTreeMap<String, f64> = Deserialize::deserialize(d)?;
+    raw.into_iter()
+        .map(|(k, v)| {
+            k.trim()
+                .parse::<u32>()
+                .map(|k| (k, v))
+                .map_err(|_| D::Error::custom(format!("bad parameter id {k}")))
+        })
+        .collect()
 }
 
 /// Commands from the main process.
@@ -580,4 +597,32 @@ fn scan_one(path: &Path) -> i32 {
     };
     println!("{out}");
     0
+}
+
+#[cfg(test)]
+mod spec_tests {
+    use super::*;
+
+    #[test]
+    fn insert_specs_survive_a_json_value_round_trip() {
+        let mut spec = InsertSpec {
+            path: "/x/Verb.clap".into(),
+            id: "v".into(),
+            name: "Verb".into(),
+            params: Default::default(),
+            bypass: true,
+        };
+        spec.params.insert(1, 1.64);
+        spec.params.insert(42, 0.25);
+        // Through a Value (how shows load) and through a string.
+        let v = serde_json::to_value(&spec).unwrap();
+        assert_eq!(
+            serde_json::from_value::<InsertSpec>(v.clone()).unwrap(),
+            spec
+        );
+        assert_eq!(
+            serde_json::from_str::<InsertSpec>(&v.to_string()).unwrap(),
+            spec
+        );
+    }
 }
