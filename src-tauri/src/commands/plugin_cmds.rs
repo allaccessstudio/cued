@@ -122,6 +122,16 @@ pub fn chain_of(ws: &Workspace, target: Target) -> Vec<InsertSpec> {
 }
 
 /// Every target in the show that has a chain.
+/// Every effect chain in the show, as text — compared before and after a
+/// collaborator's edit to know whether helpers need reloading.
+pub fn chains_fingerprint(ws: &Workspace) -> String {
+    let all: Vec<_> = targets_with_chains(ws)
+        .into_iter()
+        .map(|t| (format!("{t:?}"), chain_of(ws, t)))
+        .collect();
+    serde_json::to_string(&all).unwrap_or_default()
+}
+
 fn targets_with_chains(ws: &Workspace) -> Vec<Target> {
     let mut out = Vec::new();
     if !ws.output_inserts.is_empty() {

@@ -17,10 +17,19 @@
 //! [`MAIN_TIMEOUT`], the backup raises a banner and runs on its own; it
 //! follows again when the main comes back. "Take control" stops following.
 //!
+//! **Editors** (live collaboration) connect to the same main with the same
+//! passcode. They get the show and its media like a backup, but play on their
+//! own and send their edits back; the main merges them cue by cue and every
+//! other machine sees the result within a moment — see [`editor`] and
+//! [`collab`].
+//!
 //! Transport: TCP, length-prefixed frames, a shared passcode. Only files that
 //! the main's current show references can be requested.
 
+pub mod collab;
+pub mod editor;
 pub mod protocol;
+pub mod reconcile;
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, BufWriter, Read, Write};
@@ -56,6 +65,8 @@ pub enum Role {
     Main,
     /// Follows a main.
     Backup,
+    /// Edits the main's show together with others; plays on its own.
+    Editor,
 }
 
 /// Machine-level sync settings (`<config>/Cued/sync.json`).
@@ -96,8 +107,11 @@ impl Default for SyncConfig {
 pub enum SyncStatus {
     /// Redundancy off.
     Off,
-    /// Main: listening; `backups` connected.
-    Serving { backups: usize },
+    /// Main: listening; `backups` connected, `editors` by name.
+    Serving {
+        backups: usize,
+        editors: Vec<String>,
+    },
     /// Backup: trying to reach the main.
     Connecting { main: String },
     /// Backup: in step with the main; `files_pending` still copying.
@@ -106,6 +120,14 @@ pub enum SyncStatus {
     MainLost { main: String },
     /// Backup: the operator took control; not following.
     InControl,
+    /// Editor: connected and in step; `others` are the other editors.
+    Editing {
+        main: String,
+        files_pending: usize,
+        others: Vec<String>,
+    },
+    /// Editor: lost the main. Edits made now are sent when it is back.
+    EditorOffline { main: String },
     /// Misconfigured (no passcode, port in use…).
     Error { message: String },
 }
@@ -120,6 +142,8 @@ struct Shared {
     status: SyncStatus,
     /// Main: one sender per connected backup control connection.
     backups: Vec<Sender<Msg>>,
+    /// Main: connected editors (id, name, sender).
+    editors: Vec<(u64, String, Sender<Msg>)>,
     /// Main: paths the current show references (the only files served).
     manifest: HashSet<String>,
     /// Bumped on every (re)configure so old threads exit.
@@ -134,6 +158,7 @@ fn shared() -> &'static Mutex<Shared> {
             config: SyncConfig::default(),
             status: SyncStatus::Off,
             backups: Vec::new(),
+            editors: Vec::new(),
             manifest: HashSet::new(),
             generation: 0,
         })
@@ -143,6 +168,30 @@ fn shared() -> &'static Mutex<Shared> {
 static FOLLOWING: AtomicBool = AtomicBool::new(false);
 static SNAPSHOT_DIRTY: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Main: editors' edits merged so far (stamped on snapshots).
+static COLLAB_REV: AtomicU64 = AtomicU64::new(0);
+static NEXT_EDITOR_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Main: cues whose merged edit waits for them to stop playing.
+fn main_held() -> &'static Mutex<reconcile::Held> {
+    static H: OnceLock<Mutex<reconcile::Held>> = OnceLock::new();
+    H.get_or_init(|| Mutex::new(reconcile::Held::new()))
+}
+
+/// This computer's name as shown to the others.
+pub fn machine_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            std::fs::read_to_string("/etc/hostname")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or_else(|| "Cued".into())
+}
 
 thread_local! {
     /// Set while the backup applies a mirrored transport event, so the local
@@ -185,6 +234,11 @@ fn set_status(st: SyncStatus) {
             crate::health::HealthLevel::Error,
             format!("Lost the main ({main}) — this backup is now running the show on its own."),
         )),
+        SyncStatus::EditorOffline { main } => crate::health::set(crate::health::HealthAlert::new(
+            "sync",
+            crate::health::HealthLevel::Warning,
+            format!("Lost contact with the main ({main}). Your edits stay here and are sent when it is back."),
+        )),
         SyncStatus::Error { message } => crate::health::set(crate::health::HealthAlert::new(
             "sync",
             crate::health::HealthLevel::Warning,
@@ -219,6 +273,7 @@ pub fn configure(app: &tauri::AppHandle, config: SyncConfig) {
         s.app = Some(app.clone());
         s.config = config.clone();
         s.backups.clear();
+        s.editors.clear();
         s.generation += 1;
         s.generation
     };
@@ -234,7 +289,10 @@ pub fn configure(app: &tauri::AppHandle, config: SyncConfig) {
     match config.role {
         Role::Off => set_status(SyncStatus::Off),
         Role::Main => {
-            set_status(SyncStatus::Serving { backups: 0 });
+            set_status(SyncStatus::Serving {
+                backups: 0,
+                editors: Vec::new(),
+            });
             let app = app.clone();
             std::thread::Builder::new()
                 .name("cued-sync-main".into())
@@ -257,6 +315,22 @@ pub fn configure(app: &tauri::AppHandle, config: SyncConfig) {
                 .spawn(move || run_backup(app, config, generation))
                 .ok();
         }
+        Role::Editor => {
+            if config.main_host.trim().is_empty() {
+                set_status(SyncStatus::Error {
+                    message: "enter the main's address".into(),
+                });
+                return;
+            }
+            set_status(SyncStatus::Connecting {
+                main: config.main_host.clone(),
+            });
+            let app = app.clone();
+            std::thread::Builder::new()
+                .name("cued-sync-editor".into())
+                .spawn(move || editor::run_editor(app, config, generation))
+                .ok();
+        }
     }
 }
 
@@ -272,14 +346,14 @@ pub fn take_control() {
     set_status(SyncStatus::InControl);
 }
 
-fn alive(generation: u64) -> bool {
+pub(crate) fn alive(generation: u64) -> bool {
     GENERATION.load(Ordering::SeqCst) == generation
 }
 
 /// Set the status only if this thread's configuration is still current — a
 /// thread that was blocked on the network must not overwrite "In control" or a
 /// new role's status when it wakes up.
-fn set_status_for(generation: u64, st: SyncStatus) {
+pub(crate) fn set_status_for(generation: u64, st: SyncStatus) {
     let Ok(s) = shared().lock() else { return };
     if s.generation != generation {
         return;
@@ -294,13 +368,13 @@ fn set_status_for(generation: u64, st: SyncStatus) {
 
 /// Build the current snapshot: the workspace (absolute media paths) and the
 /// media it references with size + mtime.
-fn build_snapshot(state: &AppState) -> Result<(String, Vec<MediaEntry>)> {
-    let json = {
+fn build_snapshot(state: &AppState) -> Result<(String, Vec<MediaEntry>, u64)> {
+    let (json, rev) = {
         let ws = state
             .workspace
             .lock()
             .map_err(|_| anyhow::anyhow!("workspace lock poisoned"))?;
-        ws.to_recovery_json()?
+        (ws.to_recovery_json()?, COLLAB_REV.load(Ordering::SeqCst))
     };
     let doc: serde_json::Value = serde_json::from_str(&json)?;
     let mut paths = Vec::new();
@@ -318,10 +392,10 @@ fn build_snapshot(state: &AppState) -> Result<(String, Vec<MediaEntry>)> {
             })
         })
         .collect();
-    Ok((json, manifest))
+    Ok((json, manifest, rev))
 }
 
-fn mtime_secs(md: &std::fs::Metadata) -> u64 {
+pub(crate) fn mtime_secs(md: &std::fs::Metadata) -> u64 {
     md.modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -385,23 +459,47 @@ fn run_main(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
                     };
                     SNAPSHOT_DIRTY.store(false, Ordering::SeqCst);
                     match build_snapshot(&state) {
-                        Ok((workspace, media)) => {
+                        Ok((workspace, media, rev)) => {
                             if let Ok(mut s) = shared().lock() {
                                 s.manifest = media.iter().map(|m| m.path.clone()).collect();
-                                let msg = Msg::Snapshot { workspace, media };
+                                let msg = Msg::Snapshot {
+                                    workspace,
+                                    media,
+                                    rev,
+                                };
                                 s.backups.retain(|tx| tx.send(msg.clone()).is_ok());
+                                s.editors.retain(|(_, _, tx)| tx.send(msg.clone()).is_ok());
                             }
                         }
                         Err(e) => log::warn!("[sync] snapshot failed: {e:#}"),
+                    }
+                }
+                // Merged edits to cues that were playing: in once they stop.
+                if let Some(state) = app.try_state::<AppState>() {
+                    let held = main_held().lock().map(|mut h| std::mem::take(&mut *h));
+                    if let Ok(held) = held {
+                        let still = reconcile::apply_held(&state, &app, held);
+                        if let Ok(mut h) = main_held().lock() {
+                            h.extend(still);
+                        }
                     }
                 }
                 if last_beat.elapsed() >= HEARTBEAT {
                     last_beat = Instant::now();
                     if let Ok(mut s) = shared().lock() {
                         s.backups.retain(|tx| tx.send(Msg::Heartbeat).is_ok());
+                        s.editors
+                            .retain(|(_, _, tx)| tx.send(Msg::Heartbeat).is_ok());
                         let n = s.backups.len();
+                        let editors = s.editors.iter().map(|(_, n, _)| n.clone()).collect();
                         drop(s);
-                        set_status_for(generation, SyncStatus::Serving { backups: n });
+                        set_status_for(
+                            generation,
+                            SyncStatus::Serving {
+                                backups: n,
+                                editors,
+                            },
+                        );
                     }
                 }
             }
@@ -446,6 +544,7 @@ fn serve_connection(
         passcode: given,
         channel,
         version,
+        name: peer_name,
     }) = read_frame(&mut reader)?
     else {
         bail!("expected Hello");
@@ -465,10 +564,12 @@ fn serve_connection(
         )?;
         bail!("wrong passcode");
     }
-    let name = std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "main".into());
-    write_frame(&mut writer, &Frame::Msg(Msg::Welcome { main_name: name }))?;
+    write_frame(
+        &mut writer,
+        &Frame::Msg(Msg::Welcome {
+            main_name: machine_name(),
+        }),
+    )?;
 
     match channel.as_str() {
         "control" => {
@@ -486,6 +587,10 @@ fn serve_connection(
                 write_frame(&mut writer, &Frame::Msg(msg))?;
             }
             Ok(())
+        }
+        "edit" => {
+            stream.set_read_timeout(None).ok();
+            editor::serve_editor(app, reader, writer, peer_name, generation)
         }
         "files" => {
             stream.set_read_timeout(None).ok();
@@ -515,7 +620,7 @@ fn channel_pair() -> (Sender<Msg>, Receiver<Msg>) {
     channel()
 }
 
-fn send_file(w: &mut impl Write, path: &str) -> Result<()> {
+pub(crate) fn send_file(w: &mut impl Write, path: &str) -> Result<()> {
     let Ok(mut f) = std::fs::File::open(path) else {
         return write_frame(w, &Frame::Msg(Msg::FileMissing { path: path.into() }));
     };
@@ -625,20 +730,20 @@ fn index_path(root: &Path) -> PathBuf {
     root.join(".cued-index.json")
 }
 
-fn load_index(root: &Path) -> HashMap<String, (u64, u64)> {
+pub(crate) fn load_index(root: &Path) -> HashMap<String, (u64, u64)> {
     std::fs::read_to_string(index_path(root))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
 }
 
-fn save_index(root: &Path, index: &HashMap<String, (u64, u64)>) {
+pub(crate) fn save_index(root: &Path, index: &HashMap<String, (u64, u64)>) {
     if let Ok(s) = serde_json::to_string(index) {
         let _ = std::fs::write(index_path(root), s);
     }
 }
 
-fn connect(
+pub(crate) fn connect(
     config: &SyncConfig,
     channel: &str,
 ) -> Result<(BufReader<TcpStream>, BufWriter<TcpStream>, String)> {
@@ -656,6 +761,7 @@ fn connect(
             passcode: config.passcode.clone(),
             channel: channel.into(),
             version: PROTOCOL_VERSION,
+            name: machine_name(),
         }),
     )?;
     reader
@@ -743,7 +849,9 @@ fn run_backup(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
                 }
             };
             match frame {
-                Frame::Msg(Msg::Snapshot { workspace, media }) => {
+                Frame::Msg(Msg::Snapshot {
+                    workspace, media, ..
+                }) => {
                     let need = files_needed(&root, &load_index(&root), &media);
                     if !need.is_empty() {
                         pending.fetch_add(need.len() as u64, Ordering::SeqCst);
@@ -768,7 +876,7 @@ fn run_backup(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
     }
 }
 
-fn file_worker(
+pub(crate) fn file_worker(
     config: SyncConfig,
     root: PathBuf,
     requests: Receiver<Vec<String>>,
@@ -875,7 +983,7 @@ fn fetch_file(
 /// Install a snapshot: cues playing on this backup keep running (their new
 /// version lands with the next snapshot after they stop), decoded audio is
 /// reused, media paths point at the local mirror.
-fn apply_snapshot(app: &tauri::AppHandle, workspace_json: &str, root: &Path) {
+pub(crate) fn apply_snapshot(app: &tauri::AppHandle, workspace_json: &str, root: &Path) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };

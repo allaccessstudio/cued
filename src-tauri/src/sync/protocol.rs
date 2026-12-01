@@ -7,7 +7,7 @@ use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
 /// Bumped on any incompatible change; main and backup must match.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Largest frame accepted (a snapshot of a very large show, or a data chunk).
 pub const MAX_FRAME: usize = 64 * 1024 * 1024;
 
@@ -59,6 +59,9 @@ pub enum Msg {
         passcode: String,
         channel: String,
         version: u32,
+        /// This computer's name, shown to the others (editors).
+        #[serde(default)]
+        name: String,
     },
     /// Main → backup: accepted.
     Welcome { main_name: String },
@@ -68,6 +71,10 @@ pub enum Msg {
     Snapshot {
         workspace: String,
         media: Vec<MediaEntry>,
+        /// How many editors' edits the main had merged when it took this
+        /// snapshot (editors use it to know which of their edits it holds).
+        #[serde(default)]
+        rev: u64,
     },
     /// Main → backup: mirror this transport action now.
     Transport { event: TransportEvent },
@@ -81,6 +88,33 @@ pub enum Msg {
     FileEnd { path: String },
     /// Main → backup: not available (or not part of the show).
     FileMissing { path: String },
+    /// Editor → main: an edit. Files listed in `uploads` were sent just before
+    /// (as `FileBegin` / data / `FileEnd`) and are referenced by these paths.
+    Edit {
+        seq: u64,
+        patch: super::collab::EditPatch,
+        #[serde(default)]
+        uploads: Vec<String>,
+    },
+    /// Main → editor: edit `seq` is merged; snapshots with `rev` or later hold
+    /// it. `uploads` says where each uploaded file now lives on the main.
+    EditApplied {
+        seq: u64,
+        rev: u64,
+        #[serde(default)]
+        uploads: Vec<Uploaded>,
+    },
+    /// Main → editors: who else is editing.
+    Peers { names: Vec<String> },
+}
+
+/// Where an editor's uploaded file landed on the main.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Uploaded {
+    /// The editor's own path.
+    pub local: String,
+    /// The file on the main.
+    pub main: MediaEntry,
 }
 
 /// One frame.
@@ -136,6 +170,24 @@ mod tests {
                 passcode: "pw".into(),
                 channel: "control".into(),
                 version: PROTOCOL_VERSION,
+                name: "Sam".into(),
+            }),
+            Frame::Msg(Msg::Edit {
+                seq: 3,
+                patch: crate::sync::collab::EditPatch::default(),
+                uploads: vec!["/a.wav".into()],
+            }),
+            Frame::Msg(Msg::EditApplied {
+                seq: 3,
+                rev: 7,
+                uploads: vec![Uploaded {
+                    local: "/a.wav".into(),
+                    main: MediaEntry {
+                        path: "/show/a.wav".into(),
+                        size: 1,
+                        mtime: 2,
+                    },
+                }],
             }),
             Frame::Msg(Msg::Transport {
                 event: TransportEvent::GoCue {

@@ -455,3 +455,42 @@ example; Test send shows the projector's reply; failures raise a warning).
   cue, crash recovery bringing the chain back).
 - **Fixed:** plug-in parameter values didn't load back from a saved or
   recovered show (JSON keys are strings; they're now read as numbers too).
+- **Live collaboration:** Preferences → Network → *Backup and collaboration*
+  has a new role, *Editing with the main*. Editors use the main's address and
+  passcode (the same link as backups, protocol version 2: update every machine
+  together). How it works:
+  - An editor opens the main's show and copies its media (like a backup).
+  - Each change on an editor is sent as only what changed: whole cues that
+    changed, ids of removed cues, a cue list's order only when it was
+    reordered, and settings per section. The main merges it into its running
+    show without reloading it (undo history, playheads, playing cues and decoded
+    audio are kept), and every machine gets the result.
+  - Different cues edited at the same time both survive; the same cue edited at
+    the same time: the later change wins. Cues someone else added keep their
+    place.
+  - A cue that is playing takes in other people's changes when it stops.
+  - Files an editor adds are uploaded to the main into *Collaborator
+    media/<editor>* beside the show (or Cued's settings folder for an unsaved
+    show).
+  - Editors play on their own; the main's GOs are not mirrored to them, and an
+    editor's GO never plays on the main.
+  - If the link drops, the editor keeps working; its changes are sent when the
+    main is back. If the main comes back with another show (it restarted), the
+    changes wait until it opens that show again (crash recovery).
+  - The status pill shows who is editing.
+  - Limits: no per-field merge inside one cue (whole cue, last change wins); a
+    deleted cue list that is playing on the main is removed after it stops with
+    the next edit; undo on an editor undoes its list as it was, including
+    others' changes made since; video output screen settings are part of the
+    show's preferences, so they travel too.
+  - Tested: merge rules (unit tests: edits to different cues, same cue,
+    concurrent adds and reorders, removal, skipped playing cues, settings and
+    lists, path mapping, wire format, upload paths, kept changes); two Cued
+    instances on one machine (main and editor): edits both ways, a cue added
+    with the editor's own file (uploaded, hard-linked into the editor's mirror,
+    not downloaded back), edits while the main was down (sent after it
+    recovered its show), and a change to a running Wait cue held until it
+    stopped. Not tested: separate computers over a real network, Windows and
+    macOS.
+- **Fixed:** an audio cue's "could not decode" warning now clears when the file
+  later decodes (relinked, or copied in by sync).

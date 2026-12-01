@@ -300,6 +300,9 @@ pub(crate) fn spawn_media_preload(
                                         / sample_rate.max(1) as f64,
                                 );
                                 cue.accept_preloaded_audio(samples, channels, sample_rate, dur);
+                                // A file that failed before (missing, still
+                                // copying) and decodes now: drop the warning.
+                                super::clear_decode_failure(cue_id);
                             }
                         }
                         break 'store;

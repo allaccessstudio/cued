@@ -43,6 +43,10 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
   Find and Replace, and PJLink projector control in Network cues.
 - Main / Backup redundancy: a backup mirrors every edit, GO, the playhead and
   the media files live, and takes over if the main goes silent.
+- Live collaboration: other computers can edit the main's show at the same
+  time ("Editing with the main" in Preferences → Network). Changes from anyone
+  reach everyone within a moment, cue by cue; media added by an editor is
+  copied to the main. Editors play on their own.
 - Cleaner interface: one-row header with an Add cue palette, "Next on GO" in
   the transport, sentence-case labels.
 - Project website with download links and the privacy policy.

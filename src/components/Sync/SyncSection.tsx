@@ -41,7 +41,7 @@ export function SyncSection() {
   return (
     <div style={{ marginBottom: 24 }}>
       <div style={{ fontSize: 12, fontWeight: 600, color: "var(--wc-text-muted)", marginBottom: 10, paddingBottom: 5, borderBottom: "1px solid var(--wc-border)" }}>
-        Backup machine
+        Backup and collaboration
       </div>
       <div style={row}>
         <span style={label}>This computer is</span>
@@ -53,9 +53,10 @@ export function SyncSection() {
           <option value="off">On its own</option>
           <option value="main">The main</option>
           <option value="backup">A backup</option>
+          <option value="editor">Editing with the main</option>
         </Select>
       </div>
-      {cfg.role === "backup" && (
+      {(cfg.role === "backup" || cfg.role === "editor") && (
         <div style={row}>
           <span style={label}>Main’s address</span>
           <input
@@ -104,6 +105,14 @@ export function SyncSection() {
         A backup keeps a live copy of the main’s show — every edit, every GO and the playhead — and
         copies the media it needs. If the main stops answering, the backup carries on by itself. Use
         the same Cued version on both, ideally identical hardware, and a wired network.
+      </p>
+      <p style={{ fontSize: 11, color: "var(--wc-text-faint)", marginTop: 4, lineHeight: 1.5 }}>
+        Editing with the main lets other people build the show at the same time from their own
+        computers. Each editor opens the main’s show (in place of whatever it had open) with its media, and every change, from anyone, reaches
+        everyone within a moment. Cues you add with your own files are copied to the main, beside
+        its show. Two people can work on different cues freely; if both change the same cue, the
+        later change wins. An editor’s GO plays on that editor only, and a cue that is playing
+        takes in other people’s changes when it stops.
       </p>
     </div>
   );

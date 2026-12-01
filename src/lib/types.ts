@@ -1184,7 +1184,7 @@ export interface WallClockTrigger {
 }
 
 /** Main/Backup role of this computer. */
-export type SyncRole = "off" | "main" | "backup";
+export type SyncRole = "off" | "main" | "backup" | "editor";
 
 /** Machine-level Main/Backup settings. */
 export interface SyncConfig {
@@ -1197,9 +1197,11 @@ export interface SyncConfig {
 /** Main/Backup sync status (pushed as `sync-status`). */
 export type SyncStatus =
   | { state: "off" }
-  | { state: "serving"; backups: number }
+  | { state: "serving"; backups: number; editors: string[] }
   | { state: "connecting"; main: string }
   | { state: "following"; main: string; files_pending: number }
   | { state: "main_lost"; main: string }
   | { state: "in_control" }
+  | { state: "editing"; main: string; files_pending: number; others: string[] }
+  | { state: "editor_offline"; main: string }
   | { state: "error"; message: string };
