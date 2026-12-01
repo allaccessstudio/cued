@@ -649,7 +649,9 @@ pub(crate) fn run_editor(app: tauri::AppHandle, config: SyncConfig, generation: 
                                 take_snapshot(&mut e, &state, &app, doc, rev, &root);
                             }
                             None => {
-                                log::info!("[collab] missed a version of the show; asking for all of it");
+                                log::info!(
+                                    "[collab] missed a version of the show; asking for all of it"
+                                );
                                 e.main_seq = None;
                                 if let Some(out) = &e.out {
                                     let _ = out.send(Out::Msg(Msg::NeedSnapshot));

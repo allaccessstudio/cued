@@ -196,7 +196,6 @@ pub fn rebuild_insert_buses(ws: &Workspace) {
                     bus.clone(),
                     l,
                     r,
-                    None,
                 )));
             }
             Target::Cue(id) => {
@@ -205,15 +204,8 @@ pub fn rebuild_insert_buses(ws: &Workspace) {
                         .and_then(|v| v.as_str())
                         .and_then(|s| s.parse().ok())
                 });
-                let (l, r, patch) = patch_channels(pid);
-                let feeds = patch.filter(|p| h.contains_key(&Target::Patch(*p)));
-                list.push(Arc::new(InsertBus::new(
-                    BusKey::Cue(id),
-                    bus.clone(),
-                    l,
-                    r,
-                    feeds,
-                )));
+                let (l, r, _) = patch_channels(pid);
+                list.push(Arc::new(InsertBus::new(BusKey::Cue(id), bus.clone(), l, r)));
             }
             Target::Output => {}
         }

@@ -339,7 +339,7 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
           <InsertsEditor
             target={{ kind: "cue", id: (cueData as AudioCueData).id }}
             selectStyle={{ background: "var(--wc-bg-input)", border: "1px solid var(--wc-border-strong)", borderRadius: 6, color: "var(--wc-text)", fontSize: 12, padding: "5px 8px" }}
-            intro="Effects on this cue, after its level and pan. They keep running after the cue stops, so tails ring out. Object audio and crosspoints are bypassed while a cue has effects."
+            intro="Effects on this cue, after its level and before its routing (crosspoints and object audio still apply). They keep running after the cue stops, so tails ring out."
           />
         )}
         {activeTab === "levels" && (isAudio || isVideo) && (

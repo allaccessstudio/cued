@@ -232,7 +232,7 @@ export function OutputPatchesPanel({ backend }: { backend?: string }) {
             <InsertsEditor
               target={{ kind: "patch", id: patch.id }}
               selectStyle={inputStyle}
-              intro={`Effects on everything played through “${patch.name}”, on its first two channels.`}
+              intro={`Effects on the first two channels of “${patch.name}”, after everything has been routed there (cues, crosspoints, object audio). Another patch sharing those channels goes through them too.`}
             />
           </div>
         )}

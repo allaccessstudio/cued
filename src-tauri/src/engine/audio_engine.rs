@@ -1802,11 +1802,11 @@ fn fill_buffer(
         if state != VoiceState::Playing && state != VoiceState::FadingOut {
             continue;
         }
-        // The cue's or patch's effects bus, when it has one.
+        // The cue's effects bus, when it has one.
         let insert_bus = if voice.live.is_some() {
             None
         } else {
-            crate::plugins::insert_bus::rt_bus_for(&insert_buses, voice.cue_id, voice.patch_id)
+            crate::plugins::insert_bus::rt_bus_for(&insert_buses, voice.cue_id)
         };
 
         let mut voice_peak_l = 0.0_f32;
@@ -1848,6 +1848,11 @@ fn fill_buffer(
         let matrix_ptr = voice.inner.level_matrix.get();
         let voice_channels = voice.channels as usize;
         let total_frames = voice.total_frames();
+        if let Some(bus) = insert_bus {
+            // The bus output is routed after the effects, as this voice would be.
+            // SAFETY: as above; the voice outlives this callback.
+            bus.rt_route(unsafe { &*matrix_ptr }.as_ref(), voice.out_l, voice.out_r);
+        }
         // Frame advance step: user rate × (source SR / output SR).
         // voice.inner.rate() is the pure user multiplier (1.0 = normal speed).
         let rate =
@@ -1989,10 +1994,14 @@ fn fill_buffer(
             let out_base = frame * channels;
 
             if let Some(bus) = insert_bus {
-                // Into the effects bus (stereo, after level, pan and fade);
-                // the bus output goes to the patch's channels.
-                let out_l = sample_l * gain_l * fade_gain;
-                let out_r = sample_r * gain_r * fade_gain;
+                // Into the cue's effects (after level and fade, before
+                // routing — crosspoints or the panned pair, applied after).
+                let (out_l, out_r) = if unsafe { (*matrix_ptr).is_some() } {
+                    let level = matrix_gain * fade_gain;
+                    (sample_l * level, sample_r * level)
+                } else {
+                    (sample_l * gain_l * fade_gain, sample_r * gain_r * fade_gain)
+                };
                 bus.rt_add(frame, out_l, out_r);
                 voice_peak_l = voice_peak_l.max(out_l.abs());
                 voice_peak_r = voice_peak_r.max(out_r.abs());
@@ -3154,6 +3163,10 @@ mod tests {
 #[cfg(test)]
 mod insert_bus_mix_tests {
     use super::*;
+    use crate::engine::voice::{LevelMatrix, MATRIX_INPUTS, MATRIX_OUTPUTS};
+
+    /// The bus list is global: one test at a time.
+    static BUSES_LOCK: Mutex<()> = Mutex::new(());
     use crate::plugins::insert_bus::{set_buses, BlockProcessor, BusKey, InsertBus};
     use ringbuf::traits::Split;
     use ringbuf::HeapRb;
@@ -3200,28 +3213,59 @@ mod insert_bus_mix_tests {
     }
 
     #[test]
-    fn voices_go_through_their_patch_bus_to_the_patch_channels() {
+    fn a_patch_bus_processes_its_channels_after_routing() {
+        let _serial = BUSES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (patch, cue) = (Uuid::new_v4(), Uuid::new_v4());
-        let dry = render(tone(patch, cue), 4);
-        assert!(dry[0] > 0.0);
-        // A ×2 effect on the patch, output on device channels 3/4.
+        // Channels 7/8 of an 8-channel device, which no other test uses (the
+        // bus list is global while tests run in parallel).
+        let on_7_8 = || {
+            let v = tone(patch, cue);
+            let mut v = Arc::try_unwrap(v).ok().expect("fresh voice");
+            v.out_l = 6;
+            v.out_r = 7;
+            Arc::new(v)
+        };
+        let dry = render(on_7_8(), 8);
+        assert!(dry[6] > 0.0);
         set_buses(vec![Arc::new(InsertBus::new(
             BusKey::Patch(patch),
             Arc::new(Times(2.0)),
-            2,
-            3,
-            None,
+            6,
+            7,
         ))]);
-        let wet = render(tone(patch, cue), 4);
+        let wet = render(on_7_8(), 8);
         set_buses(vec![]);
         for f in 0..128 {
-            assert_eq!(
-                (wet[f * 4], wet[f * 4 + 1]),
-                (0.0, 0.0),
-                "nothing left on the voice's own channels"
-            );
-            assert!((wet[f * 4 + 2] - 2.0 * dry[f * 4]).abs() < 1e-6);
-            assert!((wet[f * 4 + 3] - 2.0 * dry[f * 4 + 1]).abs() < 1e-6);
+            assert!((wet[f * 8 + 6] - 2.0 * dry[f * 8 + 6]).abs() < 1e-6);
+            assert!((wet[f * 8 + 7] - 2.0 * dry[f * 8 + 7]).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn cue_effects_keep_the_cues_crosspoints() {
+        let _serial = BUSES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (patch, cue) = (Uuid::new_v4(), Uuid::new_v4());
+        let voice = tone(patch, cue);
+        // Crosspoints: left → channel 4 only, right → nowhere.
+        let mut gains = [[0.0f32; MATRIX_OUTPUTS]; MATRIX_INPUTS];
+        gains[0][3] = 1.0;
+        unsafe {
+            *voice.inner.level_matrix.get() = Some(LevelMatrix { gains, width: 4 });
+        }
+        let dry = render(voice.clone(), 4);
+        assert!(dry[3] > 0.0 && dry[0] == 0.0);
+        set_buses(vec![Arc::new(InsertBus::new(
+            BusKey::Cue(cue),
+            Arc::new(Times(2.0)),
+            0,
+            1,
+        ))]);
+        let wet = render(voice, 4);
+        set_buses(vec![]);
+        for f in 0..128 {
+            let o = &wet[f * 4..f * 4 + 4];
+            assert_eq!((o[0], o[1], o[2]), (0.0, 0.0, 0.0), "{o:?}");
+            assert!((o[3] - 2.0 * dry[f * 4 + 3]).abs() < 1e-6, "{o:?}");
         }
     }
 }

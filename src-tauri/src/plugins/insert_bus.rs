@@ -1,15 +1,23 @@
 //! Insert buses: plug-in chains on an output patch or on a cue.
 //!
-//! Voices of a cue with effects (or else of a patch with effects) are mixed
-//! into that bus's stereo buffer instead of the device. After all voices,
-//! cue buses run through their chains and feed their patch's bus (when it has
-//! one) or the device; then patch buses run. Buses process every callback,
-//! with or without voices, so reverb and delay tails ring out after a cue
-//! stops.
+//! **Cue effects** sit between the cue and its routing: a voice of a cue with
+//! effects mixes its signal (after level and fades, before routing) into the
+//! cue's stereo bus, together with how it routes — its crosspoint matrix
+//! (which is also where object-audio panning lives) or its channel pair.
+//! After all voices the bus runs through its chain and is routed exactly as
+//! the voice would have been.
 //!
-//! The audio thread only reads the bus list (wait-free) and writes each
-//! bus's own mixing buffer. Old lists are kept alive on the control side
-//! until the audio thread has let go, so nothing is freed in the callback.
+//! **Patch effects** work on the patch's first two device channels after
+//! everything has been routed there, in place, so crosspoints, object audio
+//! and cue effects all reach them. (Another patch sharing those channels is
+//! processed too: it is the same signal.)
+//!
+//! Buses process every callback, with or without voices, so reverb and delay
+//! tails ring out after a cue stops.
+//!
+//! The audio thread only reads the bus list (wait-free) and writes each bus's
+//! own buffers. Old lists are kept alive on the control side until the audio
+//! thread has let go, so nothing is freed in the callback.
 
 use std::cell::UnsafeCell;
 use std::sync::{Arc, Mutex};
@@ -17,11 +25,14 @@ use std::sync::{Arc, Mutex};
 use arc_swap::{ArcSwap, Guard};
 use uuid::Uuid;
 
+use crate::engine::voice::LevelMatrix;
+
 /// Most frames one callback mixes through a bus.
 pub const BUS_FRAMES: usize = 16_384;
 
 /// Processes one interleaved block in place (wait-free).
 pub trait BlockProcessor: Send + Sync {
+    /// Process `buf` (`channels` interleaved) in place; `false` = passed dry.
     fn process_block(&self, buf: &mut [f32], channels: usize) -> bool;
 }
 
@@ -31,43 +42,62 @@ impl BlockProcessor for super::bus::PluginBus {
     }
 }
 
+/// What a bus belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BusKey {
+    /// An output patch's effects.
     Patch(Uuid),
+    /// A cue's effects.
     Cue(Uuid),
+}
+
+/// How a cue bus's output is routed this block (set by its voice).
+#[derive(Clone, Copy)]
+struct Route {
+    /// The voice's crosspoints, valid for this callback only; null = pair.
+    matrix: *const LevelMatrix,
+    out_l: usize,
+    out_r: usize,
 }
 
 /// One bus.
 pub struct InsertBus {
+    /// What it belongs to.
     pub key: BusKey,
+    /// The chain.
     pub processor: Arc<dyn BlockProcessor>,
-    /// Device channels the bus output goes to.
+    /// Patch buses: the device channels processed. Cue buses: where the
+    /// output goes when no voice said otherwise.
     pub out_l: usize,
+    /// See `out_l`.
     pub out_r: usize,
-    /// Cue buses: the patch whose bus they feed, if that patch has one.
-    pub feeds_patch: Option<Uuid>,
     accum: UnsafeCell<Box<[f32]>>,
+    route: UnsafeCell<Route>,
 }
 
-// `accum` is only touched by the single audio callback thread.
+// `accum` and `route` are only touched by the single audio callback thread.
 unsafe impl Sync for InsertBus {}
 unsafe impl Send for InsertBus {}
 
 impl InsertBus {
+    /// A bus processing through `processor`.
     pub fn new(
         key: BusKey,
         processor: Arc<dyn BlockProcessor>,
         out_l: usize,
         out_r: usize,
-        feeds_patch: Option<Uuid>,
     ) -> Self {
         Self {
             key,
             processor,
             out_l,
             out_r,
-            feeds_patch,
             accum: UnsafeCell::new(vec![0.0; BUS_FRAMES * 2].into_boxed_slice()),
+            route: UnsafeCell::new(Route {
+                matrix: std::ptr::null(),
+                out_l,
+                out_r,
+            }),
         }
     }
 
@@ -81,10 +111,27 @@ impl InsertBus {
         }
     }
 
+    /// Audio thread: how the voice feeding this cue bus routes. `matrix`
+    /// must stay alive until [`rt_finish`] in this same callback.
+    #[inline]
+    pub fn rt_route(&self, matrix: Option<&LevelMatrix>, out_l: usize, out_r: usize) {
+        unsafe {
+            *self.route.get() = Route {
+                matrix: matrix.map_or(std::ptr::null(), |m| m as *const _),
+                out_l,
+                out_r,
+            };
+        }
+    }
+
     #[allow(clippy::mut_from_ref)]
     fn rt_buf(&self, frames: usize) -> &mut [f32] {
         let a = unsafe { &mut *self.accum.get() };
         &mut a[..frames.min(BUS_FRAMES) * 2]
+    }
+
+    fn rt_reset_route(&self) {
+        self.rt_route(None, self.out_l, self.out_r);
     }
 }
 
@@ -117,63 +164,73 @@ pub fn rt_begin(frames: usize) -> Guard<Arc<BusList>> {
     let g = buses().load();
     for b in g.iter() {
         b.rt_buf(frames).fill(0.0);
+        b.rt_reset_route();
     }
     g
 }
 
-/// Audio thread: the bus a voice mixes into (its cue's, else its patch's).
+/// Audio thread: the effects bus of a voice's cue, if it has one.
 #[inline]
-pub fn rt_bus_for(list: &BusList, cue: Option<Uuid>, patch: Option<Uuid>) -> Option<&InsertBus> {
-    if list.is_empty() {
-        return None;
-    }
-    if let Some(c) = cue {
-        if let Some(b) = list.iter().find(|b| b.key == BusKey::Cue(c)) {
-            return Some(b);
-        }
-    }
-    let p = patch?;
-    list.iter()
-        .find(|b| b.key == BusKey::Patch(p))
-        .map(|b| &**b)
+pub fn rt_bus_for(list: &BusList, cue: Option<Uuid>) -> Option<&InsertBus> {
+    let c = cue?;
+    list.iter().find(|b| b.key == BusKey::Cue(c)).map(|b| &**b)
 }
 
-/// Audio thread: run cue buses (into their patch bus or the device), then
-/// patch buses (into the device).
+/// Audio thread: run cue buses and route them like their voices, then run
+/// patch buses on their channels in place.
 pub fn rt_finish(list: &BusList, output: &mut [f32], channels: usize, frames: usize) {
     if list.is_empty() || frames > BUS_FRAMES {
         return;
     }
-    let to_device = |b: &InsertBus, out: &mut [f32]| {
-        let buf = b.rt_buf(frames);
-        for f in 0..frames {
-            if b.out_l < channels {
-                out[f * channels + b.out_l] += buf[f * 2];
-            }
-            if b.out_r < channels {
-                out[f * channels + b.out_r] += buf[f * 2 + 1];
-            }
-        }
-    };
     for b in list.iter().filter(|b| matches!(b.key, BusKey::Cue(_))) {
         // Late or dead helper: the block passes through dry (never silent).
         b.processor.process_block(b.rt_buf(frames), 2);
-        let target = b
-            .feeds_patch
-            .and_then(|p| list.iter().find(|x| x.key == BusKey::Patch(p)));
-        match target {
-            Some(pb) => {
-                let src = b.rt_buf(frames);
+        let route = unsafe { *b.route.get() };
+        let buf = b.rt_buf(frames);
+        // SAFETY: set this callback by the voice, which the caller still holds.
+        match unsafe { route.matrix.as_ref() } {
+            Some(m) => {
+                let width = m.width.min(channels);
                 for f in 0..frames {
-                    pb.rt_add(f, src[f * 2], src[f * 2 + 1]);
+                    let (l, r) = (buf[f * 2], buf[f * 2 + 1]);
+                    for o in 0..width {
+                        output[f * channels + o] += l * m.gains[0][o] + r * m.gains[1][o];
+                    }
                 }
             }
-            None => to_device(b, output),
+            None => {
+                for f in 0..frames {
+                    if route.out_l < channels {
+                        output[f * channels + route.out_l] += buf[f * 2];
+                    }
+                    if route.out_r < channels {
+                        output[f * channels + route.out_r] += buf[f * 2 + 1];
+                    }
+                }
+            }
         }
+        b.rt_reset_route();
     }
     for b in list.iter().filter(|b| matches!(b.key, BusKey::Patch(_))) {
-        b.processor.process_block(b.rt_buf(frames), 2);
-        to_device(b, output);
+        if b.out_l >= channels || b.out_r >= channels {
+            continue;
+        }
+        let buf = b.rt_buf(frames);
+        for f in 0..frames {
+            buf[f * 2] = output[f * channels + b.out_l];
+            buf[f * 2 + 1] = if b.out_r == b.out_l {
+                0.0
+            } else {
+                output[f * channels + b.out_r]
+            };
+        }
+        b.processor.process_block(buf, 2);
+        for f in 0..frames {
+            output[f * channels + b.out_l] = buf[f * 2];
+            if b.out_r != b.out_l {
+                output[f * channels + b.out_r] = buf[f * 2 + 1];
+            }
+        }
     }
 }
 
@@ -190,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn cue_bus_feeds_patch_bus_and_patch_bus_reaches_its_channels() {
+    fn cue_bus_routes_like_its_voice_then_patch_bus_processes_in_place() {
         let (cue, patch) = (Uuid::new_v4(), Uuid::new_v4());
         let list: BusList = vec![
             Arc::new(InsertBus::new(
@@ -198,36 +255,42 @@ mod tests {
                 Arc::new(Times(3.0)),
                 2,
                 3,
-                None,
             )),
-            Arc::new(InsertBus::new(
-                BusKey::Cue(cue),
-                Arc::new(Times(2.0)),
-                0,
-                1,
-                Some(patch),
-            )),
+            Arc::new(InsertBus::new(BusKey::Cue(cue), Arc::new(Times(2.0)), 0, 1)),
         ];
-        for b in &list {
+        assert!(rt_bus_for(&list, Some(Uuid::new_v4())).is_none());
+        assert!(rt_bus_for(&list, None).is_none());
+
+        // Crosspoints: L → ch 2 at 0.5, R → ch 3 and ch 0.
+        let mut gains =
+            [[0.0f32; crate::engine::voice::MATRIX_OUTPUTS]; crate::engine::voice::MATRIX_INPUTS];
+        gains[0][2] = 0.5;
+        gains[1][3] = 1.0;
+        gains[1][0] = 1.0;
+        let m = LevelMatrix { gains, width: 4 };
+
+        let mut out = vec![0.0f32; 4 * 4];
+        let g = &list;
+        for b in g {
             b.rt_buf(4).fill(0.0);
+            b.rt_reset_route();
         }
-        // A voice of the cue, and a voice only on the patch.
-        let cb = rt_bus_for(&list, Some(cue), Some(patch)).unwrap();
-        assert_eq!(cb.key, BusKey::Cue(cue));
-        let pb = rt_bus_for(&list, Some(Uuid::new_v4()), Some(patch)).unwrap();
-        assert_eq!(pb.key, BusKey::Patch(patch));
-        assert!(rt_bus_for(&list, None, None).is_none());
+        let cb = rt_bus_for(g, Some(cue)).unwrap();
+        cb.rt_route(Some(&m), 0, 1);
         for f in 0..4 {
             cb.rt_add(f, 0.1, 0.2);
-            pb.rt_add(f, 0.01, 0.0);
+            // Something else routed straight to the patch's channel 2.
+            out[f * 4 + 2] += 0.01;
         }
-        let mut out = vec![0.0f32; 4 * 4];
-        rt_finish(&list, &mut out, 4, 4);
-        // (0.1 × 2 + 0.01) × 3 on ch 2; (0.2 × 2) × 3 on ch 3; nothing on 0/1.
-        assert!(
-            (out[2] - 0.63).abs() < 1e-6 && (out[3] - 1.2).abs() < 1e-6,
-            "{out:?}"
-        );
-        assert_eq!((out[0], out[1]), (0.0, 0.0));
+        rt_finish(g, &mut out, 4, 4);
+        // Cue ×2 then crosspoints: ch2 = 0.2×0.5 (+0.01), ch3 = 0.4, ch0 = 0.4.
+        // Patch ×3 on ch 2/3 only.
+        for f in 0..4 {
+            let o = &out[f * 4..f * 4 + 4];
+            assert!((o[0] - 0.4).abs() < 1e-6, "{o:?}");
+            assert_eq!(o[1], 0.0);
+            assert!((o[2] - 0.33).abs() < 1e-6, "{o:?}");
+            assert!((o[3] - 1.2).abs() < 1e-6, "{o:?}");
+        }
     }
 }
