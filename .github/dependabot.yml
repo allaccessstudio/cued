@@ -10,6 +10,12 @@ updates:
       # Pinned in Cargo.toml: 0.1.65 pulls windows-core 0.62, which conflicts
       # with cpal's windows 0.61 on Windows builds.
       - dependency-name: iana-time-zone
+      # macOS (Syphon): objc2 0.5 and block2 0.5 must match the objc2 that
+      # winit pins; block2 0.6 needs objc2 0.6 and breaks the macOS build.
+      - dependency-name: block2
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: objc2
+        update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
       rust-minor:
         update-types: [minor, patch]
