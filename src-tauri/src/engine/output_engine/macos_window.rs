@@ -272,7 +272,7 @@ fn toggle_fullscreen(state: &Arc<MacState>) {
             let (x, y, w, h) = state
                 .saved_frame
                 .lock()
-                .unwrap()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .unwrap_or((100.0, 100.0, 960.0, 540.0));
             let rect = NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
             // Restore normal window level before resizing so the window re-enters
@@ -286,7 +286,10 @@ fn toggle_fullscreen(state: &Arc<MacState>) {
             state.fullscreen.store(false, Ordering::SeqCst);
         } else {
             let cur: NSRect = msg_send![window, frame];
-            *state.saved_frame.lock().unwrap() =
+            *state
+                .saved_frame
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 Some((cur.origin.x, cur.origin.y, cur.size.width, cur.size.height));
             let mut screen: *mut AnyObject = msg_send![window, screen];
             if screen.is_null() {

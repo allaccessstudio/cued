@@ -33,7 +33,7 @@ Installers are built by the release workflow and published on this repository's 
 | Platform | File | Notes |
 |---|---|---|
 | **Windows 10 / 11** | `Cued_x.y.z_x64-setup.exe` or `.msi` | libmpv is bundled — nothing else to install |
-| **macOS** (Apple Silicon + Intel) | `Cued_x.y.z_universal.dmg` | self-contained — libmpv bundled |
+| **macOS** (Apple Silicon + Intel) | `Cued_x.y.z_universal.dmg` | self-contained — libmpv bundled. Only published once the app can be signed and notarised; until then build from source (BUILDING.md) |
 | **Linux** (x86-64) | `.deb` / `.AppImage` | `.deb` pulls in `libmpv` automatically; **the AppImage does not** — see below |
 
 ### Linux: libmpv is a system dependency
