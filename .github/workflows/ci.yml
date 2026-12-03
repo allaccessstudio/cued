@@ -103,7 +103,10 @@ jobs:
       - run: cargo test
 
   check-macos:
-    runs-on: macos-latest
+    # Intel: since late November 2026 the hosted Apple Silicon (arm64) pool
+    # has been too short of capacity to pick this job up ("not acquired by
+    # Runner of type hosted"); the code is the same on both architectures.
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: src-tauri
