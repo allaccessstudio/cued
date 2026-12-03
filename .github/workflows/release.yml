@@ -61,12 +61,12 @@ jobs:
   libmpv-macos-x86_64:
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Bundle libmpv + Homebrew deps (x86_64)
         run: |
           brew install mpv
           CUED_MPV_DEST="$PWD/libmpv-x86_64" bash scripts/bundle_macos_libs.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: libmpv-macos-x86_64
           path: libmpv-x86_64
@@ -75,7 +75,7 @@ jobs:
       # went into the bundled dylibs.
       - name: Record Homebrew versions (x86_64)
         run: brew info --json=v2 --installed > homebrew-x86_64.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: homebrew-versions-x86_64
           path: homebrew-x86_64.json
@@ -114,14 +114,14 @@ jobs:
       HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # ── Node + pnpm ──────────────────────────────────────────────────────────
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: pnpm
@@ -180,14 +180,14 @@ jobs:
 
       - name: Upload Homebrew versions (macOS)
         if: matrix.platform == 'macos-latest'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: homebrew-versions-arm64
           path: homebrew-arm64.json
 
       - name: Make libmpv universal (macOS)
         if: matrix.platform == 'macos-latest'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: libmpv-macos-x86_64
           path: libmpv-x86_64
@@ -308,11 +308,11 @@ jobs:
     if: vars.MSIX_IDENTITY_NAME != ''
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v3
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: pnpm
@@ -341,7 +341,7 @@ jobs:
           -IdentityName "${{ vars.MSIX_IDENTITY_NAME }}"
           -Publisher "${{ vars.MSIX_PUBLISHER }}"
           -PublisherDisplayName "${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cued-msix
           path: dist-msix/*.msix
@@ -357,7 +357,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: homebrew-versions-*
           merge-multiple: true

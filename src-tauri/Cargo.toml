@@ -52,7 +52,7 @@ clap-sys = "0.6"
 vst3 = "0.3"
 
 # Lock-free comms
-ringbuf = "0.5"
+ringbuf = "0.6"
 crossbeam-channel = "0.5"
 # Wait-free voice-list snapshot read by the real-time audio callback (no lock,
 # no allocation, no dealloc on the RT thread — see VoicePool in audio_engine).
@@ -62,7 +62,7 @@ arc-swap = "1"
 base64 = "0.22"
 
 # OSC
-rosc = "0.10"
+rosc = "0.11"
 
 # MIDI
 midir = "0.11"
@@ -77,7 +77,7 @@ plist = { version = "1.10", default-features = false }
 # Logging
 log = { version = "0.4", features = ["std"] }
 
-symphonia = { version = "0.5", features = ["mp3", "aac", "alac", "flac", "ogg", "wav", "aiff", "pcm", "isomp4"] }
+symphonia = { version = "0.6", features = ["mp3", "aac", "alac", "flac", "ogg", "wav", "aiff", "pcm", "isomp4"] }
 
 # GL context management for the unified mpv Render API output path.
 # Direct dep on rwh 0.6 — same as Tauri 2.x and glutin 0.32 (no duplicate).
@@ -136,7 +136,7 @@ cpal = { version = "0.18", features = ["pipewire"] }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.52"
+winreg = "0.56"
 # Spout sender (engine/output_engine/spout.rs): D3D11 shared texture + named
 # shared memory. Same `windows` version Tauri already pulls in.
 windows = { version = "0.62", features = [

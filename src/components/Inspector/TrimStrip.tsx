@@ -26,7 +26,7 @@ export function drawSliceLine(
 
 /** Repaint trigger that follows the element's on-screen width (panel resize,
  *  window resize) — without it the canvas bitmap gets scaled and squashed. */
-export function useCanvasWidth(ref: React.RefObject<HTMLCanvasElement>): number {
+export function useCanvasWidth(ref: React.RefObject<HTMLCanvasElement | null>): number {
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const el = ref.current;
