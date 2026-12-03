@@ -560,9 +560,13 @@ fn render_thread_main(
         };
 
         {
-            let mut ready = lock.lock().unwrap();
+            let mut ready = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if !*ready {
-                let (g, _) = cvar.wait_timeout(ready, timeout).unwrap();
+                let (g, _) = cvar
+                    .wait_timeout(ready, timeout)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 ready = g;
             }
             *ready = false;

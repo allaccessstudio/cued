@@ -24,5 +24,8 @@ design: nobody but the key holder can sign updates). To enable it:
 pnpm tauri signer generate -w ~/.tauri/cued.key   # keep the private key secret
 ```
 Put the printed public key in `plugins.updater.pubkey`, set
-`bundle.createUpdaterArtifacts` to `true`, and add the secrets
-`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+`bundle.createUpdaterArtifacts` to `true`, add the secrets
+`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and set
+`VITE_CUED_UPDATER: "on"` in the release workflow's build env. Until then the
+app's About box has a **Download Updates** button that opens the Releases page
+instead of checking a feed that doesn't exist.

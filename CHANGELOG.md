@@ -3,7 +3,7 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
-## 1.5.0-beta.1 (2026-12-01)
+## 1.5.0-beta.1 (2026-12-03)
 
 ### Added
 - Target cue; hotkey triggers; MIDI cue MSC / SysEx / pitch bend / pressure;
@@ -66,3 +66,17 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - QLab archive reader bounded against oversized and exponential files.
 - Collect and Save with a workspace named `..` escaped the target folder.
 - Unsafe pointer cast removed from `CueList::get_mut_recursive`.
+- A malformed MIDI file (invalid SMPTE frame rate) crashed the app.
+- Video output no longer stops working for the rest of the session if one of
+  its threads panics.
+
+### Security
+- Script cues added or changed by another machine (a collaborator or the main
+  a backup mirrors) are blocked until the operator allows them.
+- An editor can only point cues at files the show uses or that it uploaded,
+  and uploads are size-limited.
+- Sync, phone remote and OSC: bounded reads before the passcode, passcode
+  lockouts / rate limits, connection caps; remote pages send a strict CSP.
+- Plug-in output is sanitised (no NaN, infinity or spikes reach the outputs).
+- Private, per-user temp folders; the unused file-system plug-in removed.
+- See CHANGES-CUED.md for the full list.

@@ -53,7 +53,7 @@ export function RemoteSection() {
           onChange={(e) => setCfg({ ...cfg, port: Math.max(1, Math.min(65535, Number(e.target.value.replace(/\D/g, "")) || 0)) })} />
       </div>
       <div style={{ ...row, marginLeft: 120 }}>
-        <button className="cued-add-btn" disabled={!dirty || (cfg.enabled && !cfg.passcode.trim())} onClick={() => void apply()}>Apply</button>
+        <button className="cued-add-btn" disabled={!dirty || (cfg.enabled && !cfg.passcode.trim())} onClick={() => void apply()}>Update remote</button>
         {cfg.enabled && !cfg.passcode.trim() && <span style={{ fontSize: 12, color: "var(--wc-text-muted)" }}>Set a passcode to turn it on.</span>}
       </div>
       {error && <p style={{ fontSize: 12, color: "var(--wc-error, #ff6b6b)", marginLeft: 120 }}>{error}</p>}
