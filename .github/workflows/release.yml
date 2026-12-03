@@ -256,7 +256,7 @@ jobs:
       # ── Build + publish ───────────────────────────────────────────────────────
       - name: Build and publish release (macOS signed + notarized)
         if: matrix.platform == 'macos-latest' && env.HAS_APPLE_SIGNING == 'true'
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -280,7 +280,7 @@ jobs:
       # APPLE_* secrets would make tauri attempt `security import` and fail.
       - name: Build and publish release
         if: matrix.platform != 'macos-latest'
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Updater artifact signing (header comment #3) — only used once
@@ -301,7 +301,7 @@ jobs:
       # artifact for testing instead.
       - name: Build unsigned macOS app (not attached to the release)
         if: matrix.platform == 'macos-latest' && env.HAS_APPLE_SIGNING != 'true'
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
