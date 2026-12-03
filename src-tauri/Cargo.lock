@@ -1100,7 +1100,7 @@ dependencies = [
  "uuid",
  "vst3",
  "windows",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "winit",
  "winreg",
 ]
