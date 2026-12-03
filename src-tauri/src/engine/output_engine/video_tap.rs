@@ -1,6 +1,7 @@
-//! Video tap: hand each shared output's finished picture to a frame sender
-//! (Spout on Windows, Syphon on macOS) so other software — media servers,
-//! streaming apps, NDI bridges — can take Cued's outputs live.
+//! Video tap: hand each shared output's finished picture to frame senders
+//! (Spout on Windows, Syphon on macOS, and NDI® on every platform when the
+//! NDI Runtime is installed) so other software — media servers, streaming
+//! apps, vision mixers — can take Cued's outputs live.
 //!
 //! The render loop draws the composite (after overlays, before keystone
 //! warp, with the master fade) into a tap texture and reads it back through a
@@ -35,6 +36,18 @@ fn shared() -> &'static RwLock<HashSet<OutputId>> {
 fn statuses() -> &'static RwLock<HashMap<OutputId, String>> {
     static S: OnceLock<RwLock<HashMap<OutputId, String>>> = OnceLock::new();
     S.get_or_init(Default::default)
+}
+
+static SEND_NDI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Also send shared outputs over NDI (when the runtime is installed).
+pub fn set_send_ndi(on: bool) {
+    SEND_NDI.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether shared outputs also go out over NDI.
+pub fn send_ndi() -> bool {
+    SEND_NDI.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Replace the set of outputs to share.
@@ -73,7 +86,7 @@ pub fn sender_name(output_name: &str) -> String {
     }
 }
 
-/// Whether this build can send video to other apps at all.
+/// This platform's own sharing technology, if it has one.
 pub fn platform_support() -> Option<&'static str> {
     if std::env::var_os("CUED_TAP_DUMP").is_some() {
         Some("frame dump (diagnostic)")
@@ -83,6 +96,31 @@ pub fn platform_support() -> Option<&'static str> {
         Some("Syphon")
     } else {
         None
+    }
+}
+
+/// Sends every frame to several senders (e.g. Syphon and NDI).
+struct Fanout(Vec<Box<dyn FrameSink>>);
+
+impl FrameSink for Fanout {
+    fn send(&mut self, w: u32, h: u32, px: &[u8]) -> Result<()> {
+        let mut first_err = None;
+        for s in &mut self.0 {
+            if let Err(e) = s.send(w, h, px) {
+                first_err.get_or_insert(e);
+            }
+        }
+        first_err.map_or(Ok(()), Err)
+    }
+    fn describe(&self) -> String {
+        self.0
+            .iter()
+            .map(|s| s.describe())
+            .collect::<Vec<_>>()
+            .join(" and ")
+    }
+    fn wants_bgra(&self) -> bool {
+        self.0.first().is_some_and(|s| s.wants_bgra())
     }
 }
 
@@ -96,18 +134,34 @@ pub fn create_sink(name: &str) -> Result<Box<dyn FrameSink>> {
             frames: 0,
         }));
     }
+    let mut sinks: Vec<Box<dyn FrameSink>> = Vec::new();
+    let mut errors = Vec::new();
     #[cfg(windows)]
-    {
-        return Ok(Box::new(super::spout::SpoutSender::new(name)?));
+    match super::spout::SpoutSender::new(name) {
+        Ok(s) => sinks.push(Box::new(s)),
+        Err(e) => errors.push(format!("Spout: {e}")),
     }
     #[cfg(target_os = "macos")]
-    {
-        return Ok(Box::new(super::syphon::SyphonSender::new(name)?));
+    match super::syphon::SyphonSender::new(name) {
+        Ok(s) => sinks.push(Box::new(s)),
+        Err(e) => errors.push(format!("Syphon: {e}")),
     }
-    #[allow(unreachable_code)]
-    Err(anyhow::anyhow!(
-        "Spout and Syphon exist on Windows and macOS only"
-    ))
+    if send_ndi() {
+        // NDI takes either byte order: match the platform sender's.
+        let bgra = sinks.first().is_some_and(|s| s.wants_bgra());
+        match super::ndi::NdiSender::new(name, bgra) {
+            Ok(s) => sinks.push(Box::new(s)),
+            Err(e) => errors.push(format!("NDI: {e}")),
+        }
+    }
+    match sinks.len() {
+        0 if errors.is_empty() => Err(anyhow::anyhow!(
+            "Spout and Syphon exist on Windows and macOS only; turn on NDI to send from here"
+        )),
+        0 => Err(anyhow::anyhow!(errors.join("; "))),
+        1 => Ok(sinks.remove(0)),
+        _ => Ok(Box::new(Fanout(sinks))),
+    }
 }
 
 /// Flip bottom-up GL rows into top-down rows.

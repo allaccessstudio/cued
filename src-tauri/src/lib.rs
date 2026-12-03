@@ -20,7 +20,7 @@ pub mod sync;
 use std::sync::Arc;
 
 use commands::device_cmds::{object_audio_matrix, object_audio_plan, set_output_patch_speakers};
-use commands::output_cmds::{set_output_shared, video_share_status};
+use commands::output_cmds::{set_output_shared, set_share_ndi, video_share_status};
 use commands::plugin_cmds::{
     get_inserts, open_insert_editor, restart_plugins, scan_plugins, set_insert_bypass,
     set_insert_param, set_inserts,
@@ -691,6 +691,7 @@ pub fn run() {
             open_insert_editor,
             video_share_status,
             set_output_shared,
+            set_share_ndi,
             object_audio_plan,
             object_audio_matrix,
             set_output_patch_speakers,

@@ -26,7 +26,8 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Audio plug-ins (CLAP and VST3) on the main output, output patches (on any audio device) and cues, with the plug-ins' own editor windows; cue effects keep crosspoints and object audio; all plug-ins run in one separate process so a
   crashing plug-in can't stop the show (Preferences → Audio → Output Plug-ins).
 - Send outputs to other apps: Spout on Windows, Syphon on macOS
-  (Preferences → Outputs → Send to other apps). NDI via a bridge app.
+  (Preferences → Outputs → Send to other apps), and NDI® on every platform
+  when the free NDI Runtime is installed.
 - Object audio: drag an audio cue's sound around a plan of the speakers
   (distance-based panning for any layout); moves live while playing.
 - Audition: right-click an audio cue → Audition plays it on a separate

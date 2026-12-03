@@ -24,6 +24,7 @@ mod lifecycle;
 mod macos_window;
 mod motion;
 mod mpv_events;
+pub mod ndi;
 mod output;
 mod overlay;
 mod render;
@@ -111,6 +112,8 @@ pub struct OutputsConfig {
     pub timer_output: Option<OutputId>,
     /// Outputs sent to other apps (Spout / Syphon).
     pub shared_outputs: Vec<OutputId>,
+    /// Shared outputs also go out over NDI (when the runtime is installed).
+    pub share_ndi: bool,
 }
 
 impl OutputsConfig {
@@ -548,6 +551,7 @@ impl OutputEngine {
     /// tick, which covers open / new / crash recovery without hooking each).
     pub fn sync_outputs_config(&self, config: &OutputsConfig) {
         video_tap::set_shared(&config.shared_outputs);
+        video_tap::set_send_ndi(config.share_ndi);
         let previous = {
             let mut current = self.config.lock().unwrap();
             if *current == *config {
@@ -1604,6 +1608,7 @@ mod config_tests {
             extras: vec![extra.clone()],
             timer_output: None,
             shared_outputs: Vec::new(),
+            share_ndi: false,
         };
         (config, extra)
     }

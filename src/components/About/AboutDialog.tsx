@@ -113,6 +113,9 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           <br />
           ASIO is a trademark and software of Steinberg Media Technologies GmbH.
           <br />
+          NDI&reg; is a registered trademark of Vizrt NDI AB. Cued includes no NDI
+          software; it uses the NDI Runtime only if you install it yourself.
+          <br />
           Cued is a fork of Inkue (github.com/FonograF/Inkue) by the Inkue
           contributors, used and redistributed under the GNU GPL v3.
           <br />

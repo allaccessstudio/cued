@@ -100,8 +100,10 @@ fn tap_frame(
     output: &Output,
 ) {
     let name = video_tap::sender_name(&output.name());
-    if tap.sink.is_none() || tap.sink_name != name {
-        if tap.failed_name.as_deref() == Some(name.as_str()) {
+    // Rebuild the senders when the name or the NDI switch changes.
+    let key = format!("{name}\u{1}{}", video_tap::send_ndi());
+    if tap.sink.is_none() || tap.sink_name != key {
+        if tap.failed_name.as_deref() == Some(key.as_str()) {
             return;
         }
         tap.sink = None;
@@ -109,13 +111,13 @@ fn tap_frame(
             Ok(sink) => {
                 video_tap::set_status(output.id, format!("Sending as {}", sink.describe()));
                 tap.sink = Some(sink);
-                tap.sink_name = name.clone();
+                tap.sink_name = key;
                 tap.failed_name = None;
             }
             Err(e) => {
                 log::warn!("[video-tap] {name}: {e}");
                 video_tap::set_status(output.id, format!("Not sending: {e}"));
-                tap.failed_name = Some(name);
+                tap.failed_name = Some(key);
                 return;
             }
         }

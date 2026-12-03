@@ -1,0 +1,13 @@
+# Test fixture: a stand-in for the NDI runtime (libndi) that records what Cued
+# sends. Not shipped; contains no NDI code. Used by tests/ndi_tests.rs.
+[package]
+name = "cued-fake-ndi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]

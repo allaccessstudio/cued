@@ -604,8 +604,11 @@ export const setOutputPatchSpeakers = (patchId: string, speakers: [number, numbe
 
 /** Spout / Syphon sharing of video outputs. */
 export interface VideoShareInfo { id: string; name: string; shared: boolean; status: string | null }
+/** NDI® output through the user-installed NDI Runtime. */
+export interface NdiShareInfo { enabled: boolean; runtime: string | null; download: string }
 export const videoShareStatus = () =>
-  invoke<{ platform: string | null; outputs: VideoShareInfo[] }>("video_share_status");
+  invoke<{ platform: string | null; outputs: VideoShareInfo[]; ndi: NdiShareInfo }>("video_share_status");
+export const setShareNdi = (on: boolean) => invoke<void>("set_share_ndi", { on });
 export const setOutputShared = (outputId: string, shared: boolean) =>
   invoke<void>("set_output_shared", { outputId, shared });
 

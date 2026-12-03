@@ -527,3 +527,16 @@ example; Test send shows the projector's reply; failures raise a warning).
     stop when the editor closes); in the app, a cue and a patch chain in one
     helper with the editor opening. Not tested: real second audio devices,
     commercial plug-ins' GUIs.
+- **NDI® output (through the user's own NDI Runtime):** Preferences →
+  Outputs → Send to other apps → *Also send as NDI®* (on Linux, *Send as
+  NDI®*). Shared outputs then also go out as NDI sources named like the
+  Spout/Syphon senders. Cued ships no NDI code or binaries: it loads the free
+  NDI Runtime at run time if the user installed it (NDI Tools include it),
+  which is NDI's documented route for open-source projects; the few C
+  declarations are written in Cued (NDI's headers are MIT-licensed). Without
+  the runtime the option explains where to get it. This also brings output
+  sharing to Linux. About and the Outputs page carry NDI's trademark notice.
+  Tested: a stand-in runtime library (test fixture) that records every call —
+  names, frame size, byte order, stride, frame pixels — in a unit test and in
+  the app (a white test pattern on the main output arrived as 1920×1080 RGBA
+  frames). Not tested: the real NDI Runtime and NDI receivers.
