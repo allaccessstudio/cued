@@ -32,7 +32,7 @@ name: Release
 #      TAURI_SIGNING_PRIVATE_KEY_PASSWORD key password (this key has none — set "")
 #    tauri-action then signs the update bundles and generates latest.json in the
 #    release automatically. The app polls
-#    https://github.com/FonograF/Inkue/releases/latest/download/latest.json —
+#    https://github.com/allaccessstudio/cued/releases/latest/download/latest.json —
 #    updates go live the moment the draft release is published.
 #
 # ─────────────────────────────────────────────────────────────────────────────
