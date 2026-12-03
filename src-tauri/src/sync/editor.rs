@@ -187,6 +187,7 @@ fn editor_reader(
 ) -> Result<()> {
     // The editor's paths of files it sent → where they are here.
     let mut received: HashMap<String, MediaEntry> = HashMap::new();
+    let mut uploaded = 0u64;
     loop {
         let frame = read_frame(reader)?;
         if !alive(generation) {
@@ -197,6 +198,10 @@ fn editor_reader(
         };
         match frame {
             Frame::Msg(Msg::FileBegin { path, size, .. }) => {
+                uploaded = uploaded.saturating_add(size);
+                if uploaded > MAX_UPLOAD_SESSION {
+                    bail!("{name} has uploaded more than the limit for one session");
+                }
                 let dest = upload_dest(&upload_root(&state), name, &path, size);
                 receive_file(reader, &dest, size)?;
                 let md = std::fs::metadata(&dest)?;
@@ -214,9 +219,21 @@ fn editor_reader(
                 mut patch,
                 uploads,
             }) => {
+                // An editor may only point cues at files the show already
+                // uses or files it uploaded: any other path would be served
+                // back to every peer from this machine's disk.
+                let mut known: HashSet<String> = HashSet::new();
+                if let Ok(doc) = reconcile::current_doc(&state) {
+                    let mut v = Vec::new();
+                    super::collect_file_paths(&doc, &mut v);
+                    known.extend(v);
+                }
                 patch.for_each_path_mut(&mut |p| {
                     if let Some(m) = received.get(p.as_str()) {
                         *p = m.path.clone();
+                    } else if !known.contains(p.as_str()) {
+                        log::warn!("[collab] {name}: refused file path outside the show: {p}");
+                        p.clear();
                     }
                 });
                 match reconcile::merge_edit(&state, app, &patch) {
@@ -262,34 +279,49 @@ fn editor_reader(
 }
 
 /// Read `size` bytes of `D` frames up to `FileEnd` into `dest` (via a temp file).
+/// Largest single file an editor may upload, and the most one connection may
+/// upload in total: an editor holding the passcode must not be able to fill
+/// the main's disk mid-show.
+pub(crate) const MAX_UPLOAD_FILE: u64 = 32 << 30;
+pub(crate) const MAX_UPLOAD_SESSION: u64 = 128 << 30;
+
 fn receive_file(reader: &mut BufReader<TcpStream>, dest: &Path, size: u64) -> Result<()> {
+    if size > MAX_UPLOAD_FILE {
+        bail!("upload of {size} bytes is over the limit");
+    }
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = dest.with_extension("cued-part");
-    let mut out = BufWriter::new(std::fs::File::create(&tmp)?);
-    let mut got = 0u64;
-    loop {
-        match read_frame(reader)? {
-            Frame::Data(d) => {
-                got += d.len() as u64;
-                if got > size {
-                    bail!("file longer than announced");
+    let res = (|| -> Result<()> {
+        let mut out = BufWriter::new(std::fs::File::create(&tmp)?);
+        let mut got = 0u64;
+        loop {
+            match read_frame(reader)? {
+                Frame::Data(d) => {
+                    got += d.len() as u64;
+                    if got > size {
+                        bail!("file longer than announced");
+                    }
+                    out.write_all(&d)?;
                 }
-                out.write_all(&d)?;
+                Frame::Msg(Msg::FileEnd { .. }) => break,
+                _ => bail!("unexpected frame during upload"),
             }
-            Frame::Msg(Msg::FileEnd { .. }) => break,
-            _ => bail!("unexpected frame during upload"),
         }
-    }
-    out.flush()?;
-    drop(out);
-    if got != size {
+        out.flush()?;
+        drop(out);
+        if got != size {
+            bail!("short upload ({got} of {size} bytes)");
+        }
+        std::fs::rename(&tmp, dest)?;
+        Ok(())
+    })();
+    if res.is_err() {
+        // Never leave a partial file behind.
         let _ = std::fs::remove_file(&tmp);
-        bail!("short upload ({got} of {size} bytes)");
     }
-    std::fs::rename(&tmp, dest)?;
-    Ok(())
+    res
 }
 
 // ---------------------------------------------------------------------------

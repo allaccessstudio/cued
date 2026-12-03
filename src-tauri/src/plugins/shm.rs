@@ -37,6 +37,19 @@ pub struct Exchange {
     max_frames: usize,
 }
 
+/// Loudest sample a plug-in may hand back (+18 dBFS): a misbehaving plug-in
+/// must never send NaN, infinity or a huge spike to the amplifiers.
+const MAX_SAMPLE: f32 = 8.0;
+
+#[inline]
+fn sanitize(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(-MAX_SAMPLE, MAX_SAMPLE)
+    } else {
+        0.0
+    }
+}
+
 impl Exchange {
     fn bytes(channels: usize, max_frames: usize) -> usize {
         HEADER + 2 * channels * max_frames * 4
@@ -44,12 +57,16 @@ impl Exchange {
 
     /// Create the file (main process).
     pub fn create(path: &Path, channels: usize, max_frames: usize) -> Result<Self> {
-        let f = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(path)?;
+        // A fresh file only this user can read (never follow or reuse
+        // something already at the path — it lives in the shared temp dir).
+        let mut opts = OpenOptions::new();
+        opts.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let f = opts.open(path)?;
         f.set_len(Self::bytes(channels, max_frames) as u64)?;
         let map = unsafe { MmapMut::map_mut(&f)? };
         let ex = Self {
@@ -141,7 +158,11 @@ impl Exchange {
             let processed_prev = req > 0 && prev_frames == frames;
             for i in 0..n {
                 let dry = buf[i];
-                buf[i] = if processed_prev { output[i] } else { 0.0 };
+                buf[i] = if processed_prev {
+                    sanitize(output[i])
+                } else {
+                    0.0
+                };
                 input[i] = dry;
             }
         }
@@ -178,8 +199,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn plugin_output_is_sanitised() {
+        let path = std::env::temp_dir().join(format!("cued-shm-nan-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let main = Exchange::create(&path, 1, 4).unwrap();
+        let helper = Exchange::open(&path).unwrap();
+        let mut b = vec![0.5f32; 4];
+        assert!(main.exchange(&mut b, 1, true));
+        assert!(helper.serve(&mut |_i, o: &mut [f32], _f| {
+            o.copy_from_slice(&[f32::NAN, f32::INFINITY, -1e30, 0.25]);
+        }));
+        let mut b = vec![0.5f32; 4];
+        assert!(main.exchange(&mut b, 1, true));
+        assert_eq!(b, vec![0.0, 0.0, -MAX_SAMPLE, 0.25]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "exchange file is private");
+        }
+        // An existing file at the path is never reused.
+        assert!(Exchange::create(&path, 1, 4).is_err());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn blocks_come_back_processed_one_block_later_and_late_blocks_play_dry() {
         let path = std::env::temp_dir().join(format!("cued-shm-test-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
         let main = Exchange::create(&path, 2, 8).unwrap();
         let helper = Exchange::open(&path).unwrap();
         let mut double = |i: &[f32], o: &mut [f32], _f: usize| {

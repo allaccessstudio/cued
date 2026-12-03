@@ -90,6 +90,7 @@ fn apply_with(
     let mut fresh =
         Workspace::from_json_str(&text, None, &registry).map_err(|e| format!("{e:#}"))?;
     let chains_before = crate::commands::plugin_cmds::chains_fingerprint(&ws);
+    let scripts_before = crate::cue::script_cue::script_fingerprint(&ws.cue_lists);
 
     let mut held = Held::new();
     let mut to_decode = Vec::new();
@@ -227,6 +228,9 @@ fn apply_with(
     }
     ws.mark_modified();
     let chains_changed = crate::commands::plugin_cmds::chains_fingerprint(&ws) != chains_before;
+    // Every change applied here came from another machine.
+    let scripts_after = crate::cue::script_cue::script_fingerprint(&ws.cue_lists);
+    crate::cue::script_cue::guard_remote_scripts(&scripts_before, &scripts_after, app, "sync");
     crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
     if lists_changed {
         crate::commands::cue_list_cmds::emit_cue_lists_changed(app, &ws);

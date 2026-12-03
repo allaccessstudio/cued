@@ -583,9 +583,19 @@ fn run_main(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
     while alive(generation) {
         match listener.accept() {
             Ok((stream, peer)) => {
+                if SYNC_LOCKOUT.locked(peer.ip()) {
+                    drop(stream);
+                    continue;
+                }
+                let Some(slot) = SYNC_CONNS.try_acquire() else {
+                    log::warn!("[sync] refusing {peer}: too many connections");
+                    drop(stream);
+                    continue;
+                };
                 let app = app.clone();
                 let passcode = config.passcode.clone();
                 std::thread::spawn(move || {
+                    let _slot = slot;
                     if let Err(e) = serve_connection(app, stream, &passcode, generation) {
                         log::info!("[sync] {peer}: {e:#}");
                     }
@@ -603,6 +613,12 @@ fn run_main(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
     app.unlisten(listener_id);
 }
 
+/// Wrong-passcode lockout for sync connections: five tries, then 60 s.
+static SYNC_LOCKOUT: crate::net_guard::Lockout =
+    crate::net_guard::Lockout::new(5, Duration::from_secs(60), 4096);
+/// Backups, editors and their file channels together; more are refused.
+static SYNC_CONNS: crate::net_guard::ConnLimit = crate::net_guard::ConnLimit::new(64);
+
 fn serve_connection(
     app: tauri::AppHandle,
     stream: TcpStream,
@@ -619,7 +635,7 @@ fn serve_connection(
         channel,
         version,
         name: peer_name,
-    }) = read_frame(&mut reader)?
+    }) = protocol::read_frame_max(&mut reader, protocol::MAX_HELLO_FRAME)?
     else {
         bail!("expected Hello");
     };
@@ -629,7 +645,11 @@ fn serve_connection(
         }))?;
         bail!("protocol version {version}");
     }
+    let ip = stream.peer_addr().map(|a| a.ip()).ok();
     if !crate::engine::osc_server::secret_eq(given.trim(), passcode.trim()) {
+        if let Some(ip) = ip {
+            SYNC_LOCKOUT.fail(ip);
+        }
         write_frame(
             &mut writer,
             &Frame::Msg(Msg::Denied {
@@ -637,6 +657,9 @@ fn serve_connection(
             }),
         )?;
         bail!("wrong passcode");
+    }
+    if let Some(ip) = ip {
+        SYNC_LOCKOUT.succeed(ip);
     }
     write_frame(
         &mut writer,
@@ -1085,6 +1108,9 @@ pub(crate) fn apply_snapshot(app: &tauri::AppHandle, workspace_json: &str, root:
         let Ok(mut ws) = state.workspace.lock() else {
             return;
         };
+        let before = crate::cue::script_cue::script_fingerprint(&ws.cue_lists);
+        let after = crate::cue::script_cue::script_fingerprint(&loaded.cue_lists);
+        crate::cue::script_cue::guard_remote_scripts(&before, &after, app, "sync");
         for new_list in loaded.cue_lists.iter_mut() {
             let Some(old_list) = ws.cue_lists.iter_mut().find(|l| l.id == new_list.id) else {
                 continue;
