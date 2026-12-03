@@ -540,3 +540,56 @@ example; Test send shows the projector's reply; failures raise a warning).
   names, frame size, byte order, stride, frame pixels — in a unit test and in
   the app (a white test pattern on the main output arrived as 1920×1080 RGBA
   frames). Not tested: the real NDI Runtime and NDI receivers.
+
+## Security and robustness review (December 2026)
+
+A full pass over every network listener, the Tauri command boundary, the
+plug-in host, the file parsers and the unsafe code. Fixed:
+
+- **Script cues from other machines.** A collaborator's edit or a sync
+  snapshot that adds or changes a Script cue's command now blocks every Script
+  cue and asks the operator, with the same "Allow Script cues?" dialog as
+  opening a file. Before, anyone with the sync passcode could make the main
+  run a program.
+- **Files on the main's disk.** An editor can only point cues at files the show
+  already uses or files it uploaded. Before, an editor could set a cue's path to
+  any file on the main and then download it through the sync file channel.
+- **Uploads** from an editor are capped (32 GB per file, 128 GB per session),
+  and a failed upload no longer leaves a partial file behind.
+- **Sync handshake:** before the passcode is checked only a small frame (16 KB)
+  is read, and announced frame lengths are no longer allocated up front. Five
+  wrong passcodes from an address lock it out for 60 s; at most 64 sync
+  connections at once.
+- **Phone remote:** request and header lines are bounded (8 KB), at most 32
+  requests at once, the lockout table is bounded, and responses carry a strict
+  Content-Security-Policy, `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+- **OSC:** wrong `/connect` passcodes are rate-limited (10 per 10 s across all
+  senders — UDP addresses can be forged, so not per address). Connected senders
+  are unaffected.
+- **Passcode comparison** no longer reveals the passcode's length through timing.
+- **Plug-in output** is sanitised: NaN and infinity become silence and samples
+  are limited to +18 dBFS, so a crashing plug-in cannot send a spike to the
+  amplifiers. The audio exchange file is created fresh and private (0600).
+- **Temp files:** the PCM cache folder is per user and checked to be a private
+  folder this user owns before anything is written or swept there (on Linux the
+  temp folder is shared between accounts); PowerPoint export scripts go in a
+  fresh, unguessable folder.
+- **MIDI files:** a file with an invalid SMPTE frame rate crashed the parser
+  (found by the new fuzz tests); it is now rejected, and any other parser panic
+  becomes an error.
+- **Webview permissions:** the unused file-system plug-in permissions are gone
+  from the app's capabilities (the frontend never used them).
+- **Dependencies:** vite 7.3.8 and vitest 4.1.12 (`pnpm audit` clean); two
+  yanked crates updated.
+
+New tests: mutation fuzzing (`tests/robustness_fuzz_tests.rs`, deterministic,
+`CUED_FUZZ_ITERS` to run longer) over show files with every cue type, garbled
+show text, MIDI files, QLab files, the collaboration merge and the remote's
+HTTP parser — 60,000 iterations each found only the MIDI crash above. Plus unit
+tests for the lockouts, connection caps, bounded reads, pre-auth frame size,
+plug-in output sanitising and the Script cue prompt rule.
+
+Still open (by design or needing a protocol change): the sync passcode is sent
+in clear and the main is not authenticated to backups and editors — use sync
+only on a trusted show network; OSC over UDP trusts the sender's address once
+it has connected, as QLab does.

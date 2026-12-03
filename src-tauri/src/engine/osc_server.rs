@@ -239,11 +239,15 @@ struct PasscodeGate {
     connected: std::collections::HashMap<std::net::IpAddr, Instant>,
 }
 
-/// Constant-time string comparison (passcodes are secrets).
+/// Passcode comparison that leaks neither matching prefix nor length.
 pub fn secret_eq(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    crate::net_guard::secret_eq(a, b)
 }
+
+/// Wrong `/connect` passcodes allowed per 10 s across all senders (UDP source
+/// addresses can be forged, so this is global rather than per address).
+static OSC_FAILS: crate::net_guard::FailRate =
+    crate::net_guard::FailRate::new(10, std::time::Duration::from_secs(10));
 
 /// First message of a packet (a bundle's first message, recursively).
 fn first_message(p: &rosc::OscPacket) -> Option<&rosc::OscMessage> {
@@ -277,10 +281,14 @@ impl PasscodeGate {
                         _ => None,
                     })
                     .unwrap_or_default();
-                if secret_eq(given.trim(), passcode) {
+                if !OSC_FAILS.allowed_at(now) {
+                    // Too many wrong guesses lately: ignore attempts for now.
+                    Gate::BadPass
+                } else if secret_eq(given.trim(), passcode) {
                     self.connected.insert(src, now);
                     Gate::Connected
                 } else {
+                    OSC_FAILS.fail_at(now);
                     Gate::BadPass
                 }
             }

@@ -12,8 +12,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
@@ -57,10 +56,11 @@ impl Default for RemoteConfig {
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-fn fails() -> &'static Mutex<HashMap<IpAddr, (u32, Instant)>> {
-    static F: OnceLock<Mutex<HashMap<IpAddr, (u32, Instant)>>> = OnceLock::new();
-    F.get_or_init(Default::default)
-}
+/// Wrong-passcode lockout per address (bounded table).
+static LOCKOUT_TABLE: crate::net_guard::Lockout =
+    crate::net_guard::Lockout::new(MAX_FAILS, LOCKOUT, 4096);
+/// At most this many requests handled at once; more are refused.
+static CONNS: crate::net_guard::ConnLimit = crate::net_guard::ConnLimit::new(32);
 
 /// Start (or stop) the remote with `config`. Returns an error message when it
 /// cannot run (no passcode, port in use).
@@ -84,9 +84,14 @@ pub fn configure(app: &tauri::AppHandle, config: RemoteConfig) -> Result<(), Str
             while GENERATION.load(Ordering::SeqCst) == generation {
                 match listener.accept() {
                     Ok((stream, peer)) => {
+                        let Some(slot) = CONNS.try_acquire() else {
+                            drop(stream); // full: refuse rather than grow
+                            continue;
+                        };
                         let app = app.clone();
                         let pass = config.passcode.clone();
                         std::thread::spawn(move || {
+                            let _slot = slot;
                             if let Err(e) = handle(&app, stream, peer.ip(), &pass) {
                                 log::debug!("[remote] {peer}: {e}");
                             }
@@ -118,16 +123,15 @@ pub struct Request {
 
 /// Parse an HTTP/1.1 request (bounded sizes).
 pub fn read_request(r: &mut impl BufRead) -> std::io::Result<Request> {
-    let mut line = String::new();
-    r.read_line(&mut line)?;
+    let line = crate::net_guard::read_line_bounded(r, 8192)?;
     let mut parts = line.split_whitespace();
     let method = parts.next().unwrap_or_default().to_string();
     let target = parts.next().unwrap_or("/");
     let path = target.split('?').next().unwrap_or("/").to_string();
     let mut headers = HashMap::new();
     for _ in 0..64 {
-        let mut h = String::new();
-        if r.read_line(&mut h)? == 0 || h.trim().is_empty() {
+        let h = crate::net_guard::read_line_bounded(r, 8192)?;
+        if h.is_empty() || h.trim().is_empty() {
             break;
         }
         if let Some((k, v)) = h.split_once(':') {
@@ -153,37 +157,14 @@ fn respond(w: &mut impl Write, status: &str, ctype: &str, body: &[u8]) -> std::i
     write!(
         w,
         "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
-         X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
+         X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n\
+         Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
+         connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\
+         Connection: close\r\n\r\n",
         body.len()
     )?;
     w.write_all(body)?;
     w.flush()
-}
-
-/// `Some(remaining lockout)` while `ip` is locked out.
-fn locked_out(ip: IpAddr) -> bool {
-    let Ok(mut f) = fails().lock() else {
-        return false;
-    };
-    match f.get(&ip) {
-        Some((n, since)) if *n >= MAX_FAILS => {
-            if since.elapsed() < LOCKOUT {
-                true
-            } else {
-                f.remove(&ip);
-                false
-            }
-        }
-        _ => false,
-    }
-}
-
-fn note_fail(ip: IpAddr) {
-    if let Ok(mut f) = fails().lock() {
-        let e = f.entry(ip).or_insert((0, Instant::now()));
-        e.0 += 1;
-        e.1 = Instant::now();
-    }
 }
 
 fn handle(
@@ -208,7 +189,7 @@ fn handle(
     if !req.path.starts_with("/api/") {
         return respond(&mut w, "404 Not Found", "text/plain", b"not found");
     }
-    if locked_out(ip) {
+    if LOCKOUT_TABLE.locked(ip) {
         return respond(
             &mut w,
             "429 Too Many Requests",
@@ -222,7 +203,7 @@ fn handle(
         .map(String::as_str)
         .unwrap_or("");
     if !crate::engine::osc_server::secret_eq(given.trim(), passcode.trim()) {
-        note_fail(ip);
+        LOCKOUT_TABLE.fail(ip);
         return respond(
             &mut w,
             "401 Unauthorized",
@@ -230,9 +211,7 @@ fn handle(
             br#"{"error":"wrong passcode"}"#,
         );
     }
-    if let Ok(mut f) = fails().lock() {
-        f.remove(&ip);
-    }
+    LOCKOUT_TABLE.succeed(ip);
 
     let result: Result<serde_json::Value, String> = match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/state") => Ok(state_json(app)),
@@ -374,11 +353,28 @@ mod tests {
     fn locks_out_after_repeated_wrong_passcodes() {
         let ip: IpAddr = "10.9.8.7".parse().unwrap();
         for _ in 0..MAX_FAILS - 1 {
-            note_fail(ip);
+            LOCKOUT_TABLE.fail(ip);
         }
-        assert!(!locked_out(ip));
-        note_fail(ip);
-        assert!(locked_out(ip));
+        assert!(!LOCKOUT_TABLE.locked(ip));
+        LOCKOUT_TABLE.fail(ip);
+        assert!(LOCKOUT_TABLE.locked(ip));
+    }
+
+    #[test]
+    fn overlong_request_lines_are_refused() {
+        let mut big = b"GET /".to_vec();
+        big.extend(std::iter::repeat_n(b'a', 100_000));
+        assert!(read_request(&mut BufReader::new(&big[..])).is_err());
+    }
+
+    #[test]
+    fn responses_forbid_framing_and_outside_scripts() {
+        let mut out = Vec::new();
+        respond(&mut out, "200 OK", "text/html", b"x").unwrap();
+        let head = String::from_utf8(out).unwrap();
+        assert!(head.contains("frame-ancestors 'none'"));
+        assert!(head.contains("X-Frame-Options: DENY"));
+        assert!(head.contains("default-src 'none'"));
     }
 
     #[test]

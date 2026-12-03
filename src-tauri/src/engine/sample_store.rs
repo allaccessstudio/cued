@@ -260,14 +260,54 @@ impl SampleWriter {
     }
 }
 
-/// Directory holding PCM cache files.
+/// Directory holding PCM cache files. Per user on Unix, where the temp
+/// directory is shared between accounts.
 pub fn cache_dir() -> PathBuf {
-    std::env::temp_dir().join("cued-pcm")
+    #[cfg(unix)]
+    {
+        // SAFETY: getuid has no preconditions and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        std::env::temp_dir().join(format!("cued-pcm-{uid}"))
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::temp_dir().join("cued-pcm")
+    }
+}
+
+/// Create the cache directory, and on Unix make sure it is a real directory
+/// owned by this user and private — someone else could have created it (or a
+/// symlink in its place) in the shared temp directory first.
+fn ensure_cache_dir() -> std::io::Result<PathBuf> {
+    let dir = cache_dir();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+        let md = std::fs::symlink_metadata(&dir)?;
+        // SAFETY: getuid has no preconditions and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        if !md.is_dir() || md.uid() != uid {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("{} is not a private folder of this user", dir.display()),
+            ));
+        }
+        if md.permissions().mode() & 0o077 != 0 {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
 }
 
 fn create_cache_file() -> std::io::Result<File> {
-    let dir = cache_dir();
-    std::fs::create_dir_all(&dir)?;
+    let dir = ensure_cache_dir()?;
     let path = dir.join(format!(
         "{}-{}.f32",
         std::process::id(),
@@ -305,7 +345,11 @@ fn create_cache_file() -> std::io::Result<File> {
 /// still open by a running Cued are skipped on Windows (cannot be deleted) and
 /// never present on Unix (already unlinked).
 pub fn sweep_stale_cache() {
-    let Ok(rd) = std::fs::read_dir(cache_dir()) else {
+    // Only ever delete inside a folder verified to be ours.
+    let Ok(dir) = ensure_cache_dir() else {
+        return;
+    };
+    let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in rd.flatten() {

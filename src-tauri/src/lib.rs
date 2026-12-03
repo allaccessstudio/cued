@@ -7,6 +7,7 @@ pub mod engine;
 pub mod health;
 pub mod logger;
 pub mod machine_config;
+pub mod net_guard;
 pub mod plugins;
 pub mod powerpoint;
 pub mod preferences;
