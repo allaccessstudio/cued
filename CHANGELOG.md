@@ -14,7 +14,7 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
 ### Changed
 - Dependency updates: windows-sys 0.61, md-5 0.11, tauri-action v1 and
-  newer GitHub Pages actions; Node 22 in CI.
+  newer GitHub Pages actions.
 - CI and release jobs have time limits and retry package downloads.
 
 ### Fixed
