@@ -1,18 +1,28 @@
 # Releasing Cued
 
-1. Update `version` in `package.json`, `src-tauri/Cargo.toml` and
-   `src-tauri/tauri.conf.json` (CI checks they match), and CHANGELOG.md.
-2. Work through RELEASE_CHECKLIST.md.
-3. `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. The *Release* workflow builds every platform into a **draft** GitHub
-   release, plus the MSIX artifact when the MSIX variables are configured, and
-   attaches `SHA256SUMS.txt`. macOS is signed + notarized only when the
-   `APPLE_*` secrets exist; otherwise the build is unsigned and must not be
-   published as a release.
-5. Attach the corresponding-source archives (SOURCE_OFFER.md) to the draft.
-6. Publish the draft → direct-download users get the update (once the updater
-   key is set up, see below). Upload the `.msix` to Partner Center as a new
-   submission (MICROSOFT_STORE_SUBMISSION.md).
+Releases are automatic. To ship a new version:
+
+1. In the pull request with the finished work, bump `version` in
+   `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and
+   the `cued` entry in `src-tauri/Cargo.lock` (CI checks they match), and give
+   CHANGELOG.md a `## X.Y.Z (date)` section — it becomes the release notes.
+   Use `X.Y.Z-beta.N` for a pre-release.
+2. Merge it. The *Release* workflow sees the new version on main and:
+   builds Windows, Linux and macOS; attaches the installers, the GPL
+   corresponding sources and `SHA256SUMS.txt` to a draft; checks every
+   expected installer is attached and its checksum matches; then publishes
+   the release with notes from `scripts/release_notes.py` (header and footer
+   in `docs/release/`). If any step fails, the release stays a draft and
+   nothing goes live.
+3. macOS is attached only when the `APPLE_*` signing secrets exist; until
+   then the unsigned build is kept as a 14-day workflow artifact.
+4. Upload the `.msix` (when the MSIX variables are configured) to Partner
+   Center as a new submission (MICROSOFT_STORE_SUBMISSION.md).
+
+A merge that doesn't change the version releases nothing. The workflow can
+also be run by hand from the Actions tab with a tag, or by pushing a `v*` tag.
+RELEASE_CHECKLIST.md lists the hands-on checks worth doing on real machines;
+they are no longer a gate, so do them on the published build and fix forward.
 
 ## Self-update key (direct-download builds)
 
