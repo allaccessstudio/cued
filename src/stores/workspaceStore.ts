@@ -1,6 +1,7 @@
 // Zustand store: workspace data, cue list, selection, and playhead.
 
 import { create } from "zustand";
+import { shareUnchanged } from "../lib/structuralShare";
 import type { CueId, CueListSummary, CueSummary, CueValidation, DisplayPreferences, GeneralPreferences, HealthAlert, VideoOutputInfo, WorkspaceInfo } from "../lib/types";
 import { DEFAULT_DISPLAY_PREFS, DEFAULT_GENERAL_PREFS } from "../lib/types";
 import { checkWorkspace, getAllCues, getCueLists, getHealthAlerts, getPlayhead, getPreferences, getWorkspaceInfo, listVideoOutputs, listFlaggedCues } from "../lib/commands";
@@ -66,7 +67,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, _get) => ({
       const cues = await getAllCues();
       const playheadCueId = await getPlayhead();
       const flaggedIds = new Set(await listFlaggedCues().catch(() => [] as string[]));
-      set({ cues, playheadCueId, flaggedIds });
+      // Reuse unchanged cue objects so only changed rows re-render.
+      set((prev) => ({ cues: shareUnchanged(prev.cues, cues), playheadCueId, flaggedIds }));
     } catch (e) {
       console.error("Failed to refresh cues:", e);
     }

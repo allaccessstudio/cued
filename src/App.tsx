@@ -516,7 +516,10 @@ function FileMenu({
                   fontSize: 13, cursor: "pointer", textAlign: "left", gap: 24,
                 }}
               >
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 180 }}>
+                <span
+                  title={item.label}
+                  style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 300 }}
+                >
                   {item.label}
                 </span>
                 {item.shortcut && (

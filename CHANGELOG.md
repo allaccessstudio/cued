@@ -13,6 +13,13 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
   (Linux / macOS).
 
 ### Fixed
+- Large shows: with 3,000 cues the standby display lagged up to a second
+  after GO; unchanged rows are no longer re-rendered or re-laid-out
+  (now about 0.2 s on a slow virtual display).
+- A show whose saved playhead names a missing cue opened at "End of the cue
+  list"; it now stands by on the first cue.
+- Keyboard focus is visible on every button and control.
+- Long File-menu entries were cut off ("Import QLab Workspace… (").
 - Saves and the crash-recovery snapshot are flushed to disk before replacing
   the old file, so a power cut can't leave an empty show file.
 

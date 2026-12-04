@@ -933,6 +933,23 @@ impl CueList {
             }
         }
 
+        // A playhead naming a cue that isn't in the list (a hand-edited or
+        // merged file) would leave the operator at "End of the cue list"
+        // with every cue still to run: stand by on the first cue instead.
+        // `None` (the playhead really was past the end) is kept.
+        fn holds(cues: &[Box<dyn Cue>], id: &CueId) -> bool {
+            cues.iter().any(|c| {
+                c.id() == *id || c.child_cues().is_some_and(|children| holds(children, id))
+            })
+        }
+        let playhead_cue_id = match playhead_cue_id {
+            Some(id) if !holds(&cues, &id) => {
+                log::warn!("[load] playhead names a missing cue; standing by on the first cue");
+                cues.first().map(|c| c.id())
+            }
+            other => other,
+        };
+
         // TODO(compat): Remove once all workspace files have been re-saved with
         // `target_cue_id`.  This pass converts the legacy `target_cue_number`
         // string into a stable UUID for the current session.  It is a no-op for
@@ -1551,6 +1568,31 @@ mod tests {
         let (list, id) = list_with_midi_trigger(MidiTrigger::default());
         assert_eq!(list.midi_triggers_matching(&[0x90, 60, 100]), vec![id]);
         assert_eq!(list.midi_triggers_matching(&[0x90, 60, 100]), vec![id]);
+    }
+
+    #[test]
+    fn a_playhead_on_a_missing_cue_stands_by_on_the_first_cue() {
+        use crate::cue::{memo_cue::MemoCueFactory, registry::CueRegistry};
+        let mut registry = CueRegistry::new();
+        registry.register(CueType::Memo, Box::new(MemoCueFactory));
+        let mut list = CueList::new("Test");
+        let (a, b) = (memo(), memo());
+        let (first, second) = (a.id(), b.id());
+        list.push(a);
+        list.push(b);
+
+        let mut json = list.to_json();
+        json["playhead_cue_id"] = serde_json::json!(Uuid::new_v4().to_string());
+        let reloaded = CueList::from_json(json.clone(), &registry).unwrap();
+        assert_eq!(reloaded.playhead_cue_id, Some(first));
+
+        // A valid playhead and an end-of-list playhead are kept as saved.
+        json["playhead_cue_id"] = serde_json::json!(second.to_string());
+        let reloaded = CueList::from_json(json.clone(), &registry).unwrap();
+        assert_eq!(reloaded.playhead_cue_id, Some(second));
+        json["playhead_cue_id"] = serde_json::Value::Null;
+        let reloaded = CueList::from_json(json, &registry).unwrap();
+        assert_eq!(reloaded.playhead_cue_id, None);
     }
 
     #[test]

@@ -113,6 +113,15 @@
       .wc-drag-ghost {
         animation: wc-ghost-appear 100ms ease-out forwards;
       }
+      /* Keyboard focus is always visible (mouse clicks don't show it).
+         Text fields style their own focus with a border. */
+      button:focus-visible, select:focus-visible, a:focus-visible,
+      summary:focus-visible, [role="button"]:focus-visible, [role="tab"]:focus-visible,
+      input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible,
+      input[type="range"]:focus-visible, [tabindex]:not([tabindex="-1"]):focus-visible {
+        outline: 2px solid var(--wc-accent);
+        outline-offset: 2px;
+      }
     </style>
     <!-- Apply saved theme before first paint to avoid flash -->
     <script>
