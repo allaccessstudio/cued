@@ -589,7 +589,15 @@ HTTP parser — 60,000 iterations each found only the MIDI crash above. Plus uni
 tests for the lockouts, connection caps, bounded reads, pre-auth frame size,
 plug-in output sanitising and the Script cue prompt rule.
 
-Still open (by design or needing a protocol change): the sync passcode is sent
-in clear and the main is not authenticated to backups and editors — use sync
-only on a trusted show network; OSC over UDP trusts the sender's address once
-it has connected, as QLab does.
+**Sync mutual authentication (protocol version 3).** The passcode is no
+longer sent at all: both sides exchange random nonces, the connecting machine
+proves it knows the passcode with an HMAC-SHA-256 over both nonces and the
+channel, and only then does the main prove the same back. A machine pretending
+to be the main is refused ("the main could not prove it knows the passcode"),
+and a listener never hands proofs to strangers. Every machine must run the
+same Cued version (version 2 peers get a clear "version mismatch" message).
+
+Still open: traffic after the handshake is not encrypted, and a weak passcode
+can still be guessed offline by someone who records a handshake — use a long
+passcode and keep sync on the show network. OSC over UDP trusts the sender's
+address once it has connected, as QLab does.

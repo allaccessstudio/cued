@@ -3,6 +3,13 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## Unreleased
+
+### Security
+- Sync never sends the passcode: both machines prove they know it with a
+  challenge-response, so a computer pretending to be the main is refused
+  (sync protocol version 3 — update every machine).
+
 ## 1.5.0-beta.1 (2026-12-03)
 
 ### Added
