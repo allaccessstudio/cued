@@ -347,7 +347,7 @@ export function CurveEditor({
             cursor: "pointer",
           }}
         >
-          {shapes.mirrored ? "🔒 Locked" : "🔓 Separate"}
+          {shapes.mirrored ? "Locked together" : "Separate"}
         </button>
       </div>
 

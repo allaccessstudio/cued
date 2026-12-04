@@ -291,8 +291,13 @@ pub fn import_deck(
 }
 
 fn write_temp_script(name: &str, body: &str) -> Result<PathBuf> {
-    let dir = std::env::temp_dir().join(format!("cued-ppt-scripts-{}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
+    // A fresh, unguessable folder: never run a script from a path someone
+    // else could have prepared in the shared temp directory.
+    let dir = std::env::temp_dir().join(format!(
+        "cued-ppt-scripts-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir(&dir)?;
     let p = dir.join(name);
     std::fs::write(&p, body)?;
     Ok(p)

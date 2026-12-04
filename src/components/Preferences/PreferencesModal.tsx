@@ -52,14 +52,26 @@ import { DragNumber } from "../common/DragNumber";
 
 type Category = "audio" | "general" | "network" | "display" | "outputs" | "personalization";
 
-const CATEGORIES: { id: Category; icon: string; label: string }[] = [
-  { id: "audio",           icon: "🔊", label: "Audio"           },
-  { id: "general",         icon: "⚙️",  label: "General"         },
-  { id: "network",         icon: "🌐", label: "Network"          },
-  { id: "display",         icon: "🖥",  label: "Display"          },
-  { id: "outputs",         icon: "📽",  label: "Outputs"          },
-  { id: "personalization", icon: "🎨", label: "Personalization" },
+const CATEGORIES: { id: Category; label: string }[] = [
+  { id: "audio",           label: "Audio"           },
+  { id: "general",         label: "General"         },
+  { id: "network",         label: "Network"         },
+  { id: "display",         label: "Display"         },
+  { id: "outputs",         label: "Outputs"         },
+  { id: "personalization", label: "Personalization" },
 ];
+
+// Line icons in the same 16-px style as the cue-type icons (emoji rendered
+// differently on every OS and clashed with the rest of the interface).
+const IP = { fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+const CATEGORY_ICONS: Record<Category, React.ReactNode> = {
+  audio: (<><path {...IP} d="M2.5 6h2.5l3.5-3v10l-3.5-3H2.5z" /><path {...IP} d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4" /></>),
+  general: (<><path {...IP} d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" /><circle {...IP} cx="10" cy="4.5" r="1.5" /><circle {...IP} cx="6" cy="11.5" r="1.5" /></>),
+  network: (<><circle {...IP} cx="8" cy="8" r="5.8" /><path {...IP} d="M2.2 8h11.6M8 2.2c-2.4 3.2-2.4 8.4 0 11.6M8 2.2c2.4 3.2 2.4 8.4 0 11.6" /></>),
+  display: (<><rect {...IP} x="1.8" y="2.6" width="12.4" height="8.4" rx="1.2" /><path {...IP} d="M8 11v2.6M5.4 13.6h5.2" /></>),
+  outputs: (<><rect {...IP} x="1.8" y="4" width="8.4" height="7" rx="1" /><rect {...IP} x="5.8" y="6.8" width="8.4" height="7" rx="1" /></>),
+  personalization: (<><path {...IP} d="M8 1.8a6.2 6.2 0 1 0 0 12.4c1 0 1.4-.7 1-1.5-.5-1 .2-2 1.3-2h1.5a2.4 2.4 0 0 0 2.4-2.4A6.2 6.2 0 0 0 8 1.8z" /><circle cx="5" cy="7" r="0.9" fill="currentColor" /><circle cx="7.6" cy="4.6" r="0.9" fill="currentColor" /><circle cx="10.6" cy="5.6" r="0.9" fill="currentColor" /></>),
+};
 
 // ---------------------------------------------------------------------------
 // Small reusable atoms
@@ -108,8 +120,16 @@ const BACKEND_LABELS: Record<string, string> = {
   wasapi_shared:    "WASAPI Shared",
   wasapi_exclusive: "WASAPI Exclusive",
   asio:             "ASIO",
-  system_default:   "System Default (CoreAudio / ALSA)",
+  system_default:   systemDefaultLabel(),
 };
+
+/** Name the audio system cpal actually uses on this OS. */
+function systemDefaultLabel(): string {
+  const p = typeof navigator !== "undefined" ? navigator.platform.toLowerCase() : "";
+  if (p.includes("mac")) return "System Default (Core Audio)";
+  if (p.includes("linux")) return "System Default (PipeWire / ALSA)";
+  return "System Default";
+}
 
 // Reject with `message` if `promise` has not settled within `ms`.  The backend
 // already bounds device enumeration, but this is a belt-and-suspenders guard so
@@ -1310,7 +1330,9 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
                   fontSize: 12, cursor: "pointer", textAlign: "left",
                 }}
               >
-                <span style={{ fontSize: 14 }}>{cat.icon}</span>
+                <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden style={{ flexShrink: 0 }}>
+                  {CATEGORY_ICONS[cat.id]}
+                </svg>
                 {cat.label}
               </button>
             ))}

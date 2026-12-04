@@ -136,7 +136,15 @@ pub fn parse_midi_file(path: &Path) -> Result<MidiSequence, MidiFileError> {
 /// Times are resolved against the file's tempo map, so the returned events are
 /// wall-clock accurate even when the file changes tempo partway through.
 pub fn parse_midi_bytes(bytes: &[u8]) -> Result<MidiSequence, MidiFileError> {
-    let smf = Smf::parse(bytes).map_err(|e| MidiFileError::Parse(e.to_string()))?;
+    // SMPTE timing with a frame rate of -128 (division byte 0x80) makes the
+    // parser negate i8::MIN; reject it before parsing.
+    if bytes.len() >= 14 && &bytes[..4] == b"MThd" && bytes[12] == 0x80 {
+        return Err(MidiFileError::Parse("invalid SMPTE frame rate".into()));
+    }
+    // A malformed file must never take the app down, whatever the parser does.
+    let smf = std::panic::catch_unwind(|| Smf::parse(bytes))
+        .map_err(|_| MidiFileError::Parse("unreadable MIDI file".into()))?
+        .map_err(|e| MidiFileError::Parse(e.to_string()))?;
     let timing = smf.header.timing;
 
     // Format 2 tracks are independent sequences played one after another;

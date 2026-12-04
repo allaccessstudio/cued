@@ -75,54 +75,7 @@ impl AppState {
     ) -> Self {
         let workspace = Workspace::new("Untitled");
 
-        let mut registry = CueRegistry::new();
-        registry.register(CueType::Audio, Box::new(AudioCueFactory));
-        registry.register(CueType::Fade, Box::new(FadeCueFactory));
-        registry.register(CueType::Midi, Box::new(MidiCueFactory));
-        registry.register(
-            CueType::MidiFile,
-            Box::new(crate::cue::midi_file_cue::MidiFileCueFactory),
-        );
-        registry.register(CueType::Group, Box::new(GroupCueFactory));
-        registry.register(CueType::Light, Box::new(LightCueFactory));
-        registry.register(CueType::Memo, Box::new(MemoCueFactory));
-        registry.register(CueType::Osc, Box::new(OscCueFactory));
-        registry.register(CueType::Stop, Box::new(StopCueFactory));
-        registry.register(
-            CueType::Devamp,
-            Box::new(crate::cue::devamp_cue::DevampCueFactory),
-        );
-        registry.register(CueType::Video, Box::new(VideoCueFactory));
-        registry.register(CueType::Image, Box::new(ImageCueFactory));
-        registry.register(CueType::Mic, Box::new(crate::cue::mic_cue::MicCueFactory));
-        registry.register(
-            CueType::Timecode,
-            Box::new(crate::cue::timecode_cue::TimecodeCueFactory),
-        );
-        registry.register(
-            CueType::Text,
-            Box::new(crate::cue::text_cue::TextCueFactory),
-        );
-        registry.register(
-            CueType::Camera,
-            Box::new(crate::cue::camera_cue::CameraCueFactory),
-        );
-        registry.register(CueType::Wait, Box::new(WaitCueFactory));
-        registry.register(
-            CueType::Script,
-            Box::new(crate::cue::script_cue::ScriptCueFactory),
-        );
-        registry.register(
-            CueType::PowerPoint,
-            Box::new(crate::cue::powerpoint_cue::PowerPointCueFactory),
-        );
-        // Command cues: eight distinct types over one shared implementation.
-        for action in crate::cue::control_cue::ALL_CONTROL_ACTIONS {
-            registry.register(
-                action.cue_type(),
-                Box::new(crate::cue::control_cue::ControlCueFactory(action)),
-            );
-        }
+        let registry = default_registry();
 
         Self {
             workspace: Arc::new(Mutex::new(workspace)),
@@ -139,4 +92,57 @@ impl AppState {
             midi_listener: Arc::new(Mutex::new(None)),
         }
     }
+}
+
+/// Every cue type Cued knows, registered with its factory.
+pub fn default_registry() -> CueRegistry {
+    let mut registry = CueRegistry::new();
+    registry.register(CueType::Audio, Box::new(AudioCueFactory));
+    registry.register(CueType::Fade, Box::new(FadeCueFactory));
+    registry.register(CueType::Midi, Box::new(MidiCueFactory));
+    registry.register(
+        CueType::MidiFile,
+        Box::new(crate::cue::midi_file_cue::MidiFileCueFactory),
+    );
+    registry.register(CueType::Group, Box::new(GroupCueFactory));
+    registry.register(CueType::Light, Box::new(LightCueFactory));
+    registry.register(CueType::Memo, Box::new(MemoCueFactory));
+    registry.register(CueType::Osc, Box::new(OscCueFactory));
+    registry.register(CueType::Stop, Box::new(StopCueFactory));
+    registry.register(
+        CueType::Devamp,
+        Box::new(crate::cue::devamp_cue::DevampCueFactory),
+    );
+    registry.register(CueType::Video, Box::new(VideoCueFactory));
+    registry.register(CueType::Image, Box::new(ImageCueFactory));
+    registry.register(CueType::Mic, Box::new(crate::cue::mic_cue::MicCueFactory));
+    registry.register(
+        CueType::Timecode,
+        Box::new(crate::cue::timecode_cue::TimecodeCueFactory),
+    );
+    registry.register(
+        CueType::Text,
+        Box::new(crate::cue::text_cue::TextCueFactory),
+    );
+    registry.register(
+        CueType::Camera,
+        Box::new(crate::cue::camera_cue::CameraCueFactory),
+    );
+    registry.register(CueType::Wait, Box::new(WaitCueFactory));
+    registry.register(
+        CueType::Script,
+        Box::new(crate::cue::script_cue::ScriptCueFactory),
+    );
+    registry.register(
+        CueType::PowerPoint,
+        Box::new(crate::cue::powerpoint_cue::PowerPointCueFactory),
+    );
+    // Command cues: eight distinct types over one shared implementation.
+    for action in crate::cue::control_cue::ALL_CONTROL_ACTIONS {
+        registry.register(
+            action.cue_type(),
+            Box::new(crate::cue::control_cue::ControlCueFactory(action)),
+        );
+    }
+    registry
 }

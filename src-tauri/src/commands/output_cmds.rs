@@ -274,7 +274,28 @@ pub fn video_share_status(state: State<'_, AppState>) -> Result<serde_json::Valu
     Ok(serde_json::json!({
         "platform": crate::engine::output_engine::video_tap::platform_support(),
         "outputs": outputs,
+        "ndi": {
+            "enabled": ws.preferences.display.share_ndi,
+            "runtime": crate::engine::output_engine::ndi::runtime_version(),
+            "download": crate::engine::output_engine::ndi::runtime_download_url(),
+        },
     }))
+}
+
+/// Also send shared outputs over NDI® (needs the NDI Runtime).
+#[tauri::command]
+pub fn set_share_ndi(
+    on: bool,
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    {
+        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        ws.preferences.display.share_ndi = on;
+        ws.mark_modified();
+    }
+    publish(&state, &app_handle);
+    Ok(())
 }
 
 /// Turn sending an output to other apps on or off.

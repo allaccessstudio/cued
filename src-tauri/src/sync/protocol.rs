@@ -172,17 +172,34 @@ pub fn write_frame(w: &mut impl Write, frame: &Frame) -> Result<()> {
 
 /// Read one frame.
 pub fn read_frame(r: &mut impl Read) -> Result<Frame> {
+    read_frame_max(r, MAX_FRAME)
+}
+
+/// Largest frame accepted before the peer has proved it knows the passcode
+/// (a `Hello` is a few hundred bytes).
+pub const MAX_HELLO_FRAME: usize = 16 * 1024;
+
+/// Read one frame of at most `max` bytes. The buffer grows as data actually
+/// arrives, so a peer announcing a huge frame and sending nothing costs no
+/// memory.
+pub fn read_frame_max(r: &mut impl Read, max: usize) -> Result<Frame> {
     let mut len = [0u8; 4];
     r.read_exact(&mut len)?;
     let len = u32::from_be_bytes(len) as usize;
-    if len == 0 || len > MAX_FRAME {
+    if len == 0 || len > max {
         bail!("bad frame length {len}");
     }
-    let mut buf = vec![0u8; len];
-    r.read_exact(&mut buf)?;
+    let mut buf = Vec::with_capacity(len.min(256 * 1024));
+    r.take(len as u64).read_to_end(&mut buf)?;
+    if buf.len() != len {
+        bail!("frame cut short ({} of {len} bytes)", buf.len());
+    }
     match buf[0] {
         b'J' => Ok(Frame::Msg(serde_json::from_slice(&buf[1..])?)),
-        b'D' => Ok(Frame::Data(buf[1..].to_vec())),
+        b'D' => {
+            buf.remove(0);
+            Ok(Frame::Data(buf))
+        }
         k => bail!("unknown frame kind {k}"),
     }
 }
@@ -190,6 +207,31 @@ pub fn read_frame(r: &mut impl Read) -> Result<Frame> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pre_auth_frames_are_small_and_lengths_are_not_trusted() {
+        // A Hello fits.
+        let mut b = Vec::new();
+        write_frame(
+            &mut b,
+            &Frame::Msg(Msg::Hello {
+                passcode: "pw".into(),
+                channel: "control".into(),
+                version: PROTOCOL_VERSION,
+                name: "Sam".into(),
+            }),
+        )
+        .unwrap();
+        assert!(read_frame_max(&mut &b[..], MAX_HELLO_FRAME).is_ok());
+        // A big frame before the passcode is refused outright.
+        let mut big = ((MAX_HELLO_FRAME + 1) as u32).to_be_bytes().to_vec();
+        big.push(b'J');
+        assert!(read_frame_max(&mut &big[..], MAX_HELLO_FRAME).is_err());
+        // Announcing 64 MB and sending 3 bytes is an error, not a 64 MB buffer.
+        let mut liar = (MAX_FRAME as u32).to_be_bytes().to_vec();
+        liar.extend_from_slice(b"Dab");
+        assert!(read_frame(&mut &liar[..]).is_err());
+    }
 
     #[test]
     fn frames_roundtrip() {

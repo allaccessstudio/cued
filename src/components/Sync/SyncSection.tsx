@@ -96,7 +96,7 @@ export function SyncSection() {
       )}
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <button className="cued-add-btn" disabled={!dirty} style={{ opacity: dirty ? 1 : 0.5 }} onClick={() => void apply()}>
-          Apply
+          Switch now
         </button>
         <span style={{ fontSize: 12, color: "var(--wc-text-secondary)" }}>{syncDetail(status)}</span>
       </div>

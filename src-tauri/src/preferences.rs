@@ -429,6 +429,10 @@ pub struct DisplayPreferences {
     /// main output is the nil UUID.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_outputs: Vec<uuid::Uuid>,
+    /// Shared outputs also go out as NDI® sources, through the NDI Runtime
+    /// the user installed (nothing happens without it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub share_ndi: bool,
 }
 
 impl DisplayPreferences {
@@ -464,6 +468,7 @@ impl Default for DisplayPreferences {
             output_transform: crate::engine::output_engine::OutputTransform::default(),
             timer_output: None,
             shared_outputs: Vec::new(),
+            share_ndi: false,
         }
     }
 }

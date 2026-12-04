@@ -24,6 +24,7 @@ mod lifecycle;
 mod macos_window;
 mod motion;
 mod mpv_events;
+pub mod ndi;
 mod output;
 mod overlay;
 mod render;
@@ -111,6 +112,8 @@ pub struct OutputsConfig {
     pub timer_output: Option<OutputId>,
     /// Outputs sent to other apps (Spout / Syphon).
     pub shared_outputs: Vec<OutputId>,
+    /// Shared outputs also go out over NDI (when the runtime is installed).
+    pub share_ndi: bool,
 }
 
 impl OutputsConfig {
@@ -427,7 +430,10 @@ impl OutputEngine {
                 .map(|c| c.has_extra(output.id))
                 .unwrap_or(false);
         let existing = {
-            let mut map = self.outputs.lock().unwrap();
+            let mut map = self
+                .outputs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match map.get(&output.id) {
                 Some(existing) => Some(Arc::clone(existing)),
                 None if wanted => {
@@ -475,14 +481,24 @@ impl OutputEngine {
         let Some(engine) = self.me.upgrade() else {
             return;
         };
-        if self.lib.is_none() || !self.creating.lock().unwrap().insert(id) {
+        if self.lib.is_none()
+            || !self
+                .creating
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(id)
+        {
             return;
         }
         let spawned = std::thread::Builder::new()
             .name("cued-output-create".into())
             .spawn(move || {
                 let built = engine.build_extra(id);
-                engine.creating.lock().unwrap().remove(&id);
+                engine
+                    .creating
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&id);
                 match built {
                     Ok(output) => {
                         engine.apply_screen_on_load(&output, engine.configured_screen(id))
@@ -491,7 +507,10 @@ impl OutputEngine {
                 }
             });
         if let Err(e) = spawned {
-            self.creating.lock().unwrap().remove(&id);
+            self.creating
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&id);
             log::error!("[output] could not start the output thread: {e}");
         }
     }
@@ -512,7 +531,13 @@ impl OutputEngine {
         if id == MAIN_OUTPUT {
             return Err(anyhow!("{NO_VIDEO_OUTPUT}"));
         }
-        ensure_output_exists(&self.config.lock().unwrap(), id)?;
+        ensure_output_exists(
+            &self
+                .config
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            id,
+        )?;
         if !window::can_create_window_here() {
             self.create_in_background(id);
             return Err(anyhow!(
@@ -525,12 +550,21 @@ impl OutputEngine {
 
     /// The live output `id`, if it is open.
     fn live_output(&self, id: OutputId) -> Option<Arc<Output>> {
-        self.outputs.lock().unwrap().get(&id).cloned()
+        self.outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned()
     }
 
     /// Snapshot of every live output.
     fn live_outputs(&self) -> Vec<Arc<Output>> {
-        self.outputs.lock().unwrap().values().cloned().collect()
+        self.outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
     }
 
     /// Screen the show assigns to `output`.
@@ -548,8 +582,12 @@ impl OutputEngine {
     /// tick, which covers open / new / crash recovery without hooking each).
     pub fn sync_outputs_config(&self, config: &OutputsConfig) {
         video_tap::set_shared(&config.shared_outputs);
+        video_tap::set_send_ndi(config.share_ndi);
         let previous = {
-            let mut current = self.config.lock().unwrap();
+            let mut current = self
+                .config
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if *current == *config {
                 return;
             }
@@ -560,7 +598,10 @@ impl OutputEngine {
         }
 
         let dropped: Vec<Arc<Output>> = {
-            let mut map = self.outputs.lock().unwrap();
+            let mut map = self
+                .outputs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let gone: Vec<OutputId> = map
                 .keys()
                 .copied()
@@ -605,14 +646,22 @@ impl OutputEngine {
     pub fn set_output_transform(&self, output: Option<OutputId>, transform: OutputTransform) {
         let id = output.unwrap_or(MAIN_OUTPUT);
         {
-            let mut config = self.config.lock().unwrap();
+            let mut config = self
+                .config
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if id == MAIN_OUTPUT {
                 config.main_transform = transform;
             } else if let Some(extra) = config.extras.iter_mut().find(|c| c.id == id) {
                 extra.transform = transform;
             }
         }
-        if let Some(live) = self.outputs.lock().unwrap().get(&id) {
+        if let Some(live) = self
+            .outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+        {
             apply_transform(live, &transform);
         }
     }
@@ -852,7 +901,7 @@ impl OutputEngine {
     pub fn get_overlay_alpha(&self) -> u8 {
         self.outputs
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&MAIN_OUTPUT)
             .map(|o| o.overlay_alpha())
             .unwrap_or(0)
@@ -860,7 +909,12 @@ impl OutputEngine {
 
     /// Directly set the main output's master fade alpha.
     pub fn set_overlay_alpha_direct(&self, alpha: u8) {
-        if let Some(main) = self.outputs.lock().unwrap().get(&MAIN_OUTPUT) {
+        if let Some(main) = self
+            .outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&MAIN_OUTPUT)
+        {
             main.set_overlay_alpha(alpha);
         }
     }
@@ -1188,7 +1242,13 @@ impl OutputEngine {
     /// Clear the text set via [`show_text_overlay`] on an output (`None` = main).
     pub fn clear_text_overlay(&self, output: Option<OutputId>) {
         let id = output.unwrap_or(MAIN_OUTPUT);
-        if let Some(live) = self.outputs.lock().unwrap().get(&id).cloned() {
+        if let Some(live) = self
+            .outputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned()
+        {
             live.clear_text();
         }
     }
@@ -1310,7 +1370,12 @@ impl OutputEngine {
             }
             None => {
                 crate::health::clear(&screen_alert_id(id));
-                if let Some(live) = self.outputs.lock().unwrap().get(&id) {
+                if let Some(live) = self
+                    .outputs
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get(&id)
+                {
                     live.window.set_windowed_floating();
                 }
             }
@@ -1377,7 +1442,10 @@ impl OutputEngine {
 
     /// Drain all pending status events.  Called by the 30 fps event loop.
     pub fn drain_status(&self) -> Vec<OutputStatus> {
-        let rx = self.status_rx.lock().unwrap();
+        let rx = self
+            .status_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut out = Vec::new();
         while let Ok(s) = rx.try_recv() {
             out.push(s);
@@ -1604,6 +1672,7 @@ mod config_tests {
             extras: vec![extra.clone()],
             timer_output: None,
             shared_outputs: Vec::new(),
+            share_ndi: false,
         };
         (config, extra)
     }

@@ -7,6 +7,7 @@ import { useWorkspaceStore } from "../stores/workspaceStore";
 import { useTransportStore } from "../stores/transportStore";
 import { useTimingStore } from "../stores/timingStore";
 import { go, stopAll, hardStopAll, setPlayhead, pauseCue, resumeCue } from "../lib/commands";
+import { confirmScriptCues } from "../lib/scriptTrust";
 import type {
   CueListsChangedEvent,
   CueStateChangedEvent,
@@ -38,6 +39,14 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
     };
 
     const setup = async () => {
+      // Another machine (a collaborator, or the main this backup mirrors)
+      // added or changed a Script cue's command: the backend has blocked all
+      // Script cues; ask the operator, exactly as when opening a file.
+      unlisteners.push(
+        await listen<{ source: string }>("script-trust-needed", (e) => {
+          void confirmScriptCues(`${e.payload.source}:remote`);
+        })
+      );
       unlisteners.push(
         await listen<CueStateChangedEvent>("cue-state-changed", (e) => {
           updateCueState(e.payload.cue_id, e.payload.new_state);

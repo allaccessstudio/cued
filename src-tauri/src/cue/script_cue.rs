@@ -42,6 +42,69 @@ pub fn set_scripts_locked(locked: bool) {
     }
 }
 
+/// What a workspace's armed Script cues would run: every `(command, args)`
+/// pair, sorted. Used to notice when a change that arrived from another
+/// machine (a collaborator's edit, a sync snapshot) adds or alters a program
+/// to run, so the operator is asked again before any of them can fire.
+pub fn script_fingerprint(lists: &[crate::show::cue_list::CueList]) -> Vec<String> {
+    fn walk(cues: &[Box<dyn Cue>], out: &mut Vec<String>) {
+        for cue in cues {
+            if cue.cue_type() == CueType::Script && !cue.is_disabled() {
+                let json = cue.serialize();
+                out.push(
+                    serde_json::json!([
+                        json.get("command").cloned().unwrap_or_default(),
+                        json.get("args").cloned().unwrap_or_default()
+                    ])
+                    .to_string(),
+                );
+            }
+            if let Some(children) = cue.child_cues() {
+                walk(children, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for list in lists {
+        walk(&list.cues, &mut out);
+    }
+    out.sort();
+    out
+}
+
+/// `true` when `after` holds a Script cue command not in `before`. Removing
+/// or disarming Script cues never needs a prompt.
+pub fn remote_scripts_need_prompt(before: &[String], after: &[String]) -> bool {
+    !after.iter().all(|c| before.contains(c))
+}
+
+/// A remote change has introduced Script cue commands this machine's operator
+/// has not seen: block every Script cue and ask the frontend to confirm them
+/// (it reuses the same dialog as opening a file). Returns `true` if it locked.
+pub fn guard_remote_scripts(
+    before: &[String],
+    after: &[String],
+    app: &tauri::AppHandle,
+    source: &str,
+) -> bool {
+    use tauri::Emitter;
+    if !remote_scripts_need_prompt(before, after) {
+        return false;
+    }
+    set_scripts_locked(true);
+    crate::health::set(crate::health::HealthAlert::new(
+        "script-cues-blocked",
+        crate::health::HealthLevel::Warning,
+        "Script cues are blocked until you allow the changes another machine made".to_string(),
+    ));
+    let _ = app.emit(
+        "script-trust-needed",
+        serde_json::json!({ "source": source }),
+    );
+    log::warn!("[scripts] new Script cue commands arrived from {source}; blocked until allowed");
+    true
+}
+
 /// Default kill deadline; long enough for a real task, short enough that a hung
 /// process cannot linger for a whole performance.
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
@@ -451,6 +514,35 @@ mod tests {
             video_output_ids: Default::default(),
             visual_cue_ids: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_new_or_changed_remote_command_needs_the_operators_ok() {
+        use crate::show::Workspace;
+        let registry = crate::state::app_state::default_registry();
+        let mut ws = Workspace::new("T");
+        ws.active_cue_list_mut()
+            .unwrap()
+            .push(ScriptCueFactory.create());
+        let mut doc: serde_json::Value =
+            serde_json::from_str(&ws.to_recovery_json().unwrap()).unwrap();
+        let load = |doc: &serde_json::Value| {
+            let ws = Workspace::from_json_str(&doc.to_string(), None, &registry).unwrap();
+            script_fingerprint(&ws.cue_lists)
+        };
+        let set_cmd = |doc: &mut serde_json::Value, cmd: &str| {
+            doc["cue_lists"][0]["cues"][0]["command"] = serde_json::json!(cmd);
+        };
+        set_cmd(&mut doc, "/bin/true");
+        let before = load(&doc);
+        assert_eq!(before.len(), 1);
+        // Same commands: no prompt.
+        assert!(!remote_scripts_need_prompt(&before, &load(&doc)));
+        // A changed command: prompt.
+        set_cmd(&mut doc, "/bin/sh");
+        assert!(remote_scripts_need_prompt(&before, &load(&doc)));
+        // Removing it: no prompt.
+        assert!(!remote_scripts_need_prompt(&before, &[]));
     }
 
     #[test]

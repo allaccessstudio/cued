@@ -1,7 +1,9 @@
 name: Release
 
 # Triggered by pushing a version tag: git tag v1.0.0 && git push --tags
-# Produces a draft GitHub release with signed installers for all 3 platforms.
+# Produces a draft GitHub release. Windows and Linux installers are attached;
+# macOS is attached only once the Apple signing secrets exist (otherwise the
+# unsigned build is kept as a workflow artifact for testing).
 #
 # ── One-time setup required ──────────────────────────────────────────────────
 #
@@ -123,7 +125,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       # ── Rust ─────────────────────────────────────────────────────────────────
@@ -273,24 +275,18 @@ jobs:
           prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
           args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
 
-      # Unsigned fallback (Windows, Linux, and macOS until the Apple secrets
-      # exist). An unsigned macOS build is a development artifact — never
-      # publish it as a release (RELEASE_CHECKLIST.md).
+      # Windows and Linux: build and attach to the draft release. OS code
+      # signing is off until certificates are configured — passing empty
+      # APPLE_* secrets would make tauri attempt `security import` and fail.
       - name: Build and publish release
-        if: matrix.platform != 'macos-latest' || env.HAS_APPLE_SIGNING != 'true'
+        if: matrix.platform != 'macos-latest'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Updater artifact signing (see header comment #3). Required — the
-          # build fails if TAURI_SIGNING_PRIVATE_KEY is missing because
-          # plugins.updater.pubkey + createUpdaterArtifacts are configured.
+          # Updater artifact signing (header comment #3) — only used once
+          # createUpdaterArtifacts is turned back on.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # OS code signing is intentionally OFF until certificates are configured.
-          # Passing empty APPLE_* secrets makes tauri attempt `security import` and
-          # fail the macOS build, so those signing env vars are omitted on purpose.
-          # To enable signing later: set the repository secrets listed in the header
-          # comment, then restore the APPLE_* env vars here.
         with:
           tagName: ${{ inputs.tag || github.ref_name }}
           releaseCommitish: ${{ github.sha }}
@@ -298,6 +294,27 @@ jobs:
           releaseDraft: true
           prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
           args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
+
+      # macOS without the Apple secrets: an unsigned, un-notarised build is a
+      # development artifact that Gatekeeper blocks — never attach it to a
+      # release (RELEASE_CHECKLIST.md). Build it and keep it as a workflow
+      # artifact for testing instead.
+      - name: Build unsigned macOS app (not attached to the release)
+        if: matrix.platform == 'macos-latest' && env.HAS_APPLE_SIGNING != 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
+
+      - name: Keep the unsigned macOS build as a workflow artifact
+        if: matrix.platform == 'macos-latest' && env.HAS_APPLE_SIGNING != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cued-macos-unsigned-dev-build
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: warn
+          retention-days: 14
 
   # ── Microsoft Store package ──────────────────────────────────────────────────
   # Unsigned MSIX — Partner Center signs it. Runs only once the package identity
@@ -314,7 +331,7 @@ jobs:
           version: 10
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -355,9 +372,12 @@ jobs:
   # formula versions used, each of which links its upstream source tarball.
   gpl-sources:
     needs: build
+    # Still attach sources when one platform's build failed.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
+        continue-on-error: true
         with:
           pattern: homebrew-versions-*
           merge-multiple: true
@@ -373,6 +393,7 @@ jobs:
           git clone --filter=blob:none --no-checkout https://git.ffmpeg.org/ffmpeg.git ffmpeg
           FC=$(git -C ffmpeg rev-list -1 --before=2026-04-12T23:59:59Z HEAD)
           git -C ffmpeg archive --format=tar.gz --prefix=ffmpeg/ -o "$PWD/out/ffmpeg-$FC-source.tar.gz" "$FC"
+          mkdir -p homebrew
           tar czf out/homebrew-versions.tar.gz -C homebrew .
           {
             echo "Corresponding source for the third-party binaries bundled with ${{ inputs.tag || github.ref_name }}"
@@ -391,6 +412,7 @@ jobs:
   # ── Checksums ───────────────────────────────────────────────────────────────
   checksums:
     needs: [build, gpl-sources]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: SHA256SUMS for the draft release assets
@@ -399,6 +421,7 @@ jobs:
         run: |
           mkdir assets && cd assets
           gh release download "${{ inputs.tag || github.ref_name }}" --repo "${{ github.repository }}" --pattern '*'
+          rm -f SHA256SUMS.txt
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "${{ inputs.tag || github.ref_name }}" SHA256SUMS.txt --repo "${{ github.repository }}" --clobber

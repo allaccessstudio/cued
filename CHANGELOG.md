@@ -3,7 +3,7 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
-## 1.5.0-beta.1 (2026-12-01)
+## 1.5.0-beta.1 (2026-12-03)
 
 ### Added
 - Target cue; hotkey triggers; MIDI cue MSC / SysEx / pitch bend / pressure;
@@ -26,7 +26,8 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Audio plug-ins (CLAP and VST3) on the main output, output patches (on any audio device) and cues, with the plug-ins' own editor windows; cue effects keep crosspoints and object audio; all plug-ins run in one separate process so a
   crashing plug-in can't stop the show (Preferences → Audio → Output Plug-ins).
 - Send outputs to other apps: Spout on Windows, Syphon on macOS
-  (Preferences → Outputs → Send to other apps). NDI via a bridge app.
+  (Preferences → Outputs → Send to other apps), and NDI® on every platform
+  when the free NDI Runtime is installed.
 - Object audio: drag an audio cue's sound around a plan of the speakers
   (distance-based panning for any layout); moves live while playing.
 - Audition: right-click an audio cue → Audition plays it on a separate
@@ -65,3 +66,17 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - QLab archive reader bounded against oversized and exponential files.
 - Collect and Save with a workspace named `..` escaped the target folder.
 - Unsafe pointer cast removed from `CueList::get_mut_recursive`.
+- A malformed MIDI file (invalid SMPTE frame rate) crashed the app.
+- Video output no longer stops working for the rest of the session if one of
+  its threads panics.
+
+### Security
+- Script cues added or changed by another machine (a collaborator or the main
+  a backup mirrors) are blocked until the operator allows them.
+- An editor can only point cues at files the show uses or that it uploaded,
+  and uploads are size-limited.
+- Sync, phone remote and OSC: bounded reads before the passcode, passcode
+  lockouts / rate limits, connection caps; remote pages send a strict CSP.
+- Plug-in output is sanitised (no NaN, infinity or spikes reach the outputs).
+- Private, per-user temp folders; the unused file-system plug-in removed.
+- See CHANGES-CUED.md for the full list.

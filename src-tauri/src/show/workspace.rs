@@ -414,6 +414,7 @@ impl Workspace {
             extras: self.video_outputs.clone(),
             timer_output: self.preferences.display.timer_output,
             shared_outputs: self.preferences.display.shared_outputs.clone(),
+            share_ndi: self.preferences.display.share_ndi,
         }
     }
 

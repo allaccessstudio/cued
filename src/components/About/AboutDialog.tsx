@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { CuedMark } from "../common/CuedMark";
 import { openExternalUrl } from "../../lib/commands";
-import { SELF_UPDATE } from "../../lib/channel";
+import { DISTRIBUTION_CHANNEL, RELEASES_URL, SELF_UPDATE } from "../../lib/channel";
 import { useUpdateStore } from "../../stores/updateStore";
 
 export function AboutDialog({ onClose }: { onClose: () => void }) {
@@ -13,7 +13,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
   const checkForUpdates = useUpdateStore((s) => s.checkForUpdates);
 
   useEffect(() => {
-    void getVersion().then(setVersion).catch(() => setVersion("1.4.1"));
+    void getVersion().then(setVersion).catch(() => setVersion("?"));
   }, []);
 
   const updateStatusText = (() => {
@@ -64,6 +64,19 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           >
             Check for Updates
           </button>
+          ) : DISTRIBUTION_CHANNEL === "direct" ? (
+            <button
+              onClick={() => void openExternalUrl(RELEASES_URL)}
+              title="Opens the Releases page in your browser"
+              style={{
+                marginLeft: "auto",
+                background: "transparent", border: "1px solid var(--wc-border-strong)",
+                borderRadius: 6, color: "var(--wc-text-secondary)",
+                cursor: "pointer", fontSize: 11, padding: "4px 10px",
+              }}
+            >
+              Download Updates
+            </button>
           ) : (
             <span style={{ fontSize: 12, color: "var(--wc-text-muted)" }}>
               Updates are delivered by the Microsoft Store
@@ -112,6 +125,9 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           Cued loads it at runtime as an unmodified shared library (source: <span style={{ fontFamily: "monospace" }}>mpv.io</span>).
           <br />
           ASIO is a trademark and software of Steinberg Media Technologies GmbH.
+          <br />
+          NDI&reg; is a registered trademark of Vizrt NDI AB. Cued includes no NDI
+          software; it uses the NDI Runtime only if you install it yourself.
           <br />
           Cued is a fork of Inkue (github.com/FonograF/Inkue) by the Inkue
           contributors, used and redistributed under the GNU GPL v3.

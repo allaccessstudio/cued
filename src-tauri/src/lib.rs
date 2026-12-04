@@ -7,6 +7,7 @@ pub mod engine;
 pub mod health;
 pub mod logger;
 pub mod machine_config;
+pub mod net_guard;
 pub mod plugins;
 pub mod powerpoint;
 pub mod preferences;
@@ -20,7 +21,7 @@ pub mod sync;
 use std::sync::Arc;
 
 use commands::device_cmds::{object_audio_matrix, object_audio_plan, set_output_patch_speakers};
-use commands::output_cmds::{set_output_shared, video_share_status};
+use commands::output_cmds::{set_output_shared, set_share_ndi, video_share_status};
 use commands::plugin_cmds::{
     get_inserts, open_insert_editor, restart_plugins, scan_plugins, set_insert_bypass,
     set_insert_param, set_inserts,
@@ -118,7 +119,6 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init());
     // Microsoft Store builds (`--features store`) are updated by the Store,
@@ -691,6 +691,7 @@ pub fn run() {
             open_insert_editor,
             video_share_status,
             set_output_shared,
+            set_share_ndi,
             object_audio_plan,
             object_audio_matrix,
             set_output_patch_speakers,

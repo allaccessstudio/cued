@@ -207,6 +207,9 @@ unsafe fn plugin_ext<T>(plugin: *const clap_plugin, id: &CStr) -> *const T {
 }
 
 unsafe extern "C" fn host_get_extension(_h: *const clap_host, id: *const c_char) -> *const c_void {
+    if id.is_null() {
+        return std::ptr::null();
+    }
     let id = CStr::from_ptr(id);
     if id == CLAP_EXT_TIMER_SUPPORT {
         return &HOST_TIMERS as *const _ as *const c_void;

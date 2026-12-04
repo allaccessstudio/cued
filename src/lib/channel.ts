@@ -13,5 +13,16 @@ export type DistributionChannel = "direct" | "store";
 export const DISTRIBUTION_CHANNEL: DistributionChannel =
   import.meta.env.VITE_CUED_CHANNEL === "store" ? "store" : "direct";
 
+/**
+ * Whether Cued's own update signing key is set up for this build
+ * (VITE_CUED_UPDATER=on, set by the release workflow once the key pair and
+ * `createUpdaterArtifacts` are configured — see RELEASE.md). Until then the
+ * update feed does not exist, so builds point people at the Releases page.
+ */
+export const UPDATER_CONFIGURED = import.meta.env.VITE_CUED_UPDATER === "on";
+
 /** Whether this build may check for and install its own updates. */
-export const SELF_UPDATE = DISTRIBUTION_CHANNEL === "direct";
+export const SELF_UPDATE = DISTRIBUTION_CHANNEL === "direct" && UPDATER_CONFIGURED;
+
+/** Where people download new versions when the app can't update itself. */
+export const RELEASES_URL = "https://github.com/allaccessstudio/cued/releases";
