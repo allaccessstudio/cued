@@ -10,6 +10,11 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
   GO / Stop All returns an error, a short notice under the transport bar
   says what happened.
 
+### Security
+- OSC packets with bundles nested more than 16 deep are dropped before
+  decoding (deep nesting can overflow the decoder's stack; today's 4 KB
+  receive buffer already prevents it, this keeps it so).
+
 ## 1.5.0 (2026-12-04)
 
 First stable Cued release: the 1.5.0 betas below, unchanged. Windows builds

@@ -179,6 +179,10 @@ fn server_loop(
                         log::debug!("OSC: dropped duplicate packet from {src}");
                         continue;
                     }
+                    if !bundle_depth_ok(&buf[..n], MAX_BUNDLE_DEPTH) {
+                        log::warn!("OSC: dropped a packet from {src} with bundles nested too deep");
+                        continue;
+                    }
                     match rosc::decoder::decode_udp(&buf[..n]) {
                         Ok((_, packet)) => {
                             match gate.check(&config.passcode, src.ip(), &packet, Instant::now()) {
@@ -250,6 +254,42 @@ static OSC_FAILS: crate::net_guard::FailRate =
     crate::net_guard::FailRate::new(10, std::time::Duration::from_secs(10));
 
 /// First message of a packet (a bundle's first message, recursively).
+/// Deepest bundle nesting accepted. Real controllers send one level, rarely
+/// two. The OSC decoder recurses once per level and runs before the passcode
+/// check: a datagram nested thousands deep overflows the listener's stack and
+/// aborts the app. Today's 4 KB receive buffer caps nesting at about 200
+/// levels, which the stack survives (checked against a running build), so
+/// this guard is defence in depth — it keeps that true if the buffer grows.
+const MAX_BUNDLE_DEPTH: usize = 16;
+
+/// `true` if every bundle in `buf` is nested at most `max` deep. Walks the
+/// packet iteratively (no recursion) and only reads bundle headers and
+/// element sizes; anything malformed is left for the decoder to reject.
+fn bundle_depth_ok(buf: &[u8], max: usize) -> bool {
+    const TAG: &[u8] = b"#bundle\0";
+    // Each entry: (element bytes still to scan, depth of those elements).
+    let mut stack: Vec<(&[u8], usize)> = vec![(buf, 0)];
+    while let Some((elem, depth)) = stack.pop() {
+        if !elem.starts_with(TAG) {
+            continue; // a message (or garbage): no nesting below it
+        }
+        if depth + 1 > max {
+            return false;
+        }
+        // Skip the tag and the 8-byte time tag, then walk the elements.
+        let mut rest = elem.get(16..).unwrap_or(&[]);
+        while rest.len() >= 4 {
+            let size = u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
+            let Some(child) = rest.get(4..4 + size) else {
+                break; // truncated: the decoder will reject it
+            };
+            stack.push((child, depth + 1));
+            rest = &rest[4 + size..];
+        }
+    }
+    true
+}
+
 fn first_message(p: &rosc::OscPacket) -> Option<&rosc::OscMessage> {
     match p {
         rosc::OscPacket::Message(m) => Some(m),
@@ -492,6 +532,103 @@ fn parse_cue_address(addr: &str, args: &[rosc::OscType]) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    /// A UDP packet of bundles nested `depth` deep around one message.
+    fn nested_bundle(depth: usize) -> Vec<u8> {
+        let mut inner = rosc::encoder::encode(&rosc::OscPacket::Message(rosc::OscMessage {
+            addr: "/go".into(),
+            args: vec![],
+        }))
+        .unwrap();
+        for _ in 0..depth {
+            let mut b = b"#bundle\0".to_vec();
+            b.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+            b.extend_from_slice(&(inner.len() as u32).to_be_bytes());
+            b.extend_from_slice(&inner);
+            inner = b;
+        }
+        inner
+    }
+
+    #[test]
+    fn deeply_nested_bundles_are_dropped_before_decoding() {
+        // ~65 KB of nesting — the most one UDP datagram can carry. Decoding
+        // this overflows a 2 MB thread stack (the receive buffer is 4 KB
+        // today, so it can't arrive whole yet; the guard keeps it that way).
+        let evil = nested_bundle(3_000);
+        assert!(evil.len() < 65_507);
+        assert!(!bundle_depth_ok(&evil, MAX_BUNDLE_DEPTH));
+
+        // Normal packets pass: a plain message, one bundle, the limit.
+        let msg = nested_bundle(0);
+        assert!(bundle_depth_ok(&msg, MAX_BUNDLE_DEPTH));
+        assert!(bundle_depth_ok(&nested_bundle(1), MAX_BUNDLE_DEPTH));
+        let at_limit = nested_bundle(MAX_BUNDLE_DEPTH);
+        assert!(bundle_depth_ok(&at_limit, MAX_BUNDLE_DEPTH));
+        assert!(!bundle_depth_ok(
+            &nested_bundle(MAX_BUNDLE_DEPTH + 1),
+            MAX_BUNDLE_DEPTH
+        ));
+
+        // What passes the guard decodes fine even on a small stack.
+        std::thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(move || {
+                let (_, p) = rosc::decoder::decode_udp(&at_limit).unwrap();
+                assert_eq!(first_message(&p).unwrap().addr, "/go");
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+
+        // Truncated / garbage input never panics the guard.
+        for cut in 0..evil.len().min(200) {
+            let _ = bundle_depth_ok(&evil[..cut], MAX_BUNDLE_DEPTH);
+        }
+        let _ = bundle_depth_ok(b"#bundle\0\xff\xff\xff\xff", MAX_BUNDLE_DEPTH);
+    }
+
+    #[test]
+    fn odd_addresses_and_arguments_never_panic() {
+        use rosc::OscType as T;
+        let addrs = [
+            "",
+            "/",
+            "//",
+            "/cue",
+            "/cue/",
+            "/cue//start",
+            "/cue/\u{0}/start",
+            "/cue/1/../../start",
+            "/cue/1.5.6.7/level/0/0/0",
+            "/go/",
+            "/select/",
+            "/playhead/",
+            "/cue_id//x",
+            "/inkue/cue/1/start",
+            "/cued/cue/★/start",
+            "/workspace/x/go",
+            "/cue/1/sliderLevel/-1",
+        ];
+        let argsets: Vec<Vec<T>> = vec![
+            vec![],
+            vec![T::Float(f32::NAN)],
+            vec![T::Float(f32::INFINITY), T::Double(-1e308)],
+            vec![T::Int(i32::MIN), T::Long(i64::MAX)],
+            vec![T::String("\u{0}".repeat(1000))],
+            vec![T::Blob(vec![0; 100]), T::Nil, T::Inf, T::Bool(true)],
+        ];
+        for a in addrs {
+            for args in &argsets {
+                let _ = resolve_action(a, args);
+                let _ = parse_cue_address(a, args);
+                let _ = numeric_arg(args);
+                for x in args {
+                    let _ = format_osc_arg(x);
+                }
+            }
+        }
+    }
+
     use super::*;
 
     #[test]
