@@ -951,9 +951,15 @@ export default function App() {
   }, [workspaceInfo, refreshWorkspaceInfo, handleSaveAs]);
 
   const openWorkspacePath = useCallback(async (path: string) => {
-    const loaded = await loadWorkspace(path).then(() => true).catch((e) => { console.error(e); return false; });
+    const loaded = await loadWorkspace(path).then(() => true).catch((e) => {
+      console.error(e);
+      setLoadError(`Couldn't open ${path}: ${String(e)}`);
+      return false;
+    });
+    // A file that didn't open stays off the Recent list.
+    if (!loaded) return;
     // A received workspace must not be able to run programs unasked.
-    if (loaded) await confirmScriptCues(path);
+    await confirmScriptCues(path);
     setRecentFiles(pushRecentFile(path));
     setSearchQuery("");
   }, []);
@@ -1360,6 +1366,7 @@ export default function App() {
           </span>
           <button
             onClick={() => setSaveError(null)}
+            aria-label="Dismiss"
             style={{
               background: "transparent", border: "none", color: "#fca5a5",
               cursor: "pointer", fontSize: 16, padding: 0, lineHeight: 1, flexShrink: 0,
@@ -1425,6 +1432,7 @@ export default function App() {
           </span>
           <button
             onClick={() => setLoadError(null)}
+            aria-label="Dismiss"
             style={{
               background: "transparent", border: "none", color: "#fca5a5",
               cursor: "pointer", fontSize: 16, padding: 0, lineHeight: 1, flexShrink: 0,

@@ -547,8 +547,17 @@ impl Workspace {
         let mut tmp_name = target.clone().into_os_string();
         tmp_name.push(".tmp");
         let tmp = PathBuf::from(tmp_name);
-        std::fs::write(&tmp, json)
-            .with_context(|| format!("Failed to write workspace to {}", tmp.display()))?;
+        {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&tmp)
+                .with_context(|| format!("Failed to write workspace to {}", tmp.display()))?;
+            f.write_all(json.as_bytes())
+                .with_context(|| format!("Failed to write workspace to {}", tmp.display()))?;
+            // Make sure the bytes are on disk before the rename: otherwise a
+            // power cut can leave the renamed file empty on some filesystems.
+            f.sync_all()
+                .with_context(|| format!("Failed to write workspace to {}", tmp.display()))?;
+        }
         std::fs::rename(&tmp, &target).with_context(|| {
             format!("Failed to finalize workspace save to {}", target.display())
         })?;

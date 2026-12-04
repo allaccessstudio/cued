@@ -39,6 +39,32 @@ pub(crate) fn config_base_dir() -> PathBuf {
     }
 }
 
+/// Write a machine config file atomically (temp file + rename, so a crash
+/// mid-write never leaves a truncated config) and, on Unix, readable only by
+/// this user — several of these files hold passcodes (OSC, sync, remote).
+fn write_private(path: &std::path::Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let res = (|| {
+        let mut f = opts.open(&tmp)?;
+        f.write_all(contents.as_ref())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
 /// Absolute path to the machine audio config file.
 fn config_path() -> PathBuf {
     config_base_dir().join("Cued").join("audio.json")
@@ -66,7 +92,7 @@ pub fn save(config: &MachineAudioConfig) -> anyhow::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let json = serde_json::to_string_pretty(config)?;
-    std::fs::write(&path, json)?;
+    write_private(&path, json)?;
     Ok(())
 }
 
@@ -95,7 +121,7 @@ pub fn save_osc(config: &OscReceiveConfig) -> anyhow::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let json = serde_json::to_string_pretty(config)?;
-    std::fs::write(&path, json)?;
+    write_private(&path, json)?;
     Ok(())
 }
 
@@ -125,7 +151,7 @@ pub fn save_network(config: &NetworkInterfaceConfig) -> anyhow::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let json = serde_json::to_string_pretty(config)?;
-    std::fs::write(&path, json)?;
+    write_private(&path, json)?;
     Ok(())
 }
 
@@ -191,7 +217,7 @@ pub fn save_midi_trigger_config(config: &MidiTriggerMachineConfig) -> anyhow::Re
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(config)?)?;
+    write_private(&path, serde_json::to_string_pretty(config)?)?;
     Ok(())
 }
 
@@ -213,7 +239,7 @@ pub fn save_tc_config(config: &TcMachineConfig) -> anyhow::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let json = serde_json::to_string_pretty(config)?;
-    std::fs::write(&path, json)?;
+    write_private(&path, json)?;
     Ok(())
 }
 
@@ -235,7 +261,7 @@ pub fn save_sync(config: &crate::sync::SyncConfig) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(config)?)?;
+    write_private(&path, serde_json::to_string_pretty(config)?)?;
     Ok(())
 }
 
@@ -257,7 +283,7 @@ pub fn save_remote(config: &crate::remote::RemoteConfig) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(config)?)?;
+    write_private(&path, serde_json::to_string_pretty(config)?)?;
     Ok(())
 }
 
@@ -290,6 +316,33 @@ pub fn save_audition(config: &AuditionConfig) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(config)?)?;
+    write_private(&path, serde_json::to_string_pretty(config)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_files_are_written_whole_and_private() {
+        let dir = std::env::temp_dir().join(format!("cued-mc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("remote.json");
+        std::fs::write(&path, "old").unwrap();
+        write_private(&path, "{\"passcode\":\"x\"}").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{\"passcode\":\"x\"}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "passcode files are private");
+        }
+        // No temp file left behind.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

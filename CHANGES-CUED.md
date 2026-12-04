@@ -356,7 +356,8 @@ example; Test send shows the projector's reply; failures raise a warning).
   aren't documented and no sample has been decoded). Cued now has its own
   wall-clock trigger, and the import report flags each QLab cue that had one
   so it can be set again.
-- The new UI hasn't been clicked through in a running desktop build yet.
+- The new UI has been clicked through only on Linux (virtual display, no
+  audio device); Windows and macOS still need a hands-on pass.
 
 ## Matching QLab 5 — round 2
 
@@ -601,3 +602,10 @@ Still open: traffic after the handshake is not encrypted, and a weak passcode
 can still be guessed offline by someone who records a handshake — use a long
 passcode and keep sync on the show network. OSC over UDP trusts the sender's
 address once it has connected, as QLab does.
+
+**Files.** Show saves and the crash-recovery snapshot are flushed to disk
+before they replace the previous file, so a power cut can't leave an empty
+file. Machine settings (audio, OSC, sync, remote…) are written the same way,
+and on Linux and macOS only your user account can read them — several hold
+passcodes. The phone remote page was checked in a real browser (Chrome) with
+its new security policy: sign-in, wrong passcode and the GO screen all work.
