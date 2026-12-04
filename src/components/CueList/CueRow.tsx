@@ -243,6 +243,11 @@ function CueRowImpl({
     minHeight: rowHeight,
     opacity: isDragSource ? 0.15 : isDisabled ? 0.55 : 1,
     transition: "opacity 0.15s",
+    // Rows scrolled out of view skip layout and paint (they stay in the DOM,
+    // so drag-and-drop hit-testing and scroll-to-playhead keep working).
+    // Large shows otherwise re-laid-out thousands of rows on every GO.
+    contentVisibility: "auto",
+    containIntrinsicSize: `auto ${rowHeight}px`,
   };
 
   const filename = cue.file_path
