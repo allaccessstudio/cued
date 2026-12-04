@@ -3,6 +3,12 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.0 (2026-12-04)
+
+First stable Cued release: the 1.5.0 betas below, unchanged. Windows builds
+are not code-signed yet and there is no macOS build until Apple signing is set
+up; see the release notes for what has and hasn't been tested.
+
 ## 1.5.0-beta.2 (2026-12-04)
 
 ### Security
