@@ -391,8 +391,8 @@ pub fn list_system_fonts() -> Vec<String> {
 
         let mut fonts: Vec<String> = Vec::new();
         unsafe {
-            let hdc = CreateCompatibleDC(0);
-            if hdc != 0 {
+            let hdc = CreateCompatibleDC(std::ptr::null_mut());
+            if !hdc.is_null() {
                 let mut lf: LOGFONTW = std::mem::zeroed();
                 lf.lfCharSet = 1;
                 EnumFontFamiliesExW(

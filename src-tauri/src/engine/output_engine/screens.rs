@@ -53,7 +53,7 @@ fn windows_screens() -> Vec<ScreenInfo> {
             _hdc: windows_sys::Win32::Graphics::Gdi::HDC,
             _rect: *mut windows_sys::Win32::Foundation::RECT,
             data: windows_sys::Win32::Foundation::LPARAM,
-        ) -> windows_sys::Win32::Foundation::BOOL {
+        ) -> windows_sys::core::BOOL {
             unsafe {
                 let list = &mut *(data as *mut Vec<ScreenInfo>);
                 let mut mi: MONITORINFO = std::mem::zeroed();
@@ -73,7 +73,7 @@ fn windows_screens() -> Vec<ScreenInfo> {
             }
         }
         EnumDisplayMonitors(
-            0,
+            std::ptr::null_mut(),
             std::ptr::null(),
             Some(cb),
             &mut screens as *mut Vec<ScreenInfo> as isize,
