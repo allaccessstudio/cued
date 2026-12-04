@@ -619,6 +619,70 @@ static SYNC_LOCKOUT: crate::net_guard::Lockout =
 /// Backups, editors and their file channels together; more are refused.
 static SYNC_CONNS: crate::net_guard::ConnLimit = crate::net_guard::ConnLimit::new(64);
 
+/// The main's side of the handshake ([`protocol::auth`]): returns the
+/// channel and the peer's name once the peer has proved the passcode.
+pub(crate) fn server_handshake(
+    reader: &mut impl std::io::Read,
+    writer: &mut impl std::io::Write,
+    passcode: &str,
+    ip: Option<std::net::IpAddr>,
+) -> Result<(String, String)> {
+    let Frame::Msg(Msg::Hello {
+        channel,
+        version,
+        name: peer_name,
+        nonce: peer_nonce,
+    }) = protocol::read_frame_max(reader, protocol::MAX_HELLO_FRAME)?
+    else {
+        bail!("expected Hello");
+    };
+    if version != PROTOCOL_VERSION {
+        write_frame(writer, &Frame::Msg(Msg::Denied {
+            reason: format!("version mismatch (main {PROTOCOL_VERSION}, backup {version}) — update both to the same Cued"),
+        }))?;
+        bail!("protocol version {version}");
+    }
+    if !protocol::auth::valid_nonce(&peer_nonce) {
+        bail!("bad handshake");
+    }
+    let main_nonce = protocol::auth::nonce();
+    write_frame(
+        writer,
+        &Frame::Msg(Msg::Challenge {
+            nonce: main_nonce.clone(),
+        }),
+    )?;
+    let Frame::Msg(Msg::Proof { mac }) =
+        protocol::read_frame_max(reader, protocol::MAX_HELLO_FRAME)?
+    else {
+        bail!("expected Proof");
+    };
+    let expected = protocol::auth::peer_mac(passcode, &channel, &peer_nonce, &main_nonce);
+    if !protocol::auth::same(&mac, &expected) {
+        if let Some(ip) = ip {
+            SYNC_LOCKOUT.fail(ip);
+        }
+        write_frame(
+            writer,
+            &Frame::Msg(Msg::Denied {
+                reason: "wrong passcode".into(),
+            }),
+        )?;
+        bail!("wrong passcode");
+    }
+    if let Some(ip) = ip {
+        SYNC_LOCKOUT.succeed(ip);
+    }
+    write_frame(
+        writer,
+        &Frame::Msg(Msg::Welcome {
+            main_name: machine_name(),
+            mac: protocol::auth::main_mac(passcode, &channel, &peer_nonce, &main_nonce),
+        }),
+    )?;
+    Ok((channel, peer_name))
+}
+
 fn serve_connection(
     app: tauri::AppHandle,
     stream: TcpStream,
@@ -630,43 +694,8 @@ fn serve_connection(
     stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut writer = BufWriter::new(stream.try_clone()?);
-    let Frame::Msg(Msg::Hello {
-        passcode: given,
-        channel,
-        version,
-        name: peer_name,
-    }) = protocol::read_frame_max(&mut reader, protocol::MAX_HELLO_FRAME)?
-    else {
-        bail!("expected Hello");
-    };
-    if version != PROTOCOL_VERSION {
-        write_frame(&mut writer, &Frame::Msg(Msg::Denied {
-            reason: format!("version mismatch (main {PROTOCOL_VERSION}, backup {version}) — update both to the same Cued"),
-        }))?;
-        bail!("protocol version {version}");
-    }
     let ip = stream.peer_addr().map(|a| a.ip()).ok();
-    if !crate::engine::osc_server::secret_eq(given.trim(), passcode.trim()) {
-        if let Some(ip) = ip {
-            SYNC_LOCKOUT.fail(ip);
-        }
-        write_frame(
-            &mut writer,
-            &Frame::Msg(Msg::Denied {
-                reason: "wrong passcode".into(),
-            }),
-        )?;
-        bail!("wrong passcode");
-    }
-    if let Some(ip) = ip {
-        SYNC_LOCKOUT.succeed(ip);
-    }
-    write_frame(
-        &mut writer,
-        &Frame::Msg(Msg::Welcome {
-            main_name: machine_name(),
-        }),
-    )?;
+    let (channel, peer_name) = server_handshake(&mut reader, &mut writer, passcode, ip)?;
 
     match channel.as_str() {
         "control" => {
@@ -852,21 +881,51 @@ pub(crate) fn connect(
     stream.set_nodelay(true).ok();
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut writer = BufWriter::new(stream);
-    write_frame(
-        &mut writer,
-        &Frame::Msg(Msg::Hello {
-            passcode: config.passcode.clone(),
-            channel: channel.into(),
-            version: PROTOCOL_VERSION,
-            name: machine_name(),
-        }),
-    )?;
     reader
         .get_ref()
         .set_read_timeout(Some(Duration::from_secs(5)))
         .ok();
-    match read_frame(&mut reader)? {
-        Frame::Msg(Msg::Welcome { main_name }) => Ok((reader, writer, main_name)),
+    let main_name = client_handshake(&mut reader, &mut writer, &config.passcode, channel)?;
+    Ok((reader, writer, main_name))
+}
+
+/// The connecting side of the handshake ([`protocol::auth`]): returns the
+/// main's name once both sides have proved the passcode.
+pub(crate) fn client_handshake(
+    reader: &mut impl std::io::Read,
+    writer: &mut impl std::io::Write,
+    passcode: &str,
+    channel: &str,
+) -> Result<String> {
+    let nonce = protocol::auth::nonce();
+    write_frame(
+        writer,
+        &Frame::Msg(Msg::Hello {
+            channel: channel.into(),
+            version: PROTOCOL_VERSION,
+            name: machine_name(),
+            nonce: nonce.clone(),
+        }),
+    )?;
+    let main_nonce = match protocol::read_frame_max(reader, protocol::MAX_HELLO_FRAME)? {
+        Frame::Msg(Msg::Challenge { nonce }) if protocol::auth::valid_nonce(&nonce) => nonce,
+        Frame::Msg(Msg::Denied { reason }) => bail!("the main refused: {reason}"),
+        _ => bail!("unexpected reply — is the main running the same Cued version?"),
+    };
+    write_frame(
+        writer,
+        &Frame::Msg(Msg::Proof {
+            mac: protocol::auth::peer_mac(passcode, channel, &nonce, &main_nonce),
+        }),
+    )?;
+    match protocol::read_frame_max(reader, protocol::MAX_HELLO_FRAME)? {
+        Frame::Msg(Msg::Welcome { main_name, mac }) => {
+            let expected = protocol::auth::main_mac(passcode, channel, &nonce, &main_nonce);
+            if !protocol::auth::same(&mac, &expected) {
+                bail!("the main could not prove it knows the passcode — refusing to follow it");
+            }
+            Ok(main_name)
+        }
         Frame::Msg(Msg::Denied { reason }) => bail!("the main refused: {reason}"),
         _ => bail!("unexpected reply"),
     }
@@ -1191,6 +1250,109 @@ fn ensure_active_list(app: &tauri::AppHandle, list_id: uuid::Uuid) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Run the main's handshake on one end of a loopback socket and a peer's
+    /// on the other.
+    fn handshake(
+        main_pass: &'static str,
+        peer_pass: &'static str,
+    ) -> (Result<String>, Result<(String, String)>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let main = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut w = BufWriter::new(s);
+            server_handshake(&mut r, &mut w, main_pass, None)
+        });
+        let s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let mut w = BufWriter::new(s);
+        let peer = client_handshake(&mut r, &mut w, peer_pass, "control");
+        (peer, main.join().unwrap())
+    }
+
+    #[test]
+    fn handshake_succeeds_with_the_same_passcode() {
+        let (peer, main) = handshake("stage left", "stage left");
+        assert_eq!(peer.unwrap(), machine_name());
+        assert_eq!(main.unwrap().0, "control");
+    }
+
+    #[test]
+    fn handshake_refuses_a_wrong_passcode() {
+        let (peer, main) = handshake("stage left", "stage right");
+        assert!(peer.unwrap_err().to_string().contains("wrong passcode"));
+        assert!(main.is_err());
+    }
+
+    #[test]
+    fn a_fake_main_without_the_passcode_is_refused() {
+        // A "main" that skips the check and welcomes anyone, without a valid
+        // proof of its own.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let fake = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut w = BufWriter::new(s);
+            let _hello = read_frame(&mut r).unwrap();
+            write_frame(
+                &mut w,
+                &Frame::Msg(Msg::Challenge {
+                    nonce: protocol::auth::nonce(),
+                }),
+            )
+            .unwrap();
+            let _proof = read_frame(&mut r).unwrap();
+            write_frame(
+                &mut w,
+                &Frame::Msg(Msg::Welcome {
+                    main_name: "evil".into(),
+                    mac: "00".repeat(32),
+                }),
+            )
+            .unwrap();
+        });
+        let s = TcpStream::connect(addr).unwrap();
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let mut w = BufWriter::new(s);
+        let err = client_handshake(&mut r, &mut w, "stage left", "control").unwrap_err();
+        assert!(err.to_string().contains("could not prove"));
+        fake.join().unwrap();
+    }
+
+    #[test]
+    fn the_passcode_never_crosses_the_wire() {
+        // Record everything the peer sends.
+        struct Tee<W: std::io::Write>(W, std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl<W: std::io::Write> std::io::Write for Tee<W> {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.1.lock().unwrap().extend_from_slice(b);
+                self.0.write(b)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.0.flush()
+            }
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let main = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut w = BufWriter::new(s);
+            server_handshake(&mut r, &mut w, "hunter2-secret", None)
+        });
+        let s = TcpStream::connect(addr).unwrap();
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let mut w = Tee(s, sent.clone());
+        client_handshake(&mut r, &mut w, "hunter2-secret", "control").unwrap();
+        main.join().unwrap().unwrap();
+        let sent = sent.lock().unwrap();
+        assert!(!sent.windows(7).any(|w| w == b"hunter2"));
+    }
 
     #[test]
     fn editors_get_one_snapshot_then_deltas_that_rebuild_the_show() {

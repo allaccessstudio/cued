@@ -7,9 +7,88 @@ use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
 /// Bumped on any incompatible change; main and backup must match.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 /// Largest frame accepted (a snapshot of a very large show, or a data chunk).
 pub const MAX_FRAME: usize = 64 * 1024 * 1024;
+
+/// Mutual passcode authentication for sync connections.
+///
+/// Neither side sends the passcode. Both send a random nonce; the connecting
+/// machine proves it knows the passcode first (HMAC-SHA-256 over both nonces
+/// and the channel), and only then does the main prove the same in return.
+/// A listener therefore never hands out proofs to strangers, and a machine
+/// pretending to be the main can't produce a valid Welcome. The traffic
+/// after the handshake is not encrypted — sync is for a trusted show network.
+pub mod auth {
+    use sha2::{Digest, Sha256};
+
+    /// A fresh 256-bit random nonce, as hex.
+    pub fn nonce() -> String {
+        let a = uuid::Uuid::new_v4();
+        let b = uuid::Uuid::new_v4();
+        format!("{}{}", a.simple(), b.simple())
+    }
+
+    fn key(passcode: &str) -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(b"cued-sync-v3\0");
+        h.update(passcode.trim().as_bytes());
+        h.finalize().into()
+    }
+
+    /// HMAC-SHA-256 (RFC 2104).
+    pub fn hmac(key: &[u8; 32], msg: &[u8]) -> [u8; 32] {
+        let mut k = [0u8; 64];
+        k[..32].copy_from_slice(key);
+        let mut inner = Sha256::new();
+        inner.update(k.map(|b| b ^ 0x36));
+        inner.update(msg);
+        let inner = inner.finalize();
+        let mut outer = Sha256::new();
+        outer.update(k.map(|b| b ^ 0x5c));
+        outer.update(inner);
+        outer.finalize().into()
+    }
+
+    fn mac(
+        role: &str,
+        passcode: &str,
+        channel: &str,
+        peer_nonce: &str,
+        main_nonce: &str,
+    ) -> String {
+        let msg = format!("{role}\0{channel}\0{peer_nonce}\0{main_nonce}");
+        hmac(&key(passcode), msg.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// The connecting machine's proof.
+    pub fn peer_mac(passcode: &str, channel: &str, peer_nonce: &str, main_nonce: &str) -> String {
+        mac("peer", passcode, channel, peer_nonce, main_nonce)
+    }
+
+    /// The main's proof (a different role label, so one can't be replayed as
+    /// the other).
+    pub fn main_mac(passcode: &str, channel: &str, peer_nonce: &str, main_nonce: &str) -> String {
+        mac("main", passcode, channel, peer_nonce, main_nonce)
+    }
+
+    /// A nonce must be 64 hex characters — anything else is refused.
+    pub fn valid_nonce(n: &str) -> bool {
+        n.len() == 64 && n.bytes().all(|b| b.is_ascii_hexdigit())
+    }
+
+    /// Constant-time comparison of two proofs.
+    pub fn same(a: &str, b: &str) -> bool {
+        a.len() == b.len()
+            && a.bytes()
+                .zip(b.bytes())
+                .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+                == 0
+    }
+}
 
 /// A media file the main's show references.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,17 +133,29 @@ pub enum TransportEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "msg", rename_all = "snake_case")]
 pub enum Msg {
-    /// Backup → main, first frame on each connection.
+    /// Backup / editor → main, first frame on each connection. The passcode
+    /// itself is never sent (see [`auth`]).
     Hello {
-        passcode: String,
         channel: String,
         version: u32,
         /// This computer's name, shown to the others (editors).
         #[serde(default)]
         name: String,
+        /// Random, hex — this side's half of the challenge.
+        #[serde(default)]
+        nonce: String,
     },
-    /// Main → backup: accepted.
-    Welcome { main_name: String },
+    /// Main → backup: the main's half of the challenge.
+    Challenge { nonce: String },
+    /// Backup → main: proof that it knows the passcode.
+    Proof { mac: String },
+    /// Main → backup: accepted, with the main's own proof that it knows the
+    /// passcode (so a machine pretending to be the main is refused).
+    Welcome {
+        main_name: String,
+        #[serde(default)]
+        mac: String,
+    },
     /// Main → backup: refused, with the reason to show.
     Denied { reason: String },
     /// Main → backup: the whole show (absolute paths) and its media.
@@ -215,10 +306,10 @@ mod tests {
         write_frame(
             &mut b,
             &Frame::Msg(Msg::Hello {
-                passcode: "pw".into(),
                 channel: "control".into(),
                 version: PROTOCOL_VERSION,
                 name: "Sam".into(),
+                nonce: auth::nonce(),
             }),
         )
         .unwrap();
@@ -234,14 +325,61 @@ mod tests {
     }
 
     #[test]
+    fn hmac_matches_rfc_4231_style_vector() {
+        // HMAC-SHA-256 with a 32-byte key of 0x0b and "Hi There"
+        // (RFC 4231 test case 1 uses a 20-byte key; padding a key with zeros
+        // to the block size gives the same HMAC, so this checks our padding).
+        let mut key = [0u8; 32];
+        key[..20].copy_from_slice(&[0x0b; 20]);
+        let out: String = auth::hmac(&key, b"Hi There")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            out,
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+    }
+
+    #[test]
+    fn proofs_depend_on_everything_and_roles_differ() {
+        let (pn, mn) = (auth::nonce(), auth::nonce());
+        assert!(auth::valid_nonce(&pn) && pn != mn);
+        let p = auth::peer_mac("secret", "control", &pn, &mn);
+        assert!(auth::same(
+            &p,
+            &auth::peer_mac(" secret ", "control", &pn, &mn)
+        ));
+        assert!(!auth::same(
+            &p,
+            &auth::peer_mac("Secret", "control", &pn, &mn)
+        ));
+        assert!(!auth::same(&p, &auth::peer_mac("secret", "edit", &pn, &mn)));
+        assert!(!auth::same(
+            &p,
+            &auth::peer_mac("secret", "control", &mn, &pn)
+        ));
+        assert!(!auth::same(
+            &p,
+            &auth::main_mac("secret", "control", &pn, &mn)
+        ));
+        assert!(!auth::valid_nonce("zz"));
+        assert!(!auth::valid_nonce(&"g".repeat(64)));
+    }
+
+    #[test]
     fn frames_roundtrip() {
         let frames = vec![
             Frame::Msg(Msg::Hello {
-                passcode: "pw".into(),
                 channel: "control".into(),
                 version: PROTOCOL_VERSION,
                 name: "Sam".into(),
+                nonce: auth::nonce(),
             }),
+            Frame::Msg(Msg::Challenge {
+                nonce: auth::nonce(),
+            }),
+            Frame::Msg(Msg::Proof { mac: "ab".into() }),
             Frame::Msg(Msg::Edit {
                 seq: 3,
                 patch: crate::sync::collab::EditPatch::default(),
