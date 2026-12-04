@@ -3,7 +3,26 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
-## Unreleased
+## 1.5.1 (2026-12-04)
+
+The first published Cued release. It contains everything under 1.5.0 and the
+1.5.0 betas below; the highlights since Inkue 1.4.1:
+
+### Highlights since Inkue 1.4.1
+- **Live collaboration:** several computers edit the same show at once, with
+  name tags showing who is on which cue.
+- **Main / backup:** a backup mirrors every edit, GO and media file and takes
+  over if the main stops responding. Sync never sends its passcode.
+- **Audio plug-ins** (CLAP and VST3) on the main output, output patches and
+  cues, hosted in a separate process so a crashing plug-in can't stop the show.
+- **Send video to other apps:** Spout (Windows) and NDI® (every platform, with
+  the free NDI Runtime installed).
+- **Phone / tablet remote** with GO, Stop and the cue list.
+- **More from QLab:** Target cues, hotkey and wall-clock triggers, MSC / SysEx,
+  network cues, PJLink projector control, a broader QLab import.
+- **PowerPoint** decks import as video cues; a cue drives a live slide show.
+- Large shows stay responsive; saves are power-cut safe; a full security
+  review (see CHANGES-CUED.md).
 
 ### Fixed
 - GO never fails silently: if the cue at the playhead is still loading, or

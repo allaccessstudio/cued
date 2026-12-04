@@ -1,9 +1,17 @@
 name: Release
 
-# Triggered by pushing a version tag: git tag v1.0.0 && git push --tags
-# Produces a draft GitHub release. Windows and Linux installers are attached;
-# macOS is attached only once the Apple signing secrets exist (otherwise the
-# unsigned build is kept as a workflow artifact for testing).
+# Releases publish themselves. When a change to main bumps the version in
+# src-tauri/tauri.conf.json (and CHANGELOG.md has a section for it), this
+# workflow builds every platform, attaches the installers, GPL sources and
+# SHA256SUMS to a draft, checks that every expected file is there, and only
+# then publishes the release with notes from CHANGELOG.md
+# (scripts/release_notes.py). If anything fails, the release stays a draft.
+# A version containing "-" (1.6.0-beta.1) is published as a pre-release.
+# Also runs on a pushed v* tag, or by hand from the Actions tab.
+#
+# Windows and Linux installers are attached; macOS is attached only once the
+# Apple signing secrets exist (otherwise the unsigned build is kept as a
+# workflow artifact for testing).
 #
 # ── One-time setup required ──────────────────────────────────────────────────
 #
@@ -41,11 +49,13 @@ name: Release
 
 on:
   push:
+    branches: [main]
+    paths: ['src-tauri/tauri.conf.json']
     tags:
       - 'v[0-9]*'
   # Manual run from the Actions tab: enter the tag to create (e.g.
-  # v1.5.0-beta.1). The release is always a draft; tauri-action creates the
-  # tag on the commit the workflow runs from.
+  # v1.5.0-beta.1). tauri-action creates the tag on the commit the workflow
+  # runs from.
   workflow_dispatch:
     inputs:
       tag:
@@ -53,14 +63,57 @@ on:
         required: true
         type: string
 
+# One release run at a time; a newer push never cancels a release mid-way.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 permissions:
   contents: write   # required to create GitHub releases
 
 jobs:
+  # Decide the tag. On a push to main: v<version from tauri.conf.json>, and
+  # nothing to do if a release or tag for that version already exists.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG:-}" ]; then
+            tag="$INPUT_TAG"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v$(jq -r .version src-tauri/tauri.conf.json)"
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null \
+               || gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "$tag is already released (or drafted) — nothing to do."
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          # Notes must exist before anything is built.
+          python3 scripts/release_notes.py "$tag" > /dev/null
+          echo "Releasing $tag"
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   # libmpv from Homebrew is single-architecture. The universal app needs both
   # halves, so the Intel one is collected on an Intel runner and fused with the
   # Apple Silicon one in the macOS build below (scripts/merge_universal_macos_libs.sh).
   libmpv-macos-x86_64:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -84,7 +137,7 @@ jobs:
           path: homebrew-x86_64.json
 
   build:
-    needs: libmpv-macos-x86_64
+    needs: [plan, libmpv-macos-x86_64]
     strategy:
       fail-fast: false
       matrix:
@@ -270,11 +323,11 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
-          tagName: ${{ inputs.tag || github.ref_name }}
+          tagName: ${{ needs.plan.outputs.tag }}
           releaseCommitish: ${{ github.sha }}
-          releaseName: Cued ${{ inputs.tag || github.ref_name }}
+          releaseName: Cued ${{ needs.plan.outputs.tag }}
           releaseDraft: true
-          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
+          prerelease: ${{ contains(needs.plan.outputs.tag, '-') }}
           args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
 
       # Windows and Linux: build and attach to the draft release. OS code
@@ -290,11 +343,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ inputs.tag || github.ref_name }}
+          tagName: ${{ needs.plan.outputs.tag }}
           releaseCommitish: ${{ github.sha }}
-          releaseName: Cued ${{ inputs.tag || github.ref_name }}
+          releaseName: Cued ${{ needs.plan.outputs.tag }}
           releaseDraft: true
-          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
+          prerelease: ${{ contains(needs.plan.outputs.tag, '-') }}
           args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
 
       # macOS without the Apple secrets: an unsigned, un-notarised build is a
@@ -324,7 +377,8 @@ jobs:
   # are public in the Store listing anyway):
   #   MSIX_IDENTITY_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_DISPLAY_NAME
   msix:
-    if: vars.MSIX_IDENTITY_NAME != ''
+    needs: plan
+    if: vars.MSIX_IDENTITY_NAME != '' && needs.plan.outputs.release == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -374,9 +428,9 @@ jobs:
   # (which name every other dependency and its version). macOS: the Homebrew
   # formula versions used, each of which links its upstream source tarball.
   gpl-sources:
-    needs: build
+    needs: [plan, build]
     # Still attach sources when one platform's build failed.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.plan.outputs.release == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -400,7 +454,7 @@ jobs:
           mkdir -p homebrew
           tar czf out/homebrew-versions.tar.gz -C homebrew .
           {
-            echo "Corresponding source for the third-party binaries bundled with ${{ inputs.tag || github.ref_name }}"
+            echo "Corresponding source for the third-party binaries bundled with ${{ needs.plan.outputs.tag }}"
             echo "mpv:                 062f4bf (mpv-062f4bf-source.tar.gz)"
             echo "FFmpeg:              $FC (ffmpeg-$FC-source.tar.gz) — as of the shinchiro build date"
             echo "Windows build recipe: shinchiro/mpv-winbuild-cmake $RC (lists every other dependency + version)"
@@ -411,12 +465,12 @@ jobs:
       - name: Attach to the draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ inputs.tag || github.ref_name }}" out/* --repo "${{ github.repository }}" --clobber
+        run: gh release upload "${{ needs.plan.outputs.tag }}" out/* --repo "${{ github.repository }}" --clobber
 
   # ── Checksums ───────────────────────────────────────────────────────────────
   checksums:
-    needs: [build, gpl-sources]
-    if: ${{ !cancelled() }}
+    needs: [plan, build, gpl-sources]
+    if: ${{ !cancelled() && needs.plan.outputs.release == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -425,8 +479,59 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir assets && cd assets
-          gh release download "${{ inputs.tag || github.ref_name }}" --repo "${{ github.repository }}" --pattern '*'
+          gh release download "${{ needs.plan.outputs.tag }}" --repo "${{ github.repository }}" --pattern '*'
           rm -f SHA256SUMS.txt
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          gh release upload "${{ inputs.tag || github.ref_name }}" SHA256SUMS.txt --repo "${{ github.repository }}" --clobber
+          gh release upload "${{ needs.plan.outputs.tag }}" SHA256SUMS.txt --repo "${{ github.repository }}" --clobber
+
+  # ── Publish ─────────────────────────────────────────────────────────────────
+  # Only after every build, the GPL sources and the checksums succeeded, and
+  # only if every expected installer is attached. Otherwise the release stays
+  # a draft for someone to look at.
+  publish:
+    needs: [plan, build, gpl-sources, checksums]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check every expected file is attached
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          v="${TAG#v}"
+          assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          echo "$assets"
+          missing=0
+          for f in "Cued_${v}_x64-setup.exe" "Cued_${v}_x64_en-US.msi" "Cued_${v}_amd64.deb" \
+                   "Cued_${v}_amd64.AppImage" "Cued-${v}-1.x86_64.rpm" SHA256SUMS.txt THIRD_PARTY_SOURCES.txt; do
+            grep -qxF "$f" <<<"$assets" || { echo "::error::missing $f"; missing=1; }
+          done
+          exit $missing
+      - name: Verify checksums of the installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir verify && cd verify
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'Cued*' --pattern SHA256SUMS.txt
+          sha256sum -c --ignore-missing SHA256SUMS.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_notes.py "$TAG" > notes.md
+          if [[ "$TAG" == *-* ]]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Cued ${TAG#v}" \
+              --notes-file notes.md --prerelease --draft=false
+          else
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Cued ${TAG#v}" \
+              --notes-file notes.md --draft=false --latest
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease
