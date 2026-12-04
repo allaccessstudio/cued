@@ -3,6 +3,13 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## Unreleased
+
+### Fixed
+- GO never fails silently: if the cue at the playhead is still loading, or
+  GO / Stop All returns an error, a short notice under the transport bar
+  says what happened.
+
 ## 1.5.0 (2026-12-04)
 
 First stable Cued release: the 1.5.0 betas below, unchanged. Windows builds

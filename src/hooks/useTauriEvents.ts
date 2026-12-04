@@ -8,6 +8,7 @@ import { useTransportStore } from "../stores/transportStore";
 import { useTimingStore } from "../stores/timingStore";
 import { go, stopAll, hardStopAll, setPlayhead, pauseCue, resumeCue } from "../lib/commands";
 import { confirmScriptCues } from "../lib/scriptTrust";
+import { useNoticeStore } from "../stores/noticeStore";
 import type {
   CueListsChangedEvent,
   CueStateChangedEvent,
@@ -42,6 +43,12 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
       // Another machine (a collaborator, or the main this backup mirrors)
       // added or changed a Script cue's command: the backend has blocked all
       // Script cues; ask the operator, exactly as when opening a file.
+      // The backend explains a GO that couldn't fire (e.g. audio still loading).
+      unlisteners.push(
+        await listen<{ message: string }>("transport-notice", (e) => {
+          useNoticeStore.getState().show(e.payload.message);
+        })
+      );
       unlisteners.push(
         await listen<{ source: string }>("script-trust-needed", (e) => {
           void confirmScriptCues(`${e.payload.source}:remote`);

@@ -8,6 +8,7 @@ import { useTransportStore } from "../../stores/transportStore";
 import { OscMonitor } from "../Osc/OscMonitor";
 import { LightingPanel } from "../Lighting/LightingPanel";
 import { TcStatusIndicator } from "../Timecode/TcStatusIndicator";
+import { reportTransportError } from "../../stores/noticeStore";
 
 interface Props {
   onRefresh: () => void;
@@ -327,7 +328,7 @@ export function TransportBar({ onRefresh, toolbar }: Props) {
     <div className="cued-standby">
       <button
         className="cued-go"
-        onClick={async () => { await go().catch(console.error); onRefresh(); }}
+        onClick={async () => { await go().catch((e) => reportTransportError("GO", e)); onRefresh(); }}
         title="GO (Space)"
       >
         GO
@@ -370,7 +371,7 @@ export function TransportBar({ onRefresh, toolbar }: Props) {
               }),
             );
           }}
-          onClick={async () => { await stopAll().catch(console.error); onRefresh(); }}
+          onClick={async () => { await stopAll().catch((e) => reportTransportError("Stop all", e)); onRefresh(); }}
           title="Stop all (Escape) — drag into the list to insert a Stop cue"
         >
           Stop all

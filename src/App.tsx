@@ -37,6 +37,7 @@ import { SyncPill } from "./components/Sync/SyncPill";
 import { CueToolbar } from "./components/Toolbar/CueToolbar";
 import { Footer } from "./components/Footer/Footer";
 import { LoadToTimeDialog } from "./components/Dialogs/LoadToTimeDialog";
+import { TransportNotice } from "./components/Transport/TransportNotice";
 
 // ---------------------------------------------------------------------------
 // Recent files
@@ -1418,6 +1419,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <TransportNotice />
 
       {/* Error toast (file loads, imports) */}
       {loadError && (

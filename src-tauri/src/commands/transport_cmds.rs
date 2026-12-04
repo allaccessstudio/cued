@@ -82,12 +82,23 @@ pub(super) fn make_context(state: &AppState, stop_fade_ms: u32) -> CueContext {
 // Commands
 // ---------------------------------------------------------------------------
 
+/// "Cue 3 “Intro”" (or "Cue 3" / "The cue") for operator messages.
+fn cue_label(number: &str, name: &str) -> String {
+    match (number.trim(), name.trim()) {
+        ("", "") => "The cue".to_string(),
+        (n, "") => format!("Cue {n}"),
+        ("", m) => format!("“{m}”"),
+        (n, m) => format!("Cue {n} “{m}”"),
+    }
+}
+
 /// Trigger the cue at the Playhead.
 ///
 /// Audio files must already be decoded (pre-loaded) before GO is called.
 /// Decoding is triggered automatically when a workspace is loaded or when a
 /// file is assigned to a cue.  GO never decodes — if an Audio Cue is still
-/// loading it is silently skipped so the command always returns instantly.
+/// loading it is skipped (with a `transport-notice` event explaining why) so
+/// the command always returns instantly.
 /// Video Cues stream directly from disk and are never skipped.
 #[tauri::command]
 pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
@@ -152,6 +163,15 @@ pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<()
                 .map(|s| !s.is_empty())
                 .unwrap_or(false)
         {
+            // Never a silent GO: tell the operator why nothing happened.
+            let label = cue_label(cue.number().unwrap_or(""), cue.name());
+            log::info!("[transport] GO held: {label} is still loading");
+            let _ = app_handle.emit(
+                "transport-notice",
+                serde_json::json!({
+                    "message": format!("{label} is still loading — press GO again in a moment."),
+                }),
+            );
             return Ok(());
         }
     }
@@ -519,4 +539,17 @@ pub fn load_cue_to_time(
     );
     let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cue_label;
+
+    #[test]
+    fn cue_labels_read_naturally() {
+        assert_eq!(cue_label("3", "Intro"), "Cue 3 “Intro”");
+        assert_eq!(cue_label("3", " "), "Cue 3");
+        assert_eq!(cue_label("", "Intro"), "“Intro”");
+        assert_eq!(cue_label("", ""), "The cue");
+    }
 }
