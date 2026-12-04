@@ -778,7 +778,8 @@ export default function App() {
   const [gotoOpen, setGotoOpen]                   = useState(false);
   const [outputSurfaceVisible, setOutputSurfaceVisible] = useState(false);
   const [loadError, setLoadError]                 = useState<string | null>(null);
-  const [saveError, setSaveError]                 = useState<string | null>(null);
+  // A save or open that failed: shown as a toast until dismissed.
+  const [fileError, setFileError]                 = useState<{ title: string; detail: string } | null>(null);
   const [collectReport, setCollectReport]         = useState<CollectReport | null>(null);
   const [importReport, setImportReport]           = useState<ImportReport | null>(null);
   const [recentFiles, setRecentFiles]             = useState<string[]>(loadRecentFiles);
@@ -927,7 +928,7 @@ export default function App() {
       await saveWorkspace(filePath);
     } catch (err) {
       console.error(err);
-      setSaveError(String(err));
+      setFileError({ title: "Save failed — the workspace was not written.", detail: String(err) });
       return false;
     }
     await refreshWorkspaceInfo();
@@ -942,7 +943,7 @@ export default function App() {
       await saveWorkspace(path);
     } catch (err) {
       console.error(err);
-      setSaveError(String(err));
+      setFileError({ title: "Save failed — the workspace was not written.", detail: String(err) });
       return false;
     }
     await refreshWorkspaceInfo();
@@ -951,9 +952,14 @@ export default function App() {
   }, [workspaceInfo, refreshWorkspaceInfo, handleSaveAs]);
 
   const openWorkspacePath = useCallback(async (path: string) => {
-    const loaded = await loadWorkspace(path).then(() => true).catch((e) => { console.error(e); return false; });
+    const loaded = await loadWorkspace(path).then(() => true).catch((e) => {
+      console.error(e);
+      setFileError({ title: "Couldn't open the workspace.", detail: `${path}\n${String(e)}` });
+      return false;
+    });
+    if (!loaded) return;
     // A received workspace must not be able to run programs unasked.
-    if (loaded) await confirmScriptCues(path);
+    await confirmScriptCues(path);
     setRecentFiles(pushRecentFile(path));
     setSearchQuery("");
   }, []);
@@ -1342,9 +1348,10 @@ export default function App() {
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {/* Save failure toast */}
-      {saveError && (
+      {/* Save / open failure toast */}
+      {fileError && (
         <div
+          role="alert"
           style={{
             position: "fixed", bottom: 20, left: "50%", transform: "translateX(-50%)",
             zIndex: 99999, background: "#7f1d1d", border: "1px solid #ef4444",
@@ -1354,12 +1361,13 @@ export default function App() {
           }}
         >
           <span style={{ color: "#fca5a5", fontSize: 13, flex: 1 }}>
-            <strong style={{ color: "#fecaca" }}>Save failed — the workspace was not written.</strong>
+            <strong style={{ color: "#fecaca" }}>{fileError.title}</strong>
             <br />
-            <span style={{ opacity: 0.85, fontFamily: "monospace", fontSize: 11 }}>{saveError}</span>
+            <span style={{ opacity: 0.85, fontFamily: "monospace", fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{fileError.detail}</span>
           </span>
           <button
-            onClick={() => setSaveError(null)}
+            onClick={() => setFileError(null)}
+            aria-label="Dismiss"
             style={{
               background: "transparent", border: "none", color: "#fca5a5",
               cursor: "pointer", fontSize: 16, padding: 0, lineHeight: 1, flexShrink: 0,
