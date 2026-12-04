@@ -9,9 +9,8 @@ name: Release
 # A version containing "-" (1.6.0-beta.1) is published as a pre-release.
 # Also runs on a pushed v* tag, or by hand from the Actions tab.
 #
-# Windows and Linux installers are attached; macOS is attached only once the
-# Apple signing secrets exist (otherwise the unsigned build is kept as a
-# workflow artifact for testing).
+# Windows and Linux are always built; macOS only once the Apple signing
+# secrets exist (an unsigned Mac build is never shipped).
 #
 # ── One-time setup required ──────────────────────────────────────────────────
 #
@@ -80,14 +79,36 @@ jobs:
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
       release: ${{ steps.plan.outputs.release }}
+      mac: ${{ steps.plan.outputs.mac }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
       - id: plan
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ inputs.tag }}
+          # Secrets can't be used in `if:` — expose whether macOS signing is set up.
+          HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
         run: |
           set -euo pipefail
+          # macOS is built only when it can be signed: an unsigned build is
+          # never attached, and waiting for a scarce macOS runner would hold
+          # up the Windows and Linux release for nothing.
+          echo "mac=$HAS_APPLE_SIGNING" >> "$GITHUB_OUTPUT"
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os
+          m = [
+              {"platform": "windows-latest", "target": "x86_64-pc-windows-msvc",
+               "rust-targets": "", "tauri-args": "--features asio-support"},
+              {"platform": "ubuntu-22.04", "target": "x86_64-unknown-linux-gnu",
+               "rust-targets": "", "tauri-args": ""},
+          ]
+          if os.environ["HAS_APPLE_SIGNING"] == "true":
+              m.append({"platform": "macos-latest", "target": "universal-apple-darwin",
+                        "rust-targets": "aarch64-apple-darwin,x86_64-apple-darwin",
+                        "tauri-args": "--config src-tauri/tauri.syphon.conf.json"})
+          print("matrix=" + json.dumps({"include": m}))
+          PY
           if [ -n "${INPUT_TAG:-}" ]; then
             tag="$INPUT_TAG"
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -113,7 +134,7 @@ jobs:
   # Apple Silicon one in the macOS build below (scripts/merge_universal_macos_libs.sh).
   libmpv-macos-x86_64:
     needs: plan
-    if: needs.plan.outputs.release == 'true'
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.mac == 'true'
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -138,30 +159,14 @@ jobs:
 
   build:
     needs: [plan, libmpv-macos-x86_64]
+    # Runs when libmpv-macos-x86_64 was skipped (no macOS this time) too.
+    if: ${{ !cancelled() && needs.plan.outputs.release == 'true' && needs.libmpv-macos-x86_64.result != 'failure' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: windows-latest
-            target: x86_64-pc-windows-msvc
-            rust-targets: ''
-            # ASIO is Windows-only (cpal/asio). The Steinberg SDK is vendored in
-            # the repo (vendor/asiosdk) and CPAL_ASIO_DIR is set in
-            # src-tauri/.cargo/config.toml, so enabling the feature here is all
-            # that's needed for public builds to expose the ASIO backend.
-            tauri-args: '--features asio-support'
-
-          - platform: macos-latest
-            target: universal-apple-darwin
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            # Bundles Syphon.framework (built below) into Contents/Frameworks,
-            # where Tauri signs it with the app.
-            tauri-args: '--config src-tauri/tauri.syphon.conf.json'
-
-          - platform: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            rust-targets: ''
-            tauri-args: ''
+      # Windows (ASIO on: the Steinberg SDK is vendored and CPAL_ASIO_DIR is
+      # set in src-tauri/.cargo/config.toml), Linux, and macOS (universal,
+      # bundling Syphon.framework) when it can be signed — see `plan`.
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
 
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 120
@@ -350,27 +355,6 @@ jobs:
           prerelease: ${{ contains(needs.plan.outputs.tag, '-') }}
           args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
 
-      # macOS without the Apple secrets: an unsigned, un-notarised build is a
-      # development artifact that Gatekeeper blocks — never attach it to a
-      # release (RELEASE_CHECKLIST.md). Build it and keep it as a workflow
-      # artifact for testing instead.
-      - name: Build unsigned macOS app (not attached to the release)
-        if: matrix.platform == 'macos-latest' && env.HAS_APPLE_SIGNING != 'true'
-        uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          args: --target ${{ matrix.target }} ${{ matrix.tauri-args }}
-
-      - name: Keep the unsigned macOS build as a workflow artifact
-        if: matrix.platform == 'macos-latest' && env.HAS_APPLE_SIGNING != 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: cued-macos-unsigned-dev-build
-          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
-          if-no-files-found: warn
-          retention-days: 14
-
   # ── Microsoft Store package ──────────────────────────────────────────────────
   # Unsigned MSIX — Partner Center signs it. Runs only once the package identity
   # from Partner Center is stored as repository *variables* (not secrets — they
@@ -500,14 +484,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.plan.outputs.tag }}
+          MAC: ${{ needs.plan.outputs.mac }}
         run: |
           set -euo pipefail
           v="${TAG#v}"
           assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           echo "$assets"
           missing=0
-          for f in "Cued_${v}_x64-setup.exe" "Cued_${v}_x64_en-US.msi" "Cued_${v}_amd64.deb" \
-                   "Cued_${v}_amd64.AppImage" "Cued-${v}-1.x86_64.rpm" SHA256SUMS.txt THIRD_PARTY_SOURCES.txt; do
+          expected=("Cued_${v}_x64-setup.exe" "Cued_${v}_x64_en-US.msi" "Cued_${v}_amd64.deb"
+                    "Cued_${v}_amd64.AppImage" "Cued-${v}-1.x86_64.rpm" SHA256SUMS.txt THIRD_PARTY_SOURCES.txt)
+          if [ "$MAC" = true ]; then expected+=("Cued_${v}_universal.dmg"); fi
+          for f in "${expected[@]}"; do
             grep -qxF "$f" <<<"$assets" || { echo "::error::missing $f"; missing=1; }
           done
           exit $missing

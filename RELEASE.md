@@ -14,8 +14,9 @@ Releases are automatic. To ship a new version:
    the release with notes from `scripts/release_notes.py` (header and footer
    in `docs/release/`). If any step fails, the release stays a draft and
    nothing goes live.
-3. macOS is attached only when the `APPLE_*` signing secrets exist; until
-   then the unsigned build is kept as a 14-day workflow artifact.
+3. macOS is built and attached only when the `APPLE_*` signing secrets
+   exist; until then releases skip macOS (an unsigned build is never shipped,
+   and waiting for a macOS runner would only delay Windows and Linux).
 4. Upload the `.msix` (when the MSIX variables are configured) to Partner
    Center as a new submission (MICROSOFT_STORE_SUBMISSION.md).
 
