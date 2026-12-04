@@ -177,12 +177,22 @@ pub fn service() -> Option<Instant> {
     let mut due: Vec<(u32, TimerCallback)> = Vec::new();
     let mut watches: Vec<(i32, u32, FdCallback)> = Vec::new();
     let mut calls: Vec<Rc<dyn Fn()>> = Vec::new();
-    let wanted: Vec<Owner> = WANTS_CALLBACK
-        .lock()
-        .map(|mut w| std::mem::take(&mut *w))
-        .unwrap_or_default();
     REG.with(|r| {
         let mut r = r.borrow_mut();
+        // Take only the requests whose callbacks live on this thread; leave
+        // any others queued for the thread that registered them.
+        let wanted: Vec<Owner> = WANTS_CALLBACK
+            .lock()
+            .map(|mut w| {
+                let mine: Vec<Owner> = w
+                    .iter()
+                    .copied()
+                    .filter(|o| r.callbacks.iter().any(|(c, _)| c == o))
+                    .collect();
+                w.retain(|o| !mine.contains(o));
+                mine
+            })
+            .unwrap_or_default();
         for t in r.timers.iter_mut().filter(|t| t.next <= now) {
             due.push((t.id, Rc::clone(&t.cb)));
             // Skip missed ticks instead of firing a burst.
