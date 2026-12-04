@@ -31,6 +31,7 @@ import {
   undoAction,
 } from "../lib/cueOperations";
 import { useWorkspaceStore } from "../stores/workspaceStore";
+import { reportTransportError } from "../stores/noticeStore";
 
 export function useKeyboardShortcuts(
   onRefresh: () => void,
@@ -102,7 +103,7 @@ export function useKeyboardShortcuts(
         const ids = combo ? hotkeysRef.current.get(combo) : undefined;
         if (ids && ids.length > 0) {
           e.preventDefault();
-          for (const id of ids) await goCue(id).catch(console.error);
+          for (const id of ids) await goCue(id).catch((e) => reportTransportError("GO", e));
           onRefresh();
           return;
         }
@@ -116,7 +117,7 @@ export function useKeyboardShortcuts(
           const protection = generalPrefs.double_go_protection_ms;
           if (protection > 0 && now - lastGoRef.current < protection) break;
           lastGoRef.current = now;
-          await go().catch(console.error);
+          await go().catch((e) => reportTransportError("GO", e));
           onRefresh();
           break;
         }
@@ -124,9 +125,9 @@ export function useKeyboardShortcuts(
           // Single Escape → Stop All; double Escape → Hard Stop All
           const now = Date.now();
           if (now - lastEscapeRef.current < 500) {
-            await hardStopAll().catch(console.error);
+            await hardStopAll().catch((e) => reportTransportError("Stop all", e));
           } else {
-            await stopAll().catch(console.error);
+            await stopAll().catch((e) => reportTransportError("Stop all", e));
           }
           lastEscapeRef.current = now;
           onRefresh();
