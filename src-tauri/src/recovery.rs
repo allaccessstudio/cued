@@ -39,7 +39,13 @@ pub fn write(json: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, json)?;
+    {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(json.as_bytes())?;
+        // On disk before the rename, or a power cut can leave it empty.
+        f.sync_all()?;
+    }
     std::fs::rename(&tmp, &path)?;
     Ok(())
 }

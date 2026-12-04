@@ -9,6 +9,12 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Sync never sends the passcode: both machines prove they know it with a
   challenge-response, so a computer pretending to be the main is refused
   (sync protocol version 3 — update every machine).
+- Settings files holding passcodes are readable only by your user account
+  (Linux / macOS).
+
+### Fixed
+- Saves and the crash-recovery snapshot are flushed to disk before replacing
+  the old file, so a power cut can't leave an empty show file.
 
 ## 1.5.0-beta.1 (2026-12-03)
 
