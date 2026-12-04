@@ -61,6 +61,11 @@ on:
         description: "Release tag to create (e.g. v1.5.0-beta.1)"
         required: true
         type: string
+      publish_only:
+        description: "Only publish an existing, complete draft for this tag (no rebuild)"
+        required: false
+        type: boolean
+        default: false
 
 # One release run at a time; a newer push never cancels a release mid-way.
 concurrency:
@@ -81,12 +86,14 @@ jobs:
       release: ${{ steps.plan.outputs.release }}
       mac: ${{ steps.plan.outputs.mac }}
       matrix: ${{ steps.plan.outputs.matrix }}
+      publish_only: ${{ steps.plan.outputs.publish_only }}
     steps:
       - uses: actions/checkout@v7
       - id: plan
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ inputs.tag }}
+          PUBLISH_ONLY: ${{ inputs.publish_only }}
           # Secrets can't be used in `if:` — expose whether macOS signing is set up.
           HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
         run: |
@@ -109,6 +116,13 @@ jobs:
                         "tauri-args": "--config src-tauri/tauri.syphon.conf.json"})
           print("matrix=" + json.dumps({"include": m}))
           PY
+          if [ "${PUBLISH_ONLY:-false}" = true ]; then
+            python3 scripts/release_notes.py "$INPUT_TAG" > /dev/null
+            echo "Publishing the existing draft $INPUT_TAG without rebuilding"
+            { echo "release=false"; echo "publish_only=true"; echo "tag=$INPUT_TAG"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "publish_only=false" >> "$GITHUB_OUTPUT"
           if [ -n "${INPUT_TAG:-}" ]; then
             tag="$INPUT_TAG"
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -475,7 +489,13 @@ jobs:
   # a draft for someone to look at.
   publish:
     needs: [plan, build, gpl-sources, checksums]
-    if: needs.plan.outputs.release == 'true'
+    # After a full run in which everything succeeded — or, by hand, for a
+    # draft that is already complete (publish_only). The file and checksum
+    # checks below run either way.
+    if: >-
+      ${{ !cancelled() && (needs.plan.outputs.publish_only == 'true' ||
+      (needs.plan.outputs.release == 'true' && needs.build.result == 'success' &&
+       needs.gpl-sources.result == 'success' && needs.checksums.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
