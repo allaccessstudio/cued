@@ -3,7 +3,7 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
-## Unreleased
+## 1.5.0-beta.2 (2026-12-04)
 
 ### Security
 - Sync never sends the passcode: both machines prove they know it with a
@@ -11,6 +11,11 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
   (sync protocol version 3 — update every machine).
 - Settings files holding passcodes are readable only by your user account
   (Linux / macOS).
+
+### Changed
+- Dependency updates: windows-sys 0.61, md-5 0.11, tauri-action v1 and
+  newer GitHub Pages actions.
+- CI and release jobs have time limits and retry package downloads.
 
 ### Fixed
 - Large shows: with 3,000 cues the standby display lagged up to a second
