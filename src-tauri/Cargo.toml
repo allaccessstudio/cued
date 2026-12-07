@@ -60,7 +60,7 @@ crossbeam-channel = "0.5"
 arc-swap = "1"
 
 # Image encoding (base64 data URLs for image surface windows)
-base64 = "0.22"
+base64 = "0.23"
 
 # OSC
 rosc = "0.11"
