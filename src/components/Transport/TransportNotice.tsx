@@ -1,6 +1,10 @@
 import { useNoticeStore } from "../../stores/noticeStore";
 
-/** The current operator notice, just below the transport bar. */
+/**
+ * The current operator notice. It sits low in the window, clear of the
+ * error toasts below it and never over GO, Stop All or Pause All, which must
+ * stay reachable.
+ */
 export function TransportNotice() {
   const notice = useNoticeStore((s) => s.notice);
   const dismiss = useNoticeStore((s) => s.dismiss);
@@ -10,7 +14,7 @@ export function TransportNotice() {
     <div
       role={error ? "alert" : "status"}
       style={{
-        position: "fixed", top: 96, left: "50%", transform: "translateX(-50%)",
+        position: "fixed", bottom: 160, left: "50%", transform: "translateX(-50%)",
         zIndex: 9000, maxWidth: 560, display: "flex", alignItems: "center", gap: 12,
         padding: "8px 14px", borderRadius: 8, fontSize: 13, lineHeight: 1.4,
         background: error ? "#7f1d1d" : "#3b2f0b",
