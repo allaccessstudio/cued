@@ -548,13 +548,18 @@ pub(crate) fn run_editor(app: tauri::AppHandle, config: SyncConfig, generation: 
     }
 
     let mut had_contact = false;
+    // A refusal stays on screen through the retries until a connection works.
+    let mut refused: Option<String> = None;
     while alive(generation) {
         let (mut reader, writer, main_name) = match connect(&config, "edit") {
             Ok(c) => c,
             Err(e) => {
                 let msg = format!("{e:#}");
-                let st = if msg.contains("refused:") {
+                let st = if msg.contains("refused:") || msg.contains("could not prove") {
+                    refused = Some(msg.clone());
                     SyncStatus::Error { message: msg }
+                } else if let Some(r) = &refused {
+                    SyncStatus::Error { message: r.clone() }
                 } else if had_contact {
                     SyncStatus::EditorOffline { main: main.clone() }
                 } else {
@@ -566,6 +571,7 @@ pub(crate) fn run_editor(app: tauri::AppHandle, config: SyncConfig, generation: 
             }
         };
         had_contact = true;
+        refused = None;
         let label = format!("{main_name} ({main})");
         log::info!("[collab] editing with {label}");
         reader.get_ref().set_read_timeout(Some(MAIN_TIMEOUT)).ok();

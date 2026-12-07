@@ -584,7 +584,15 @@ fn run_main(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
         match listener.accept() {
             Ok((stream, peer)) => {
                 if SYNC_LOCKOUT.locked(peer.ip()) {
-                    drop(stream);
+                    // Say why, so the other machine can show it instead of
+                    // "connecting…" forever — on its own short-lived thread
+                    // (within the connection cap) so the accept loop never waits.
+                    if let Some(slot) = SYNC_CONNS.try_acquire() {
+                        std::thread::spawn(move || {
+                            let _slot = slot;
+                            refuse_locked_out(stream);
+                        });
+                    }
                     continue;
                 }
                 let Some(slot) = SYNC_CONNS.try_acquire() else {
@@ -611,6 +619,28 @@ fn run_main(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
         }
     }
     app.unlisten(listener_id);
+}
+
+/// Tell a locked-out machine why it is refused. Its Hello is read and
+/// discarded first: closing a socket with unread data sends a reset, which
+/// can destroy the reply before the other side reads it.
+fn refuse_locked_out(stream: TcpStream) {
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let mut reader = BufReader::new(match stream.try_clone() {
+        Ok(s) => s,
+        Err(_) => return,
+    });
+    let _ = protocol::read_frame_max(&mut reader, protocol::MAX_HELLO_FRAME);
+    let mut w = BufWriter::new(stream);
+    let _ = write_frame(
+        &mut w,
+        &Frame::Msg(Msg::Denied {
+            reason: "too many wrong passcodes — check the passcode; this machine can try \
+                     again in a minute"
+                .into(),
+        }),
+    );
 }
 
 /// Wrong-passcode lockout for sync connections: five tries, then 60 s.
@@ -950,13 +980,19 @@ fn run_backup(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
 
     let mut had_contact = false;
     let mut last_snapshot: Option<String> = None;
+    // A refusal (wrong passcode, version mismatch…) stays on screen through
+    // the retries that follow, until a connection succeeds.
+    let mut refused: Option<String> = None;
     while alive(generation) {
         let (mut reader, _writer, main_name) = match connect(&config, "control") {
             Ok(c) => c,
             Err(e) => {
                 let msg = format!("{e:#}");
-                if msg.contains("refused:") {
+                if msg.contains("refused:") || msg.contains("could not prove") {
+                    refused = Some(msg.clone());
                     set_status_for(generation, SyncStatus::Error { message: msg });
+                } else if let Some(r) = &refused {
+                    set_status_for(generation, SyncStatus::Error { message: r.clone() });
                 } else if had_contact {
                     set_status_for(generation, SyncStatus::MainLost { main: main.clone() });
                 } else {
@@ -967,6 +1003,7 @@ fn run_backup(app: tauri::AppHandle, config: SyncConfig, generation: u64) {
             }
         };
         had_contact = true;
+        refused = None;
         let label = format!("{main_name} ({main})");
         log::info!("[sync] following {label}");
         reader.get_ref().set_read_timeout(Some(MAIN_TIMEOUT)).ok();
@@ -1285,6 +1322,26 @@ mod tests {
         let (peer, main) = handshake("stage left", "stage right");
         assert!(peer.unwrap_err().to_string().contains("wrong passcode"));
         assert!(main.is_err());
+    }
+
+    #[test]
+    fn a_locked_out_machine_is_told_why() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let main = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            refuse_locked_out(s);
+        });
+        let s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let mut w = BufWriter::new(s);
+        let err = client_handshake(&mut r, &mut w, "stage left", "control").unwrap_err();
+        assert!(
+            err.to_string().contains("too many wrong passcodes"),
+            "{err}"
+        );
+        main.join().unwrap();
     }
 
     #[test]
