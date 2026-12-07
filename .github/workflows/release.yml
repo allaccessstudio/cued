@@ -18,6 +18,7 @@ name: Release
 #    Fetched automatically by the Windows job from the upstream shinchiro build on
 #    SourceForge (pinned filename + SHA-256 below — SourceForge keeps old builds for
 #    years, so the pin is stable). To update libmpv, change LIBMPV_URL / LIBMPV_SHA256
+#    (and the libmpv-win-<sha> cache keys)
 #    in the "Download libmpv (Windows)" step. No manual upload needed.
 #
 # 2. macOS signing + notarization (Apple Developer Program required):
@@ -217,6 +218,13 @@ jobs:
 
       # ── Platform-specific: provide libmpv ────────────────────────────────────
 
+      - name: Cache the pinned libmpv archive (Windows)
+        if: matrix.platform == 'windows-latest'
+        uses: actions/cache@v4
+        with:
+          path: mpv-dev.7z
+          key: libmpv-win-f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806
+
       - name: Download libmpv (Windows)
         if: matrix.platform == 'windows-latest'
         shell: pwsh
@@ -231,12 +239,30 @@ jobs:
           $LIBMPV_SHA256 = 'f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806'
 
           New-Item -ItemType Directory -Force src-tauri/vendor/mpv | Out-Null
-          Write-Host "Downloading libmpv from $LIBMPV_URL"
-          curl.exe -fSL -o mpv-dev.7z $LIBMPV_URL
-
-          $actual = (Get-FileHash mpv-dev.7z -Algorithm SHA256).Hash.ToLower()
-          if ($actual -ne $LIBMPV_SHA256) {
-            Write-Error "libmpv checksum mismatch: expected $LIBMPV_SHA256, got $actual"
+          # SourceForge sometimes answers with a tiny redirect/HTML page instead
+          # of the file, so try its mirrors a few times, and keep the archive in
+          # the Actions cache (keyed by its hash) so later runs skip it.
+          $file = Split-Path $LIBMPV_URL -Leaf
+          $sources = @(
+            $LIBMPV_URL,
+            "https://master.dl.sourceforge.net/project/mpv-player-windows/libmpv/${file}?viasf=1",
+            "https://netix.dl.sourceforge.net/project/mpv-player-windows/libmpv/${file}?viasf=1"
+          )
+          function Test-Libmpv { (Test-Path mpv-dev.7z) -and ((Get-FileHash mpv-dev.7z -Algorithm SHA256).Hash.ToLower() -eq $LIBMPV_SHA256) }
+          if (Test-Libmpv) { Write-Host "libmpv archive restored from cache" }
+          :fetch for ($attempt = 1; $attempt -le 3; $attempt++) {
+            foreach ($src in $sources) {
+              if (Test-Libmpv) { break fetch }
+              Write-Host "Downloading libmpv (attempt $attempt) from $src"
+              curl.exe -fSL --retry 3 -o mpv-dev.7z $src
+              if (Test-Libmpv) { break fetch }
+              $size = if (Test-Path mpv-dev.7z) { (Get-Item mpv-dev.7z).Length } else { 0 }
+              Write-Host "  got $size bytes, not the expected archive"
+            }
+            Start-Sleep -Seconds (10 * $attempt)
+          }
+          if (-not (Test-Libmpv)) {
+            Write-Error "could not download libmpv with SHA-256 $LIBMPV_SHA256"
             exit 1
           }
 
@@ -392,14 +418,43 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - name: Cache the pinned libmpv archive
+        uses: actions/cache@v4
+        with:
+          path: mpv-dev.7z
+          key: libmpv-win-f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806
       - name: Download pinned libmpv
         shell: pwsh
         run: |
           $LIBMPV_URL    = 'https://downloads.sourceforge.net/project/mpv-player-windows/libmpv/mpv-dev-x86_64-20260412-git-062f4bf.7z'
           $LIBMPV_SHA256 = 'f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806'
           New-Item -ItemType Directory -Force src-tauri/vendor/mpv | Out-Null
-          curl.exe -fSL -o mpv-dev.7z $LIBMPV_URL
-          if ((Get-FileHash mpv-dev.7z -Algorithm SHA256).Hash.ToLower() -ne $LIBMPV_SHA256) { throw "libmpv checksum mismatch" }
+          # SourceForge sometimes answers with a tiny redirect/HTML page instead
+          # of the file, so try its mirrors a few times, and keep the archive in
+          # the Actions cache (keyed by its hash) so later runs skip it.
+          $file = Split-Path $LIBMPV_URL -Leaf
+          $sources = @(
+            $LIBMPV_URL,
+            "https://master.dl.sourceforge.net/project/mpv-player-windows/libmpv/${file}?viasf=1",
+            "https://netix.dl.sourceforge.net/project/mpv-player-windows/libmpv/${file}?viasf=1"
+          )
+          function Test-Libmpv { (Test-Path mpv-dev.7z) -and ((Get-FileHash mpv-dev.7z -Algorithm SHA256).Hash.ToLower() -eq $LIBMPV_SHA256) }
+          if (Test-Libmpv) { Write-Host "libmpv archive restored from cache" }
+          :fetch for ($attempt = 1; $attempt -le 3; $attempt++) {
+            foreach ($src in $sources) {
+              if (Test-Libmpv) { break fetch }
+              Write-Host "Downloading libmpv (attempt $attempt) from $src"
+              curl.exe -fSL --retry 3 -o mpv-dev.7z $src
+              if (Test-Libmpv) { break fetch }
+              $size = if (Test-Path mpv-dev.7z) { (Get-Item mpv-dev.7z).Length } else { 0 }
+              Write-Host "  got $size bytes, not the expected archive"
+            }
+            Start-Sleep -Seconds (10 * $attempt)
+          }
+          if (-not (Test-Libmpv)) {
+            Write-Error "could not download libmpv with SHA-256 $LIBMPV_SHA256"
+            exit 1
+          }
           7z e -y mpv-dev.7z libmpv-2.dll "-osrc-tauri/vendor/mpv"
       - name: libclang for ASIO bindgen
         shell: pwsh
