@@ -28,13 +28,13 @@ Runs on **Windows, macOS and Linux**.
 
 ## Download
 
-Installers are built by the release workflow and published on this repository's **Releases** page:
+Get the latest version from the **[Releases page](https://github.com/allaccessstudio/cued/releases/latest)**. Every release lists SHA-256 checksums and includes the source.
 
 | Platform | File | Notes |
 |---|---|---|
-| **Windows 10 / 11** | `Cued_x.y.z_x64-setup.exe` or `.msi` | libmpv is bundled — nothing else to install |
-| **macOS** (Apple Silicon + Intel) | `Cued_x.y.z_universal.dmg` | self-contained — libmpv bundled. Only published once the app can be signed and notarised; until then build from source (BUILDING.md) |
-| **Linux** (x86-64) | `.deb` / `.AppImage` | `.deb` pulls in `libmpv` automatically; **the AppImage does not** — see below |
+| **Windows 10 / 11** | `Cued_x.y.z_x64-setup.exe` or `.msi` | libmpv is bundled — nothing else to install. Not code-signed yet: SmartScreen asks you to confirm (*More info → Run anyway*) |
+| **macOS** (Apple Silicon + Intel) | not available yet | A signed, notarised `.dmg` will be published once Apple signing is set up; until then build from source ([BUILDING.md](BUILDING.md)) |
+| **Linux** (x86-64) | `.deb` / `.rpm` / `.AppImage` | `.deb` pulls in `libmpv` automatically; **the `.rpm` and AppImage don't** — see below |
 
 ### Linux: libmpv is a system dependency
 
