@@ -3,7 +3,12 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
-## 1.5.4 (2026-12-07)
+## 1.5.4 (2026-12-08)
+
+### Security
+- serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650: stack overflow
+  parsing untrusted JSON — Cued parses JSON from sync peers and the phone
+  remote).
 
 ### Fixed
 - Live collaboration: when an editor deleted the cue the main was standing
