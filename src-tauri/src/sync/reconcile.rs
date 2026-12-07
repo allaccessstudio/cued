@@ -185,6 +185,7 @@ fn apply_with(
             .iter()
             .filter_map(|c| c.get("id")?.as_str()?.parse().ok())
             .collect();
+        let old_order: Vec<Uuid> = list.cues.iter().map(|c| c.id()).collect();
         let mut old: HashMap<Uuid, Box<dyn Cue>> =
             list.cues.drain(..).map(|c| (c.id(), c)).collect();
         let mut new_cues = Vec::with_capacity(new_list.cues.len());
@@ -215,12 +216,11 @@ fn apply_with(
             new_cues.push(c);
         }
         list.cues = new_cues;
-        if list
-            .playhead_cue_id
-            .is_some_and(|p| !list.cues.iter().any(|c| c.id() == p))
-        {
-            list.playhead_cue_id = None;
-        }
+        list.playhead_cue_id = playhead_after_merge(
+            list.playhead_cue_id,
+            &old_order,
+            &list.cues.iter().map(|c| c.id()).collect::<Vec<_>>(),
+        );
     }
 
     if prefs_changed {
@@ -282,6 +282,36 @@ fn collect_paths(cue: &dyn Cue, out: &mut HashMap<Uuid, Option<std::path::PathBu
 }
 
 /// Swap in held cues that have stopped. Returns what is still held.
+/// Where the playhead stands after another machine changed a cue list, so a
+/// collaborator's edit behaves like the same edit made here:
+/// - its cue is still there: unchanged;
+/// - its cue was deleted: the next surviving cue after it (as a local delete
+///   does), or the end of the list if none follows — never silently jumping
+///   to "End of the cue list" with cues still to run;
+/// - it was at the end and cues were added: the first added cue (as adding a
+///   cue here does), so a show built remotely stands by on its first cue.
+pub(crate) fn playhead_after_merge(
+    playhead: Option<Uuid>,
+    old_order: &[Uuid],
+    new_order: &[Uuid],
+) -> Option<Uuid> {
+    match playhead {
+        Some(p) if new_order.contains(&p) => Some(p),
+        Some(p) => {
+            let at = old_order
+                .iter()
+                .position(|c| *c == p)
+                .unwrap_or(old_order.len());
+            old_order[at..]
+                .iter()
+                .skip(1)
+                .find(|c| new_order.contains(c))
+                .copied()
+        }
+        None => new_order.iter().find(|c| !old_order.contains(c)).copied(),
+    }
+}
+
 pub fn apply_held(state: &AppState, app: &tauri::AppHandle, mut held: Held) -> Held {
     if held.is_empty() {
         return held;
@@ -340,4 +370,35 @@ pub fn apply_held(state: &AppState, app: &tauri::AppHandle, mut held: Held) -> H
     let _ = app.emit("workspace-modified", serde_json::json!({}));
     let _ = app.emit("cue-list-refresh", serde_json::json!({}));
     held
+}
+
+#[cfg(test)]
+mod tests {
+    use super::playhead_after_merge;
+    use uuid::Uuid;
+
+    #[test]
+    fn playhead_follows_collaborators_edits_like_local_ones() {
+        let [a, b, c, d] = [(); 4].map(|_| Uuid::new_v4());
+        // Still there: unchanged, even if reordered.
+        assert_eq!(
+            playhead_after_merge(Some(b), &[a, b, c], &[c, b, a]),
+            Some(b)
+        );
+        // Standby cue deleted: the next surviving cue.
+        assert_eq!(playhead_after_merge(Some(b), &[a, b, c], &[a, c]), Some(c));
+        // ...skipping cues deleted with it.
+        assert_eq!(
+            playhead_after_merge(Some(b), &[a, b, c, d], &[a, d]),
+            Some(d)
+        );
+        // Nothing after it: end of the list.
+        assert_eq!(playhead_after_merge(Some(c), &[a, b, c], &[a, b]), None);
+        // Empty show filled in by an editor: first new cue.
+        assert_eq!(playhead_after_merge(None, &[], &[a, b]), Some(a));
+        // At the end and a cue is added: the added cue, as locally.
+        assert_eq!(playhead_after_merge(None, &[a], &[a, b]), Some(b));
+        // At the end, nothing added: stays at the end.
+        assert_eq!(playhead_after_merge(None, &[a, b], &[b, a]), None);
+    }
 }
