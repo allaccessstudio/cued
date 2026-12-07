@@ -51,7 +51,7 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
       );
       unlisteners.push(
         await listen<{ source: string }>("script-trust-needed", (e) => {
-          void confirmScriptCues(`${e.payload.source}:remote`);
+          void confirmScriptCues(`${e.payload.source}:remote`, true);
         })
       );
       unlisteners.push(

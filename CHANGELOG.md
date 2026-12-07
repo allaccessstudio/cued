@@ -3,6 +3,28 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.4 (2026-12-08)
+
+### Security
+- serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650: stack overflow
+  parsing untrusted JSON — Cued parses JSON from sync peers and the phone
+  remote).
+
+### Fixed
+- Live collaboration: when an editor deleted the cue the main was standing
+  by on, the main jumped to "End of the cue list" with cues still to run. It
+  now moves to the next cue, as a local delete does. Cues an editor adds to
+  an empty show (or after the end) put the main's playhead on them, as
+  adding them locally does.
+- The "Allow Script cues?" question for a Script cue added by another
+  computer now says so (it talked about "this workspace"), shows "(no
+  program set yet)" for an empty command, and reads correctly for one cue.
+
+### Tested
+- Live collaboration checked with two Cued instances (Linux): edits flow
+  both ways, the editor's name tag shows on the cue it selected, and a Script
+  cue added by the editor is blocked on the main until allowed.
+
 ## 1.5.3 (2026-12-07)
 
 ### Fixed

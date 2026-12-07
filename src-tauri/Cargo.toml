@@ -1,6 +1,6 @@
 [package]
 name = "cued"
-version = "1.5.3"
+version = "1.5.4"
 edition = "2021"
 description = "Professional, cross-platform show-control application for live events"
 authors = ["Cued contributors", "Inkue contributors (upstream)"]
