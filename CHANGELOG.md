@@ -3,6 +3,19 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.3 (2026-12-07)
+
+### Fixed
+- A backup or editor with the wrong passcode showed "connecting…" forever
+  once the main started ignoring it. It now shows why ("too many wrong
+  passcodes — check the passcode"), and keeps showing a refusal through the
+  retries until a connection works.
+
+### Tested
+- Main / backup sync checked end to end with two Cued instances (Linux):
+  the backup follows edits and GO, a wrong passcode is refused with a clear
+  message, and the backup takes over when the main is killed.
+
 ## 1.5.2 (2026-12-07)
 
 ### Fixed
