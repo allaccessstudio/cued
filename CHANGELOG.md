@@ -3,6 +3,13 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.2 (2026-12-07)
+
+### Fixed
+- The "still loading — press GO again" notice covered the Stop All button.
+  It now appears low in the window, clear of GO, Stop All and Pause All.
+  (Checked in a running build with a 20-minute audio file still loading.)
+
 ## 1.5.1 (2026-12-04)
 
 The first published Cued release. It contains everything under 1.5.0 and the
