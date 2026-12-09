@@ -3,6 +3,21 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.5 (2026-12-10)
+
+### Changed
+- Tauri 2.13 and updated libraries (vite 8, vitest 5, sha2 0.11,
+  libloading 0.9, base64 0.23).
+- Preferences → Outputs: a shared output that isn't sending yet now says how
+  to start it ("Starts when the output is shown (View → Output Surface)").
+
+### Tested
+- Audio plug-ins in a running build (Linux, test CLAP plug-in): scanning
+  finds it, it can be added to the main output with its parameter slider,
+  and its editor window opens.
+- NDI in a running build (with a stand-in NDI runtime): with "Send as NDI"
+  and the main output shared, frames are sent as soon as the output is shown.
+
 ## 1.5.4 (2026-12-08)
 
 ### Security

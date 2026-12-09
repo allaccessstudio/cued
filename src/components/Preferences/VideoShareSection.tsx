@@ -79,7 +79,7 @@ export function VideoShareSection({ labelStyle }: { labelStyle: React.CSSPropert
               <span style={{ minWidth: 160 }}>{o.name}</span>
               {o.shared && (
                 <span style={{ color: o.status?.startsWith("Sending") ? "var(--wc-success, #4ade80)" : "var(--wc-text-muted)" }}>
-                  {o.status ?? "Starts when the output is open"}
+                  {o.status ?? "Starts when the output is shown (View → Output Surface)"}
                 </span>
               )}
             </label>
