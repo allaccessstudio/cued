@@ -32,7 +32,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 # SHA-256 for the sync handshake (HMAC challenge-response).
-sha2 = "0.10"
+sha2 = "0.11"
 thiserror = "2"
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
@@ -46,7 +46,7 @@ iana-time-zone = "=0.1.64"
 cpal = { version = "0.18", features = ["wasm-bindgen"] }
 
 # Video — libmpv loaded at runtime via libloading (no link-time import library needed)
-libloading = "0.8"
+libloading = "0.9"
 # CLAP plug-in hosting (plugins/clap.rs). MIT/Apache-2.0.
 clap-sys = "0.6"
 # VST3 plug-in hosting (plugins/vst3.rs). MIT/Apache-2.0; VST3 SDK is MIT since 3.8.
@@ -60,7 +60,7 @@ crossbeam-channel = "0.5"
 arc-swap = "1"
 
 # Image encoding (base64 data URLs for image surface windows)
-base64 = "0.22"
+base64 = "0.23"
 
 # OSC
 rosc = "0.11"

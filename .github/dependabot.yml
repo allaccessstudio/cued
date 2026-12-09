@@ -16,7 +16,13 @@ updates:
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: objc2
         update-types: [version-update:semver-major, version-update:semver-minor]
+      # objc2-foundation 0.3 belongs to objc2 0.6: same lock-step (it broke
+      # the macOS build in #47).
+      - dependency-name: objc2-foundation
+        update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
+      # tauri and its plugins must move with their @tauri-apps npm packages
+      # (scripts/check_tauri_versions.py); those updates are combined by hand.
       rust-minor:
         update-types: [minor, patch]
   - package-ecosystem: npm
