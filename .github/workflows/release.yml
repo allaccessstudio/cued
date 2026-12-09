@@ -220,7 +220,7 @@ jobs:
 
       - name: Cache the pinned libmpv archive (Windows)
         if: matrix.platform == 'windows-latest'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: mpv-dev.7z
           key: libmpv-win-f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806
@@ -419,7 +419,7 @@ jobs:
         with:
           workspaces: src-tauri
       - name: Cache the pinned libmpv archive
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: mpv-dev.7z
           key: libmpv-win-f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806
