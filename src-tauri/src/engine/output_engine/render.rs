@@ -490,6 +490,12 @@ fn render_thread_main(
     }
     #[cfg(target_os = "linux")]
     let mut last_present = std::time::Instant::now();
+    // Curtain opacity drawn last time (a change forces a redraw).
+    let mut last_alpha: u8 = u8::MAX - 1;
+    // Hidden last time round (being revealed forces a redraw).
+    let mut last_hidden = true;
+    // One more pass is owed to the video tap (see the idle check).
+    let mut tap_flush = false;
 
     loop {
         // The output is being destroyed: hand every render context back while
@@ -575,7 +581,8 @@ fn render_thread_main(
         // Apply pending resize from the event loop / window backend.
         let new_w = output.width.load(Ordering::Relaxed).max(1);
         let new_h = output.height.load(Ordering::Relaxed).max(1);
-        if new_w != w_px || new_h != h_px {
+        let resized = new_w != w_px || new_h != h_px;
+        if resized {
             surface.resize(
                 &ctx,
                 NonZeroU32::new(new_w).unwrap(),
@@ -586,6 +593,10 @@ fn render_thread_main(
         }
 
         let (alpha, _) = output.tick_fade();
+        // The blackout curtain only needs drawing again when it changes; a
+        // static curtain (idle output) is already on screen.
+        let alpha_changed = alpha != last_alpha;
+        last_alpha = alpha;
 
         // Overlay context (timer OSD / Text Cue / test patterns / win32 path).
         let flags = unsafe { (lib.mpv_render_context_update)(render_ctx) };
@@ -663,23 +674,39 @@ fn render_thread_main(
         // appear at startup instead of staying invisible until the operator
         // opens it.  show() sets this flag and wakes the loop so the first
         // committed frame arrives immediately when the window is revealed.
-        if !output.visible.load(Ordering::Relaxed) {
+        // A hidden output still renders — offscreen only, never presented —
+        // when it is shared over NDI / Spout / Syphon, so other apps get the
+        // picture without a window or projector (e.g. NDI-only setups).
+        let hidden = !output.visible.load(Ordering::Relaxed);
+        // Just revealed: draw at once, even if nothing else changed.
+        let revealed = !hidden && last_hidden;
+        last_hidden = hidden;
+        if hidden && !video_tap::is_shared(output.id) {
             continue;
         }
         // Skip rendering when nothing changed anywhere: no new frame from any
         // mpv, no animation, no active layers or overlay work.  Text/timer
         // overlays render unconditionally (mpv does not signal OSD-only
         // changes in idle mode).
-        if !has_frame
+        let idle = !has_frame
             && !any_slot_frame
-            && alpha == 0
+            && (alpha == 0 || !alpha_changed)
+            && !resized
+            && !revealed
             && !text_active
             && !warp_dirty
             && !needs_animation
             && layers.is_empty()
-        {
+            // A newly shared output sends one (black) frame straight away, so
+            // other apps list the source before anything plays.
+            && !(video_tap::is_shared(output.id) && !tap.is_active() && tap.failed_name.is_none());
+        // The tap hands each frame to the sender one pass late (async
+        // read-back), so after the last change one more pass delivers it —
+        // otherwise other apps would keep the picture from before the change.
+        if idle && !tap_flush {
             continue;
         }
+        tap_flush = !idle && video_tap::is_shared(output.id);
 
         // Opt-in FPS cap: drop video frames arriving faster than the target interval.
         // Never throttle a fade animation or a Text overlay redraw (must stay smooth);
@@ -862,6 +889,24 @@ fn render_thread_main(
             );
         } else if tap.is_active() {
             tap.release(&gl);
+        }
+
+        if hidden {
+            // Shared but not shown: the frame went to the other apps only.
+            // Never touch the window (presenting would reveal it on macOS);
+            // still tell mpv the frames were used so its timing stays right.
+            for l in &layers {
+                if l.has_new_frame {
+                    unsafe {
+                        (lib.mpv_render_context_report_swap)(l.render_ctx);
+                    }
+                }
+            }
+            #[cfg(target_os = "linux")]
+            {
+                last_present = std::time::Instant::now();
+            }
+            continue;
         }
 
         // ── Present: warp (or plain blit) + master fade quad ──────────────────

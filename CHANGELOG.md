@@ -3,6 +3,27 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.6 (2026-12-11)
+
+### Added
+- NDI / Spout / Syphon without a window: a shared output now sends its
+  picture even while the output window is hidden, so NDI-only setups need no
+  projector or screen. A newly shared output sends a frame straight away so
+  other apps list it before anything plays.
+
+### Fixed
+- An idle output window redrew nonstop (over 100 % CPU with software
+  graphics): the on-output timer re-flagged the overlay on every tick even
+  while off, and the static blackout curtain forced a redraw each pass. An
+  idle output now uses no CPU.
+- Other apps could be shown a stale picture: a shared output hands each frame
+  over one pass late, so the last change (e.g. clearing a test pattern) never
+  arrived. One extra pass now delivers it. Checked with a stand-in NDI
+  runtime: white test pattern → white, cleared → black, idle → no frames.
+
+### Changed
+- actions/cache 6 and @vitejs/plugin-react 6.
+
 ## 1.5.5 (2026-12-10)
 
 ### Changed
