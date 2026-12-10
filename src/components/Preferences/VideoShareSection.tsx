@@ -36,9 +36,9 @@ export function VideoShareSection({ labelStyle }: { labelStyle: React.CSSPropert
       <div style={{ margin: "4px 0 12px" }}>
         <p style={{ ...muted, margin: "0 0 8px" }}>
           {platform
-            ? `Shared outputs appear in other apps as ${via} sources: the picture before keystone, with the master fade.`
+            ? `Shared outputs appear in other apps as ${via} sources: the picture before keystone, with the master fade — even while the output window is hidden.`
             : ndiOn
-              ? "Shared outputs appear on the network as NDI sources: the picture before keystone, with the master fade."
+              ? "Shared outputs appear on the network as NDI sources: the picture before keystone, with the master fade — even while the output window is hidden."
               : "Spout and Syphon exist on Windows and Mac only. Turn on NDI below to share outputs from this computer."}
         </p>
 
@@ -79,7 +79,7 @@ export function VideoShareSection({ labelStyle }: { labelStyle: React.CSSPropert
               <span style={{ minWidth: 160 }}>{o.name}</span>
               {o.shared && (
                 <span style={{ color: o.status?.startsWith("Sending") ? "var(--wc-success, #4ade80)" : "var(--wc-text-muted)" }}>
-                  {o.status ?? "Starts when the output is shown (View → Output Surface)"}
+                  {o.status ?? "Starting…"}
                 </span>
               )}
             </label>

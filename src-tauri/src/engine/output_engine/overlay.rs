@@ -157,10 +157,17 @@ impl Output {
     pub(super) fn set_timer_text(&self, text: &str) {
         // The OSD only renders over a decoded surface (see `ensure_overlay_surface`),
         // and the overlay is only composited while flagged active.
-        if text.is_empty() {
-            self.timer_osd_active.store(false, Ordering::Relaxed);
-        } else {
-            self.timer_osd_active.store(true, Ordering::Relaxed);
+        // The timer is pushed on every tick, empty while it is off: only a
+        // change of state needs work. Re-marking the overlay dirty on every
+        // empty tick kept an idle output redrawing nonstop (over 100 % CPU
+        // with software GL).
+        let was_active = self
+            .timer_osd_active
+            .swap(!text.is_empty(), Ordering::Relaxed);
+        if text.is_empty() && !was_active {
+            return;
+        }
+        if !text.is_empty() {
             self.ensure_overlay_surface();
         }
         if let Some((lib, ctx)) = self.overlay_mpv() {
