@@ -280,6 +280,48 @@ fn native_parent(window: &winit::window::Window) -> anyhow::Result<super::Native
     })
 }
 
+/// Give a plug-in editor's host window a plain dark background on X11.
+/// Without one the window shows whatever was on screen beneath it until the
+/// plug-in draws (some never draw the whole area). libX11 is loaded at run
+/// time, so a system without it simply keeps the old look.
+#[cfg(target_os = "linux")]
+fn paint_x11_background(window: &winit::window::Window) {
+    use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+    type SetBg =
+        unsafe extern "C" fn(*mut std::ffi::c_void, std::ffi::c_ulong, std::ffi::c_ulong) -> i32;
+    type Clear = unsafe extern "C" fn(*mut std::ffi::c_void, std::ffi::c_ulong) -> i32;
+    type Flush = unsafe extern "C" fn(*mut std::ffi::c_void) -> i32;
+    let (Ok(d), Ok(w)) = (window.display_handle(), window.window_handle()) else {
+        return;
+    };
+    let (RawDisplayHandle::Xlib(d), RawWindowHandle::Xlib(w)) = (d.as_raw(), w.as_raw()) else {
+        return;
+    };
+    let Some(display) = d.display else {
+        return;
+    };
+    // Cued's app background (#1a1b1e) as a TrueColor pixel.
+    const BG: std::ffi::c_ulong = 0x1a1b1e;
+    // SAFETY: libX11 is the library winit itself uses for this window; the
+    // display pointer and window id come from winit and are valid for the
+    // window's lifetime, and these calls only change its background.
+    unsafe {
+        let Ok(lib) = libloading::Library::new("libX11.so.6") else {
+            return;
+        };
+        let (Ok(set_bg), Ok(clear), Ok(flush)) = (
+            lib.get::<SetBg>(b"XSetWindowBackground\0"),
+            lib.get::<Clear>(b"XClearWindow\0"),
+            lib.get::<Flush>(b"XFlush\0"),
+        ) else {
+            return;
+        };
+        set_bg(display.as_ptr(), w.window, BG);
+        clear(display.as_ptr(), w.window);
+        flush(display.as_ptr());
+    }
+}
+
 impl App {
     fn close_editors(&mut self, chain: u32) {
         let (closing, keep): (Vec<_>, Vec<_>) =
@@ -326,6 +368,8 @@ impl App {
             .with_inner_size(size)
             .with_resizable(false);
         let window = el.create_window(attrs)?;
+        #[cfg(target_os = "linux")]
+        paint_x11_background(&window);
         let parent = native_parent(&window)?;
         let attached = match cell.effect() {
             Effect::Clap(i) => i.editor_attach(parent),
