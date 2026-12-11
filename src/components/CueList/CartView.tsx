@@ -147,11 +147,14 @@ function DropSlot() {
 
 interface TileProps {
   cue: CueSummary;
+  selected: boolean;
   onMouseDown: (e: React.MouseEvent) => void;
   onFire: () => void;
+  /** Select without firing (right-click), so the cue can be edited. */
+  onSelect: () => void;
 }
 
-function CartTile({ cue, onMouseDown, onFire }: TileProps) {
+function CartTile({ cue, selected, onMouseDown, onFire, onSelect }: TileProps) {
   const timing = useTimingStore((s) => s.timings[cue.id]);
   const [hovered, setHovered] = useState(false);
   const [stopHovered, setStopHovered] = useState(false);
@@ -159,11 +162,14 @@ function CartTile({ cue, onMouseDown, onFire }: TileProps) {
   const isRunning   = cue.state === "running";
   const isPaused    = cue.state === "paused";
   const isCompleted = cue.state === "completed";
+  const isDisabled  = cue.is_disabled;
+  const isBroken    = cue.is_broken;
 
   const colorAccent = COLOR_SWATCHES[cue.color] ?? "transparent";
   const hasColor    = colorAccent !== "transparent";
 
-  const statusBorderColor = isRunning ? "#22c55e" : isPaused ? "#f59e0b" : "var(--wc-border)";
+  const statusBorderColor =
+    isRunning ? "#22c55e" : isPaused ? "#f59e0b" : selected ? "var(--wc-accent)" : isBroken ? "#ef4444" : "var(--wc-border)";
   const statusTint =
     isRunning ? hexToRgba("#22c55e", 0.07) :
     isPaused  ? hexToRgba("#f59e0b", 0.07) : "var(--wc-bg-surface)";
@@ -192,7 +198,11 @@ function CartTile({ cue, onMouseDown, onFire }: TileProps) {
       onMouseLeave={() => { setHovered(false); setStopHovered(false); }}
       onMouseDown={onMouseDown}
       onClick={onFire}
-      title={cue.name || "(untitled)"}
+      onContextMenu={(e) => { e.preventDefault(); onSelect(); }}
+      title={`${cue.name || "(untitled)"}${
+        isDisabled ? " — disabled, clicking does nothing"
+        : isBroken ? ` — ${cue.warning_message || "media missing, it will not play"}`
+        : ""}\nClick to fire · right-click to select and edit`}
       style={{
         position: "relative",
         background: statusTint,
@@ -204,9 +214,9 @@ function CartTile({ cue, onMouseDown, onFire }: TileProps) {
         display: "flex",
         flexDirection: "column",
         minHeight: 90,
-        opacity: isCompleted ? 0.5 : 1,
+        opacity: isDisabled ? 0.4 : isCompleted ? 0.5 : 1,
         transition: "border-color 0.1s, opacity 0.2s",
-        boxShadow: statusShadow,
+        boxShadow: selected && !isRunning && !isPaused ? "0 0 0 1px var(--wc-accent)" : statusShadow,
       }}
     >
       {/* Color stripe */}
@@ -225,7 +235,8 @@ function CartTile({ cue, onMouseDown, onFire }: TileProps) {
         <span style={{ fontSize: 10, color: "var(--wc-text-faint)", fontFamily: "monospace", lineHeight: 1 }}>
           {cue.number ?? "–"}
         </span>
-        <span style={{ fontSize: 11, lineHeight: 1, opacity: 0.7 }}>
+        <span style={{ fontSize: 11, lineHeight: 1, opacity: 0.7, display: "flex", gap: 6, alignItems: "center" }}>
+          {isBroken && <span aria-label="Broken" style={{ color: "#ef4444", fontWeight: 700, opacity: 1 }}>✕</span>}
           <CueTypeIcon type={cue.cue_type} size={14} style={{ display: "inline-block", verticalAlign: "-2px" }} />
         </span>
       </div>
@@ -316,7 +327,12 @@ function CartTile({ cue, onMouseDown, onFire }: TileProps) {
 // ---------------------------------------------------------------------------
 
 export function CartView({ onRefresh }: { onRefresh: () => void }) {
-  const { cues } = useWorkspaceStore();
+  const { cues, selectedCueId } = useWorkspaceStore();
+  const select = (id: string) => {
+    const ws = useWorkspaceStore.getState();
+    ws.setSelectedCueId(id);
+    ws.setSelectedCueIds([id]);
+  };
   const containerRef = useRef<HTMLDivElement>(null);
   const onRefreshRef = useRef(onRefresh);
   useEffect(() => { onRefreshRef.current = onRefresh; }, [onRefresh]);
@@ -615,12 +631,16 @@ export function CartView({ onRefresh }: { onRefresh: () => void }) {
           <CartTile
             key={item.id}
             cue={item}
+            selected={item.id === selectedCueId}
+            onSelect={() => select(item.id)}
             onMouseDown={(e) => {
               const originalIndex = cues.findIndex(c => c.id === item.id);
               startTileDrag(e, item.id, originalIndex);
             }}
             onFire={() => {
               if (justDroppedRef.current) return;
+              // Firing also selects it, so the Inspector shows the tile you hit.
+              select(item.id);
               goCue(item.id).catch(console.error);
             }}
           />

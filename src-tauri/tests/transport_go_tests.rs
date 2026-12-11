@@ -702,3 +702,52 @@ fn devamp_without_running_target_is_a_no_op() {
         "an idle target contributes no voices — nothing to devamp"
     );
 }
+
+/// Firing one cue directly (a cart tile, a hotkey/MIDI/OSC trigger) must not
+/// fall through to its neighbour when that cue is disabled: a disabled cue
+/// does nothing, and the cue after it stays where it is.
+#[test]
+fn firing_a_disabled_cue_by_id_does_nothing() {
+    let reg = full_registry();
+    let mut off = reg.create(&CueType::Wait).unwrap();
+    off.set_disabled(true);
+    let next = reg.create(&CueType::Wait).unwrap();
+    let (off_id, next_id) = (off.id(), next.id());
+    let mut list = list_of(vec![off, next]);
+    list.playhead_cue_id = Some(next_id);
+
+    let (ctx, _rx) = test_context();
+    let mut transport = Transport::new(ctx);
+    let result = transport.go_by_id(&mut list, &off_id).unwrap();
+
+    assert!(result.triggered.is_empty(), "fired {:?}", result.triggered);
+    assert!(!list.get(&next_id).unwrap().is_running());
+    assert_eq!(list.playhead_cue_id, Some(next_id), "playhead left alone");
+}
+
+/// The Active Cues panel stops, pauses and resumes a cue running inside a
+/// group by its own id. Those used to look only at the top level, so the
+/// buttons failed with "Cue not found" for every grouped cue.
+#[test]
+fn a_cue_inside_a_group_can_be_paused_resumed_and_stopped_by_id() {
+    let reg = full_registry();
+    let (ctx, _rx) = test_context();
+    let mut transport = Transport::new(ctx);
+
+    let mut group = GroupCue::new();
+    group.mode = GroupMode::Simultaneous;
+    group.children.push(reg.create(&CueType::Wait).unwrap());
+    let child_id = group.children[0].id();
+    let mut list = list_of(vec![Box::new(group)]);
+
+    transport.go(&mut list).unwrap();
+    assert!(list.get_recursive(&child_id).unwrap().is_running());
+
+    transport.pause_cue(&mut list, &child_id).unwrap();
+    assert!(list.get_recursive(&child_id).unwrap().is_paused());
+    transport.resume_cue(&mut list, &child_id).unwrap();
+    assert!(list.get_recursive(&child_id).unwrap().is_running());
+    transport.stop_cue(&mut list, &child_id).unwrap();
+    assert!(!list.get_recursive(&child_id).unwrap().is_running());
+    transport.hard_stop_cue(&mut list, &child_id).unwrap();
+}

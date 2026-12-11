@@ -75,6 +75,10 @@ impl Default for DevampCue {
 }
 
 impl Cue for DevampCue {
+    fn cue_targets(&self) -> (&[CueId], &[String]) {
+        (&self.target_cue_ids, &self.target_cue_numbers)
+    }
+
     fn set_cue_targets(&mut self, ids: Vec<CueId>, numbers: Vec<String>) -> bool {
         self.target_cue_ids = ids;
         self.target_cue_numbers = numbers;

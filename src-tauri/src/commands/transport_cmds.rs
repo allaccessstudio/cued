@@ -395,6 +395,9 @@ pub fn stop_cue(
             "new_state": "standby",
         }),
     );
+    // A group's children changed state too, and they get no event of their
+    // own: resync the list so the Active Cues panel doesn't freeze on them.
+    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
     Ok(())
 }
 
@@ -425,6 +428,9 @@ pub fn pause_cue(
             "new_state": "paused",
         }),
     );
+    // A group's children changed state too, and they get no event of their
+    // own: resync the list so the Active Cues panel doesn't freeze on them.
+    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
     Ok(())
 }
 
@@ -470,6 +476,9 @@ pub fn resume_cue(
             "new_state": "running",
         }),
     );
+    // A group's children changed state too, and they get no event of their
+    // own: resync the list so the Active Cues panel doesn't freeze on them.
+    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
     Ok(())
 }
 
