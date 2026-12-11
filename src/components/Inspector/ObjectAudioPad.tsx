@@ -162,10 +162,10 @@ export function ObjectAudioPad({ cue, onSave }: {
             )}
             {plan.patch_id ? (
               <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-                <button className="cued-quick" aria-pressed={editSpeakers} onClick={() => setEditSpeakers((v) => !v)}>
+                <button className="cued-quick outlined" aria-pressed={editSpeakers} onClick={() => setEditSpeakers((v) => !v)}>
                   {editSpeakers ? "Done moving speakers" : "Move speakers"}
                 </button>
-                <button className="cued-quick" onClick={() => void setOutputPatchSpeakers(plan.patch_id!, []).then(() => { loadPlan(); if (obj) void commit(obj); })}>
+                <button className="cued-quick outlined" onClick={() => void setOutputPatchSpeakers(plan.patch_id!, []).then(() => { loadPlan(); if (obj) void commit(obj); })}>
                   Reset layout
                 </button>
               </div>
