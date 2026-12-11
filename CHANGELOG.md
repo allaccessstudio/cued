@@ -3,6 +3,18 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.7 (2026-12-11)
+
+### Fixed
+- Preferences no longer throws away unapplied changes without asking:
+  Close, ✕, Escape or a click outside now ask "Discard changes?" when
+  something was changed (and close straight away when nothing was).
+- Escape in Preferences now also clears the output-timer preview, as Close
+  does (it could stay on the output).
+- Buttons standing on their own in panels (Scan for plug-ins, Open editor,
+  plug-in Remove / Move, Reset colour, speaker layout) have an outline, so
+  they no longer look like plain text; disabled ones look disabled.
+
 ## 1.5.6 (2026-12-11)
 
 ### Added

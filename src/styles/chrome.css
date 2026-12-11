@@ -39,6 +39,11 @@
 }
 .cued-quick:hover { background: var(--wc-bg-hover); color: var(--wc-text); }
 .cued-quick .dot { width: 7px; height: 7px; border-radius: 50%; }
+/* An action button standing on its own in a panel (not in a toolbar): it
+   needs an outline, or it reads as plain text until hovered. */
+.cued-quick.outlined { border-color: var(--wc-border-strong); }
+.cued-quick:disabled { opacity: 0.5; cursor: default; }
+.cued-quick:disabled:hover { background: transparent; color: var(--wc-text-secondary); }
 .cued-quick[aria-pressed="true"] { color: var(--wc-text); background: var(--wc-bg-hover); }
 
 .cued-add-btn {

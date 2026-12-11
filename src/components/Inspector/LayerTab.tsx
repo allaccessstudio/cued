@@ -97,7 +97,7 @@ export function LayerTab({
         format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => patchColor({ saturation: v })} />
       <SliderRow label="Hue" value={color.hue} min={-180} max={180} step={1}
         format={(v) => `${Math.round(v)}°`} onChange={(v) => patchColor({ hue: v })} />
-      <button className="cued-quick" disabled={!colorChanged} onClick={() => patch({ color: undefined })}>
+      <button className="cued-quick outlined" disabled={!colorChanged} onClick={() => patch({ color: undefined })}>
         Reset color
       </button>
     </Section>

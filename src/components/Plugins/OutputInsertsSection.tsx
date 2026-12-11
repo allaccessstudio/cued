@@ -89,7 +89,7 @@ export function InsertsEditor({ target, selectStyle, intro }: {
       {crashed && (
         <div role="alert" style={{ fontSize: 12, padding: "6px 10px", borderRadius: 6, background: "color-mix(in srgb, #ef4444 15%, transparent)", display: "flex", gap: 10, alignItems: "center" }}>
           The plug-in process stopped. The output is playing without effects.
-          <button className="cued-quick" disabled={busy} onClick={() => { setBusy(true); void restartPlugins().finally(() => { setBusy(false); refresh(); }); }}>
+          <button className="cued-quick outlined" disabled={busy} onClick={() => { setBusy(true); void restartPlugins().finally(() => { setBusy(false); refresh(); }); }}>
             Restart plug-ins
           </button>
         </div>
@@ -105,7 +105,7 @@ export function InsertsEditor({ target, selectStyle, intro }: {
           <div key={`${ins.id}-${i}`} style={{ border: "1px solid var(--wc-border)", borderRadius: 6, padding: "8px 10px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <strong style={{ fontSize: 12, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{i + 1}. {ins.name || ins.id}</strong>
-              <button className="cued-quick" disabled={!!err || busy || !data.running}
+              <button className="cued-quick outlined" disabled={!!err || busy || !data.running}
                 onClick={() => void openInsertEditor(target, i).catch((e) => setError(String(e)))}>
                 Open editor
               </button>
@@ -113,11 +113,11 @@ export function InsertsEditor({ target, selectStyle, intro }: {
                 <input type="checkbox" checked={ins.bypass} onChange={(e) => void setInsertBypass(target, i, e.target.checked).then(refresh)} />
                 Bypass
               </label>
-              <button className="cued-quick" aria-label={`Move ${ins.name} up`} disabled={i === 0 || busy}
+              <button className="cued-quick outlined" aria-label={`Move ${ins.name} up`} disabled={i === 0 || busy}
                 onClick={() => { const c = [...chain]; [c[i - 1], c[i]] = [c[i], c[i - 1]]; void save(c); }}>↑</button>
-              <button className="cued-quick" aria-label={`Move ${ins.name} down`} disabled={i === chain.length - 1 || busy}
+              <button className="cued-quick outlined" aria-label={`Move ${ins.name} down`} disabled={i === chain.length - 1 || busy}
                 onClick={() => { const c = [...chain]; [c[i + 1], c[i]] = [c[i], c[i + 1]]; void save(c); }}>↓</button>
-              <button className="cued-quick" disabled={busy} onClick={() => void save(chain.filter((_, j) => j !== i))}>Remove</button>
+              <button className="cued-quick outlined" disabled={busy} onClick={() => void save(chain.filter((_, j) => j !== i))}>Remove</button>
             </div>
             {err && <div style={{ fontSize: 12, color: "#f87171", marginTop: 6 }}>Not loaded: {err}</div>}
             {params.map((p) => (
@@ -152,7 +152,7 @@ export function InsertsEditor({ target, selectStyle, intro }: {
           <option value="">{known.length ? "+ Add plug-in…" : "Scan to find plug-ins"}</option>
           {known.map((k) => <option key={`${k.path}|${k.id}`} value={`${k.path}|${k.id}`}>{k.name}{k.vendor ? ` — ${k.vendor}` : ""} ({k.format})</option>)}
         </Select>
-        <button className="cued-quick" disabled={scanning} onClick={() => void scan()}>{scanning ? "Scanning…" : "Scan for plug-ins"}</button>
+        <button className="cued-quick outlined" disabled={scanning} onClick={() => void scan()}>{scanning ? "Scanning…" : "Scan for plug-ins"}</button>
         {busy && <span style={muted}>Loading…</span>}
       </div>
       {scanNote && <div style={muted}>{scanNote}</div>}

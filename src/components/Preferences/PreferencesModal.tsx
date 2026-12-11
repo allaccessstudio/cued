@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emit } from "@tauri-apps/api/event";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { jsonEqual } from "../../lib/structuralShare";
 import type { AppPreferences, AudioPreferences, CueColorStyle, DeviceInfo, DisplayPreferences, GeneralPreferences, MachineAudioConfig, OscReceiveConfig, ScreenInfo, TimerPosition, VideoOutputInfo } from "../../lib/types";
 import { DEFAULT_DISPLAY_PREFS, DEFAULT_MACHINE_AUDIO_CONFIG, MAIN_OUTPUT_ID } from "../../lib/types";
 import { CurveSelect } from "../common/CurveSelect";
@@ -1123,14 +1125,15 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
     }
   }, [standalone, draftTheme.theme]);
 
-  // Escape closes without applying
+  // Escape closes without applying (asking first if anything changed). It
+  // also clears a timer preview, like the Close button.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.stopImmediatePropagation(); onClose(); }
+      if (e.key === "Escape") { e.stopImmediatePropagation(); void requestCloseRef.current(); }
     };
     window.addEventListener("keydown", handler, { capture: true });
     return () => window.removeEventListener("keydown", handler, { capture: true });
-  }, [onClose]);
+  }, []);
 
   // Drag handlers registered on document to track mouse outside the element
   useEffect(() => {
@@ -1241,6 +1244,37 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
     }
   }, []);
 
+  // Anything changed in the dialog but not applied yet.
+  const isDirty = () =>
+    !jsonEqual(draft, prefs) ||
+    !jsonEqual(draftMachineConfig, machineConfig) ||
+    !jsonEqual(draftTheme, theme) ||
+    draftOutputScreen !== outputScreen ||
+    draftShowOutputTimer !== showOutputTimer ||
+    draftTimerCountDown !== timerCountDown ||
+    draftTimerFont !== timerFont ||
+    draftTimerFontSize !== timerFontSize ||
+    draftTimerPosition !== timerPosition ||
+    draftTimerShowMs !== timerShowMs ||
+    draftTimerMargin !== timerMargin ||
+    draftTimerFloating !== timerFloating;
+
+  // Close / ✕ / Escape / a click outside: never drop edits silently.
+  const requestClose = async () => {
+    if (isDirty()) {
+      const discard = await ask("You have changes that haven't been applied.", {
+        title: "Discard changes?",
+        kind: "warning",
+        okLabel: "Discard",
+        cancelLabel: "Keep editing",
+      }).catch(() => true);
+      if (!discard) return;
+    }
+    handleCancel();
+  };
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
+
   const handleCancel = () => {
     // Restore committed style and clear preview.
     void previewOutputTimer(timerFont, timerFontSize, timerPosition, timerMargin, null);
@@ -1280,7 +1314,7 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
       {!standalone && (
         <div
           style={{ position: "fixed", inset: 0, zIndex: 49999, background: "rgba(0,0,0,0.45)" }}
-          onClick={handleCancel}
+          onClick={() => void requestClose()}
         />
       )}
 
@@ -1303,7 +1337,7 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
             Preferences
           </span>
           <button
-            onClick={handleCancel}
+            onClick={() => void requestClose()}
             style={{
               marginLeft: "auto", background: "transparent", border: "none",
               color: "var(--wc-text-muted)", cursor: "pointer", fontSize: 16, lineHeight: 1, padding: 4,
@@ -1455,7 +1489,7 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
             >
               Apply
             </button>
-            <button onClick={handleCancel} style={{ ...btnStyle, padding: "5px 16px", fontSize: 12 }}>
+            <button onClick={() => void requestClose()} style={{ ...btnStyle, padding: "5px 16px", fontSize: 12 }}>
               Close
             </button>
           </div>
