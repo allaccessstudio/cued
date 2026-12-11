@@ -3,6 +3,13 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.8 (2026-12-11)
+
+### Fixed
+- Linux: a plug-in's editor window showed leftover screen contents until the
+  plug-in drew (or for good, where it never fills the window). It now has a
+  plain dark background. Checked in a running build with a test plug-in.
+
 ## 1.5.7 (2026-12-11)
 
 ### Fixed
