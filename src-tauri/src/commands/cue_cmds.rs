@@ -44,6 +44,12 @@ pub struct CueSummary {
     /// shows its filename.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memo_text: Option<String>,
+    /// Fade, Stop, Devamp and Command cues: the cues they act on, shown in
+    /// the Target column. Ids first; numbers for targets set by number only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_numbers: Vec<String>,
     /// True while the audio file is being decoded in a background thread.
     pub is_loading: bool,
     /// True when this cue is disabled — skipped by the transport on GO.
@@ -180,6 +186,13 @@ fn summarise(
             .media_file_path()
             .map(|p| p.to_string_lossy().into_owned()),
         memo_text: cue.memo_text().map(str::to_string),
+        target_ids: cue
+            .cue_targets()
+            .0
+            .iter()
+            .map(|id| id.to_string())
+            .collect(),
+        target_numbers: cue.cue_targets().1.to_vec(),
         is_loading: false,
         is_disabled: cue.is_disabled(),
         is_broken: check_broken(cue, workspace_dir),
@@ -1803,7 +1816,26 @@ pub fn remove_cue_from_group(
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_waveform_bins, set_file_path_resetting_clip};
+    use super::{compute_waveform_bins, set_file_path_resetting_clip, summarise, PatchTable};
+
+    #[test]
+    fn the_summary_carries_what_a_fade_targets() {
+        let patches = PatchTable {
+            patches: &[],
+            default_id: None,
+        };
+        let mut fade = crate::cue::fade_cue::FadeCue::new();
+        let target = uuid::Uuid::new_v4();
+        fade.target_cue_ids = vec![target];
+        let s = summarise(&fade, None, &patches);
+        assert_eq!(s.target_ids, vec![target.to_string()]);
+        assert!(s.target_numbers.is_empty());
+
+        let memo = crate::cue::memo_cue::MemoCue::new();
+        let json = serde_json::to_value(summarise(&memo, None, &patches)).unwrap();
+        // Untargeting cues send nothing extra (keeps large shows' refresh small).
+        assert!(json.get("target_ids").is_none());
+    }
 
     #[test]
     fn changing_the_file_resets_the_clip_window() {

@@ -250,6 +250,12 @@ function CueRowImpl({
     containIntrinsicSize: `auto ${rowHeight}px`,
   };
 
+  // A string, so the row re-renders only when the label itself changes —
+  // renumbering the target updates it even though this cue did not change.
+  const cuesTargeted = useWorkspaceStore((s) =>
+    cue.target_ids?.length || cue.target_numbers?.length ? targetLabel(cue, s.cues) : "",
+  );
+
   const filename = cue.file_path
     ? cue.file_path.split(/[\\/]/).pop() ?? cue.file_path
     : "";
@@ -258,7 +264,8 @@ function CueRowImpl({
   // entire content of the cue, and it is where an imported "[Unconverted …]"
   // placeholder explains itself.
   // A PowerPoint cue reports its action ("Go to slide 4") the same way.
-  const targetText = cue.cue_type === "memo" || cue.cue_type === "powerpoint" ? cue.memo_text ?? "" : filename;
+  const targetText =
+    cue.cue_type === "memo" || cue.cue_type === "powerpoint" ? cue.memo_text ?? "" : cuesTargeted || filename;
 
   const renderCell = (id: string) => {
     switch (id) {
@@ -543,3 +550,35 @@ function PresenceTags({ cueId }: { cueId: string }) {
 }
 
 export const CueRow = memo(CueRowImpl);
+
+// Id → cue for the whole tree, built once per cue array (rows share it).
+let indexFor: CueSummary[] | null = null;
+let index = new Map<string, CueSummary>();
+
+function cueIndex(cues: CueSummary[]): Map<string, CueSummary> {
+  if (cues !== indexFor) {
+    index = new Map();
+    const walk = (list: CueSummary[]) => {
+      for (const c of list) {
+        index.set(c.id, c);
+        if (c.children) walk(c.children);
+      }
+    };
+    walk(cues);
+    indexFor = cues;
+  }
+  return index;
+}
+
+/** What a Fade/Stop/Devamp/Command cue acts on, as QLab's Target column
+ *  shows it: the target's number, or its name when it has none. */
+export function targetLabel(cue: CueSummary, cues: CueSummary[]): string {
+  const byId = cueIndex(cues);
+  const parts = (cue.target_ids ?? []).map((id) => {
+    const t = byId.get(id);
+    if (!t) return "(missing cue)";
+    return t.number ? t.number : t.name || "(unnamed cue)";
+  });
+  if (parts.length === 0) parts.push(...(cue.target_numbers ?? []));
+  return parts.join(", ");
+}

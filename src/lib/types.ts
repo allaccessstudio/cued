@@ -245,6 +245,10 @@ export interface CueSummary {
   /** Memo Cue only: the note shown in the Target column, where a media cue
    *  shows its filename. */
   memo_text?: string;
+  /** Fade, Stop, Devamp and Command cues: the cues they act on (Target column). */
+  target_ids?: CueId[];
+  /** Targets given by cue number only (not yet resolved to an id). */
+  target_numbers?: string[];
   /** True while the audio file is being decoded in a background thread. */
   is_loading: boolean;
   /** True when this cue is disabled — skipped by the transport on GO. */

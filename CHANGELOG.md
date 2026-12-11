@@ -3,6 +3,27 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.9 (2026-12-12)
+
+### Fixed
+- Clicking a disabled cue's cart tile (or firing a disabled cue from a
+  hotkey, MIDI or OSC trigger) started the cue after it. A disabled cue
+  now does nothing when fired directly.
+- The Active Cues panel's stop and pause buttons did nothing for a cue
+  inside a group. They now work on grouped cues too.
+- Stopping a group could leave its running child stuck on "RUNNING 0:00"
+  in the Active Cues panel.
+- The Inspector could show the previous cue's fields under the new cue's
+  name when you clicked quickly between cues.
+
+### Changed
+- The Target column shows what Fade, Stop, Devamp and Command cues act on
+  (the target's cue number, or its name), as QLab does. It follows
+  renumbering.
+- Cart tiles: firing a tile also selects it, so the Inspector shows it;
+  right-click selects a tile without firing it. Selected, disabled and
+  broken (missing media) tiles are now marked.
+
 ## 1.5.8 (2026-12-11)
 
 ### Fixed

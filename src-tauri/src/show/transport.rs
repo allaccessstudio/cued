@@ -338,6 +338,17 @@ impl Transport {
     /// Parks the Playhead on `cue_id` then fires it via the normal GO path so
     /// Auto-Continue / Auto-Follow chains still work.
     pub fn go_by_id(&mut self, cue_list: &mut CueList, cue_id: &CueId) -> Result<GoResult> {
+        // A disabled cue does nothing when fired directly (cart tile, trigger).
+        // Without this, `go` would skip past it and fire its neighbour.
+        if cue_list
+            .get_recursive(cue_id)
+            .is_some_and(|c| c.is_disabled())
+        {
+            return Ok(GoResult {
+                triggered: Vec::new(),
+                stopped: Vec::new(),
+            });
+        }
         cue_list.set_playhead(Some(*cue_id))?;
         self.go(cue_list)
     }
@@ -349,7 +360,7 @@ impl Transport {
     /// Stop a specific cue (with soft fade-out).
     pub fn stop_cue(&mut self, cue_list: &mut CueList, cue_id: &CueId) -> Result<()> {
         let cue = cue_list
-            .get_mut(cue_id)
+            .get_mut_recursive(cue_id)
             .ok_or_else(|| anyhow!("Cue not found: {:?}", cue_id))?;
         cue.stop(&self.context)
     }
@@ -357,7 +368,7 @@ impl Transport {
     /// Hard-stop a specific cue (immediate cut, no fade).
     pub fn hard_stop_cue(&mut self, cue_list: &mut CueList, cue_id: &CueId) -> Result<()> {
         let cue = cue_list
-            .get_mut(cue_id)
+            .get_mut_recursive(cue_id)
             .ok_or_else(|| anyhow!("Cue not found: {:?}", cue_id))?;
         cue.hard_stop(&self.context)
     }
@@ -413,7 +424,7 @@ impl Transport {
     /// Pause a specific cue.
     pub fn pause_cue(&mut self, cue_list: &mut CueList, cue_id: &CueId) -> Result<()> {
         let cue = cue_list
-            .get_mut(cue_id)
+            .get_mut_recursive(cue_id)
             .ok_or_else(|| anyhow!("Cue not found: {:?}", cue_id))?;
         cue.pause(&self.context)
     }
@@ -421,7 +432,7 @@ impl Transport {
     /// Resume a paused cue.
     pub fn resume_cue(&mut self, cue_list: &mut CueList, cue_id: &CueId) -> Result<()> {
         let cue = cue_list
-            .get_mut(cue_id)
+            .get_mut_recursive(cue_id)
             .ok_or_else(|| anyhow!("Cue not found: {:?}", cue_id))?;
         cue.resume(&self.context)
     }

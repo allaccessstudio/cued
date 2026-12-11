@@ -143,6 +143,13 @@ pub trait Cue: Send {
         None
     }
 
+    /// The cues this cue acts on, as `(ids, numbers)` — Fade, Stop, Devamp
+    /// and Command cues. The cue list shows them in the Target column, as
+    /// QLab does. Empty for every other cue type.
+    fn cue_targets(&self) -> (&[CueId], &[String]) {
+        (&[], &[])
+    }
+
     // -----------------------------------------------------------------------
     // State
     // -----------------------------------------------------------------------

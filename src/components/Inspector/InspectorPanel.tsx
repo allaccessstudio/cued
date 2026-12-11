@@ -115,13 +115,21 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
     setCueData(null);
     const available = tabsFor(selectedCue.cue_type).map((t) => t.id);
     setActiveTab((prev) => (available.includes(prev) ? prev : "basics"));
-    getCue(selectedCue.id)
+    // A slower answer for the previously selected cue must never land on
+    // this one: the Inspector would show (and save edits to) the wrong cue.
+    let current = true;
+    const id = selectedCue.id;
+    getCue(id)
       .then((data) => {
+        if (!current || (data as { id?: string }).id !== id) return;
         // Merge cue_type from the summary in case the serialised form uses
         // a different key ("type" vs "cue_type").
         setCueData({ ...data, cue_type: selectedCue.cue_type } as CueData);
       })
       .catch(console.error);
+    return () => {
+      current = false;
+    };
     // reloadToken: the clip editor dock saved this cue — re-fetch it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCue?.id, reloadToken]);
