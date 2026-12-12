@@ -448,6 +448,23 @@ fn auto_continue_with_nonzero_postwait_defers_the_chain() {
         vec![id1],
         "a post-wait > 0 must not chain within the same GO"
     );
+
+    // The Memo finished instantly, so nothing would ever count its post-wait
+    // down while it runs: the list must hold the owed GO (it was lost, and
+    // the chain silently stopped at the Memo).
+    let due = *list.pending_continues.get(&id1).expect("chain scheduled");
+    let now = std::time::Instant::now();
+    assert!(due > now && due <= now + Duration::from_millis(100));
+    assert!(!list.take_due_continues(now), "not due yet");
+    assert!(list.take_due_continues(now + Duration::from_millis(150)));
+    assert!(list.pending_continues.is_empty());
+
+    // Stop All cancels a chain still counting down.
+    list.playhead_cue_id = Some(id1);
+    transport.go(&mut list).unwrap();
+    assert!(!list.pending_continues.is_empty());
+    transport.stop_all(&mut list).unwrap();
+    assert!(list.pending_continues.is_empty(), "Stop All cancels it");
 }
 
 #[test]

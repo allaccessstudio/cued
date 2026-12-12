@@ -188,9 +188,26 @@ pub struct CueList {
     /// numbers untouched; when `true`, they resequence via [`renumber_all`].
     /// Kept in sync by the workspace whenever preferences load or change.
     pub auto_renumber: bool,
+    /// Auto-Continue / Auto-Follow GOs waiting out a cue's post-wait after
+    /// the cue itself has finished (runtime, not persisted): cue → when the
+    /// list should GO. Kept on the list so Stop All and stopping the cue
+    /// cancel them.
+    pub pending_continues: HashMap<CueId, std::time::Instant>,
 }
 
 impl CueList {
+    /// GO this list at `due` on behalf of `cue` — its post-wait outlasted it.
+    pub fn schedule_continue(&mut self, cue: CueId, due: std::time::Instant) {
+        self.pending_continues.insert(cue, due);
+    }
+
+    /// Remove the continues that are due at `now`; `true` if any were.
+    pub fn take_due_continues(&mut self, now: std::time::Instant) -> bool {
+        let before = self.pending_continues.len();
+        self.pending_continues.retain(|_, due| *due > now);
+        self.pending_continues.len() != before
+    }
+
     /// Create a new, empty cue list.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -207,6 +224,7 @@ impl CueList {
             wallclock_triggers: HashMap::new(),
             flagged: Default::default(),
             wallclock_last_checked: None,
+            pending_continues: HashMap::new(),
             auto_renumber: false,
         }
     }
@@ -1065,6 +1083,7 @@ impl CueList {
             wallclock_triggers,
             flagged,
             wallclock_last_checked: None,
+            pending_continues: HashMap::new(),
             auto_renumber: false,
         })
     }

@@ -62,8 +62,6 @@ pub fn run(
             .expect("Failed to spawn timer refresh thread");
     }
 
-    // Maps a completed cue's ID to the deadline and the ID of its cue list.
-    let mut auto_follow_pending: HashMap<CueId, (Instant, uuid::Uuid)> = HashMap::new();
     // Last TC position seen — for the TC dispatcher monotone guard.
     let mut prev_tc_frame: Option<u64> = None;
     // Per-group snapshot: (active_child_id, any_child_running).
@@ -91,7 +89,6 @@ pub fn run(
             tc_rx.as_ref(),
             &midi_listener,
             &mut prev_tc_frame,
-            &mut auto_follow_pending,
             &mut prev_group_state,
             &mut prev_running_cues,
             &mut prev_playhead_cue,
@@ -278,7 +275,6 @@ fn tick(
     tc_rx: Option<&crossbeam_channel::Receiver<TcEvent>>,
     midi_listener: &Arc<Mutex<Option<Arc<crate::engine::midi_trigger::MidiTriggerListener>>>>,
     prev_tc_frame: &mut Option<u64>,
-    auto_follow_pending: &mut HashMap<CueId, (Instant, uuid::Uuid)>,
     prev_group_state: &mut HashMap<CueId, (Option<CueId>, bool)>,
     prev_running_cues: &mut Vec<CueId>,
     prev_playhead_cue: &mut Option<CueId>,
@@ -643,14 +639,11 @@ fn tick(
 
     // Resolve pending auto-follow delays and collect which lists need a GO.
     let now = Instant::now();
-    auto_follow_pending.retain(|_id, (due, list_id)| {
-        if now >= *due {
-            should_go_lists.insert(*list_id);
-            false
-        } else {
-            true
+    for cl in ws.cue_lists.iter_mut() {
+        if cl.take_due_continues(now) {
+            should_go_lists.insert(cl.id);
         }
-    });
+    }
 
     for &list_id in &cue_list_ids {
         // 5. Tick all Running cues.
@@ -722,6 +715,8 @@ fn tick(
         // 6. Detect completions.
         let mut newly_completed: Vec<(CueId, ContinueMode, Duration)> = Vec::new();
         let mut advance_playhead_ids: Vec<CueId> = Vec::new();
+        // GOs owed after a post-wait that outlasted its cue: (cue, due).
+        let mut late_continues: Vec<(CueId, Instant)> = Vec::new();
 
         if let Some(cl) = ws.cue_list_by_id_mut(list_id) {
             // Reap nested children whose voice completed first, so a group whose
@@ -753,6 +748,15 @@ fn tick(
                         cue.continue_mode()
                     };
                     let pw = cue.post_wait();
+                    // An Auto-Continue cue that finished before its post-wait
+                    // ran out still owes the next GO (post-wait counts from GO).
+                    if cm == ContinueMode::AutoContinue
+                        && !cue.is_auto_continue_fired()
+                        && !pw.is_zero()
+                    {
+                        let left = pw.saturating_sub(cue.action_elapsed());
+                        late_continues.push((id, Instant::now() + left));
+                    }
                     if cue.holds_playhead() && current_playhead == Some(id) {
                         advance_playhead_ids.push(id);
                     }
@@ -831,8 +835,13 @@ fn tick(
                 if pw.is_zero() {
                     should_go_lists.insert(list_id);
                 } else {
-                    auto_follow_pending.insert(*cue_id, (Instant::now() + *pw, list_id));
+                    late_continues.push((*cue_id, Instant::now() + *pw));
                 }
+            }
+        }
+        if let Some(cl) = ws.cue_list_by_id_mut(list_id) {
+            for (cue_id, due) in late_continues {
+                cl.schedule_continue(cue_id, due);
             }
         }
 
@@ -926,8 +935,10 @@ fn tick(
     }
 
     // Capture final playhead for the GO event (active list only, matching QLab).
-    let go_final_playhead: Option<CueId> = if !all_go_triggered.is_empty() {
-        ws.active_cue_list().and_then(|cl| cl.playhead_cue_id)
+    // `Some(None)` = a GO ran the playhead off the end of the list; the UI
+    // must hear that too, or it keeps showing the last cue as next.
+    let go_final_playhead: Option<Option<CueId>> = if !all_go_triggered.is_empty() {
+        ws.active_cue_list().map(|cl| cl.playhead_cue_id)
     } else {
         None
     };
@@ -1009,7 +1020,25 @@ fn tick(
     // Rename for clarity in the rest of the function.
     let newly_completed = all_newly_completed;
     let time_snapshots = all_time_snapshots;
-    let go_triggered = all_go_triggered;
+    // Report each fired cue's real state: an instant cue (Memo, OSC, Stop…)
+    // has already finished, and announcing it as "running" left it stuck on
+    // RUNNING in the UI, since nothing would ever say it stopped.
+    let go_triggered: Vec<(CueId, &'static str)> = all_go_triggered
+        .into_iter()
+        .map(|id| {
+            let state = ws
+                .cue_lists
+                .iter()
+                .find_map(|cl| cl.get_recursive(&id))
+                .map(|c| c.state());
+            let label = match state {
+                Some(CueState::Running) => "running",
+                Some(CueState::Paused) => "paused",
+                _ => "standby",
+            };
+            (id, label)
+        })
+        .collect();
     let go_stopped = all_go_stopped;
 
     drop(ws);
@@ -1105,15 +1134,18 @@ fn tick(
 
     if !go_triggered.is_empty() {
         if let Some(phid) = go_final_playhead {
-            let _ = handle.emit("playhead-moved", serde_json::json!({ "cue_id": phid }));
+            let _ = handle.emit(
+                "playhead-moved",
+                serde_json::json!({ "cue_id": phid.map(|u| u.to_string()) }),
+            );
         }
-        for triggered_id in &go_triggered {
+        for (triggered_id, new_state) in &go_triggered {
             let _ = handle.emit(
                 "cue-state-changed",
                 serde_json::json!({
                     "cue_id": triggered_id,
                     "old_state": "standby",
-                    "new_state": "running",
+                    "new_state": new_state,
                 }),
             );
         }

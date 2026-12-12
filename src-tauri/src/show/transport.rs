@@ -308,6 +308,16 @@ impl Transport {
                     cue.mark_auto_continue_fired();
                 }
             }
+            // An instant cue (Memo, OSC, Stop…) has already finished, so the
+            // event loop never sees it running to count its post-wait down.
+            // Hand the countdown to the list instead — QLab counts post-wait
+            // from the GO, whether or not the cue is still playing.
+            if !is_still_running
+                && !post_wait.is_zero()
+                && continue_mode == ContinueMode::AutoContinue
+            {
+                cue_list.schedule_continue(cue_id, std::time::Instant::now() + post_wait);
+            }
 
             // Cues a Command cue acted on are reported as triggered so the UI
             // refreshes their row — their state changed without them being GO'd.
@@ -359,6 +369,8 @@ impl Transport {
 
     /// Stop a specific cue (with soft fade-out).
     pub fn stop_cue(&mut self, cue_list: &mut CueList, cue_id: &CueId) -> Result<()> {
+        // Stopping a cue also cancels its post-wait chain.
+        cue_list.pending_continues.remove(cue_id);
         let cue = cue_list
             .get_mut_recursive(cue_id)
             .ok_or_else(|| anyhow!("Cue not found: {:?}", cue_id))?;
@@ -367,6 +379,8 @@ impl Transport {
 
     /// Hard-stop a specific cue (immediate cut, no fade).
     pub fn hard_stop_cue(&mut self, cue_list: &mut CueList, cue_id: &CueId) -> Result<()> {
+        // Stopping a cue also cancels its post-wait chain.
+        cue_list.pending_continues.remove(cue_id);
         let cue = cue_list
             .get_mut_recursive(cue_id)
             .ok_or_else(|| anyhow!("Cue not found: {:?}", cue_id))?;
@@ -375,6 +389,8 @@ impl Transport {
 
     /// Stop all running cues with a soft fade-out.
     pub fn stop_all(&mut self, cue_list: &mut CueList) -> Result<()> {
+        // Stop All also cancels chains still counting down a post-wait.
+        cue_list.pending_continues.clear();
         let running_ids: Vec<CueId> = cue_list
             .cues
             .iter()
@@ -399,6 +415,7 @@ impl Transport {
     /// through its own `hard_stop()`.  The engine-level backstop silences
     /// those too, and the final reset pass clears their stale bookkeeping.
     pub fn hard_stop_all(&mut self, cue_list: &mut CueList) -> Result<()> {
+        cue_list.pending_continues.clear();
         let running_ids: Vec<CueId> = cue_list
             .cues
             .iter()
