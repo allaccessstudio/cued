@@ -550,19 +550,6 @@ pub fn load_cue_to_time(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::cue_label;
-
-    #[test]
-    fn cue_labels_read_naturally() {
-        assert_eq!(cue_label("3", "Intro"), "Cue 3 “Intro”");
-        assert_eq!(cue_label("3", " "), "Cue 3");
-        assert_eq!(cue_label("", "Intro"), "“Intro”");
-        assert_eq!(cue_label("", ""), "The cue");
-    }
-}
-
 /// The UI state name of a cue that a GO just fired. An instant cue (Memo,
 /// OSC, Stop…) has already finished, so it must not be announced as
 /// "running" — nothing would ever say it stopped.
@@ -575,5 +562,18 @@ fn state_label(
         Some(CueState::Running) => "running",
         Some(CueState::Paused) => "paused",
         _ => "standby",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cue_label;
+
+    #[test]
+    fn cue_labels_read_naturally() {
+        assert_eq!(cue_label("3", "Intro"), "Cue 3 “Intro”");
+        assert_eq!(cue_label("3", " "), "Cue 3");
+        assert_eq!(cue_label("", "Intro"), "“Intro”");
+        assert_eq!(cue_label("", ""), "The cue");
     }
 }
