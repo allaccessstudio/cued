@@ -366,3 +366,53 @@ fn a_visual_cue_without_output_plays_on_the_main_one() {
     }
     let _ = registry;
 }
+
+/// Media in a folder next to the workspace's (`Show/Workspace/show.cued` with
+/// `Show/Audio/`) is saved as `../Audio/…`, so the show folder can move to
+/// another machine. It used to stay absolute unless it sat *inside* the
+/// workspace folder. Paths far from the workspace stay absolute.
+#[test]
+fn media_beside_the_workspace_folder_is_saved_relative_and_loads_back() {
+    let registry = full_registry();
+    let show = temp_dir("ws_sibling");
+    let ws_dir = show.join("Workspace");
+    let deep_dir = show.join("a").join("b").join("c");
+    std::fs::create_dir_all(&ws_dir).unwrap();
+    std::fs::create_dir_all(&deep_dir).unwrap();
+    let near = show.join("Audio").join("track.wav");
+    let far = show.join("far.wav");
+
+    let mut a = valid_cue(CueType::Audio, "Near");
+    a["file_path"] = serde_json::json!(near.to_string_lossy());
+    let mut b = valid_cue(CueType::Audio, "Far");
+    b["file_path"] = serde_json::json!(far.to_string_lossy());
+    let doc = workspace_doc(1, vec![a, b]);
+    let mut ws = Workspace::from_json_str(&doc, None, &registry).expect("loads");
+
+    // Near: one folder up.
+    let path = ws_dir.join("show.cued");
+    ws.save(Some(path.clone())).expect("save");
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let cues = &saved["cue_lists"][0]["cues"];
+    assert_eq!(cues[0]["file_path"], "../Audio/track.wav");
+
+    let loaded = Workspace::load(path, &registry).expect("load");
+    let got = loaded.active_cue_list().unwrap().cues[0]
+        .media_file_path()
+        .unwrap();
+    assert_eq!(got, near, "loads back as a clean absolute path (no `..`)");
+
+    // Far: three folders up from a/b/c is past the limit — kept absolute.
+    let deep = deep_dir.join("show.cued");
+    ws.save(Some(deep.clone())).expect("save");
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&deep).unwrap()).unwrap();
+    let far_saved = saved["cue_lists"][0]["cues"][1]["file_path"]
+        .as_str()
+        .unwrap();
+    assert!(
+        std::path::Path::new(far_saved).is_absolute(),
+        "got {far_saved}"
+    );
+}

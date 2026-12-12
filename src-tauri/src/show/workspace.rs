@@ -35,6 +35,61 @@ use super::cue_list::CueList;
 // are portable across machines and drive letters.
 // ---------------------------------------------------------------------------
 
+/// How many folders up a saved media path may climb (`../../Audio/x.wav`).
+/// Media next to the workspace's folder — `Show/Workspace/show.cued` with
+/// `Show/Audio/` — is the usual layout and must stay portable; a path that
+/// would climb further shares nothing meaningful with the workspace and is
+/// kept absolute.
+const MAX_PARENT_STEPS: usize = 2;
+
+/// `path` relative to `base`, with forward slashes, or `None` when it should
+/// stay absolute (another drive, or more than [`MAX_PARENT_STEPS`] up).
+fn relative_media_path(path: &Path, base: &Path) -> Option<String> {
+    use std::path::Component;
+    let path = normalize(path);
+    let base = normalize(base);
+    let p: Vec<Component> = path.components().collect();
+    let b: Vec<Component> = base.components().collect();
+    let common = p.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    // Nothing shared but the root (or a different drive/prefix).
+    let shared_beyond_root = p[..common]
+        .iter()
+        .any(|c| matches!(c, Component::Normal(_)));
+    if !shared_beyond_root {
+        return None;
+    }
+    let ups = b.len() - common;
+    if ups > MAX_PARENT_STEPS {
+        return None;
+    }
+    let mut parts: Vec<String> = vec!["..".to_string(); ups];
+    parts.extend(
+        p[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
+    Some(parts.join("/"))
+}
+
+/// Resolve `.` and `..` lexically, so `Show/Workspace/../Audio/x.wav` is
+/// stored and shown as `Show/Audio/x.wav`.
+fn normalize(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(c);
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// Recursively walk a cues JSON array and convert absolute `file_path` values
 /// to paths relative to `base` (the directory containing the .cued file).
 fn relativize_paths(value: &mut serde_json::Value, base: &std::path::Path) {
@@ -48,12 +103,9 @@ fn relativize_paths(value: &mut serde_json::Value, base: &std::path::Path) {
             if let Some(serde_json::Value::String(p)) = obj.get("file_path") {
                 let path = std::path::Path::new(p.as_str());
                 if path.is_absolute() {
-                    if let Ok(rel) = path.strip_prefix(base) {
-                        // Use forward slashes so the file is readable on any OS.
-                        let rel_str = rel.to_string_lossy().replace('\\', "/");
-                        obj.insert("file_path".into(), serde_json::Value::String(rel_str));
+                    if let Some(rel) = relative_media_path(path, base) {
+                        obj.insert("file_path".into(), serde_json::Value::String(rel));
                     }
-                    // If strip_prefix fails (file is on a different drive), keep absolute.
                 }
             }
             // Recurse into group children.
@@ -78,7 +130,7 @@ fn absolutize_paths(value: &mut serde_json::Value, base: &std::path::Path) {
             if let Some(serde_json::Value::String(p)) = obj.get("file_path") {
                 let path = std::path::Path::new(p.as_str());
                 if path.is_relative() && !p.is_empty() {
-                    let abs = base.join(path);
+                    let abs = normalize(&base.join(path));
                     obj.insert(
                         "file_path".into(),
                         serde_json::Value::String(abs.to_string_lossy().into_owned()),

@@ -751,3 +751,44 @@ fn a_cue_inside_a_group_can_be_paused_resumed_and_stopped_by_id() {
     assert!(!list.get_recursive(&child_id).unwrap().is_running());
     transport.hard_stop_cue(&mut list, &child_id).unwrap();
 }
+
+/// Undo during a show: rebuilding a playing cue from the snapshot reset it to
+/// standby while its sound/picture carried on with nothing owning it. A
+/// playing cue must survive the restore, and one the undo removes must be
+/// handed back so it can be stopped.
+#[test]
+fn undo_keeps_playing_cues_alive_and_hands_back_removed_ones() {
+    use cued_lib::commands::undo_cmds::{restore_snapshot, take_snapshot};
+    let reg = full_registry();
+    let (ctx, _rx) = test_context();
+    let mut transport = Transport::new(ctx);
+
+    // The snapshot holds a standby Wait; then it is fired and a Memo added.
+    let wait = reg.create(&CueType::Wait).unwrap();
+    let wait_id = wait.id();
+    let mut list = list_of(vec![wait]);
+    let before_add = take_snapshot(&list);
+    transport.go(&mut list).unwrap();
+    list.push(memo(
+        &reg,
+        "added",
+        ContinueMode::DoNotContinue,
+        Duration::ZERO,
+    ));
+
+    let removed = restore_snapshot(before_add, &mut list, &reg).unwrap();
+    assert!(removed.is_empty());
+    assert_eq!(list.cues.len(), 1, "the added memo is undone");
+    assert!(
+        list.get(&wait_id).unwrap().is_running(),
+        "the playing Wait must still be running after undo"
+    );
+
+    // Undo the creation of a cue that is now playing: it leaves the list and
+    // comes back to the caller (which stops it).
+    let empty = take_snapshot(&CueList::new("T"));
+    let removed = restore_snapshot(empty, &mut list, &reg).unwrap();
+    assert!(list.cues.is_empty());
+    assert_eq!(removed.len(), 1);
+    assert_eq!(removed[0].id(), wait_id);
+}
