@@ -3,6 +3,22 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.10 (2026-12-12)
+
+### Fixed
+- Undo or redo while cues were playing reset those cues to standby while
+  their sound and pictures carried on, so they vanished from Active Cues and
+  could no longer be stopped or faded. Playing cues now keep running through
+  undo/redo (their own settings change back once they stop); a playing cue
+  whose creation is undone is stopped.
+- Media in a folder next to the workspace's folder (for example
+  `Show/Workspace/show.cued` with `Show/Audio/`) was saved with absolute
+  paths, so the show broke when the folder was copied to another machine.
+  It is now saved as `../Audio/…`. Media further away still saves absolute.
+
+### Changed
+- After a QLab import, Save As starts in the QLab workspace's folder.
+
 ## 1.5.9 (2026-12-12)
 
 ### Fixed

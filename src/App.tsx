@@ -792,6 +792,8 @@ export default function App() {
   const [searchQuery, setSearchQuery]             = useState("");
   const [recoveryInfo, setRecoveryInfo]           = useState<RecoveryInfo | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  /** The QLab workspace the current show was imported from (Save As starts there). */
+  const importedFromRef = useRef<string | null>(null);
 
   // Persist panel visibility + inspector width across launches.
   useEffect(() => {
@@ -921,9 +923,15 @@ export default function App() {
   /** Save to the existing path, or open Save As if no path is set yet.
    *  Returns true if the save completed, false if the user cancelled. */
   const handleSaveAs = useCallback(async (): Promise<boolean> => {
+    // Start where the show lives: its current file's folder, or — for a
+    // fresh QLab import — the folder the QLab workspace came from, so the
+    // media paths save as short relative ones.
+    const fileName = (workspaceInfo?.name ?? "Untitled") + ".cued";
+    const near = workspaceInfo?.file_path ?? importedFromRef.current;
+    const folder = near ? near.slice(0, Math.max(near.lastIndexOf("/"), near.lastIndexOf("\\")) + 1) : "";
     const path = await saveDialog({
       filters: [{ name: "Cued Workspace", extensions: ["cued"] }],
-      defaultPath: (workspaceInfo?.name ?? "Untitled") + ".cued",
+      defaultPath: folder + fileName,
     });
     if (typeof path !== "string") return false;
     const filePath = path.endsWith(".cued") ? path : path + ".cued";
@@ -1010,6 +1018,7 @@ export default function App() {
           // nothing is written into the user's QLab project. Save As is the
           // operator's next step.
           setImportReport(await importQlabWorkspace(path));
+          importedFromRef.current = path;
           await confirmScriptCues(`qlab:${path}`);
           setSearchQuery("");
         } catch (err) {

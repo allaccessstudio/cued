@@ -53,22 +53,55 @@ pub fn take_snapshot(cue_list: &CueList) -> Snapshot {
 
 /// Restore a [`Snapshot`] into `cue_list`, rebuilding every cue via the
 /// registry and re-injecting decoded audio so there is no re-decode round-trip.
-fn restore_snapshot(
+///
+/// A cue that is **running or paused** is kept as it is (its live instance,
+/// voices and timers) instead of being rebuilt from the snapshot: rebuilding
+/// it would reset it to standby while its sound or picture carried on with
+/// no cue owning it — nothing could stop or fade it any more. Undo therefore
+/// leaves a playing cue's own settings alone until it stops.
+///
+/// Returns the running or paused cues the snapshot no longer contains (undoing
+/// the cue's creation); the caller must stop them, as they are now off the list.
+pub fn restore_snapshot(
     snapshot: Snapshot,
     cue_list: &mut CueList,
     registry: &CueRegistry,
-) -> anyhow::Result<()> {
-    cue_list.cues.clear();
+) -> anyhow::Result<Vec<Box<dyn crate::cue::traits::Cue>>> {
+    // Build everything first, so a bad snapshot leaves the list untouched.
+    let mut rebuilt = Vec::with_capacity(snapshot.cues.len());
     for cs in snapshot.cues {
         let mut cue = registry.from_json(cs.json)?;
         apply_decoded_audio(cue.as_mut(), &cs.decoded);
-        cue_list.cues.push(cue);
+        rebuilt.push(cue);
+    }
+    let mut live: std::collections::HashMap<Uuid, Box<dyn crate::cue::traits::Cue>> = cue_list
+        .cues
+        .drain(..)
+        .filter(|c| c.is_running() || c.is_paused())
+        .map(|c| (c.id(), c))
+        .collect();
+    for cue in rebuilt {
+        let kept = live.remove(&cue.id());
+        cue_list.cues.push(kept.unwrap_or(cue));
     }
     // Restore playhead; clear it if the referenced cue no longer exists.
     cue_list.playhead_cue_id = snapshot
         .playhead_id
         .filter(|id| cue_list.cues.iter().any(|c| c.id() == *id));
-    Ok(())
+    Ok(live.into_values().collect())
+}
+
+/// Stop cues that an undo/redo took off the list while they were playing.
+fn stop_removed(state: &AppState, removed: Vec<Box<dyn crate::cue::traits::Cue>>, fade_ms: u32) {
+    if removed.is_empty() {
+        return;
+    }
+    let context = super::transport_cmds::make_context(state, fade_ms);
+    for mut cue in removed {
+        if let Err(e) = cue.hard_stop(&context) {
+            log::warn!("undo: stopping removed cue {}: {e}", cue.id());
+        }
+    }
 }
 
 /// Capture the current cue list state and push it onto the undo stack.
@@ -138,8 +171,10 @@ pub fn undo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<
     let current = take_snapshot(cue_list);
 
     if let Some(prev) = stack.undo(cue_list_id, current) {
-        restore_snapshot(prev, cue_list, &registry).map_err(|e| e.to_string())?;
+        let removed = restore_snapshot(prev, cue_list, &registry).map_err(|e| e.to_string())?;
+        let fade_ms = ws.preferences.audio.default_fade_out_ms;
         ws.mark_modified();
+        stop_removed(&state, removed, fade_ms);
     } else {
         return Ok(()); // nothing to undo
     }
@@ -153,6 +188,7 @@ pub fn undo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<
     drop(registry);
 
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
     let _ = app_handle.emit(
         "playhead-moved",
         serde_json::json!({ "cue_id": playhead_id }),
@@ -173,8 +209,10 @@ pub fn redo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<
     let current = take_snapshot(cue_list);
 
     if let Some(next) = stack.redo(cue_list_id, current) {
-        restore_snapshot(next, cue_list, &registry).map_err(|e| e.to_string())?;
+        let removed = restore_snapshot(next, cue_list, &registry).map_err(|e| e.to_string())?;
+        let fade_ms = ws.preferences.audio.default_fade_out_ms;
         ws.mark_modified();
+        stop_removed(&state, removed, fade_ms);
     } else {
         return Ok(()); // nothing to redo
     }
@@ -188,6 +226,7 @@ pub fn redo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<
     drop(registry);
 
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
     let _ = app_handle.emit(
         "playhead-moved",
         serde_json::json!({ "cue_id": playhead_id }),
