@@ -204,7 +204,7 @@ pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<()
             serde_json::json!({
                 "cue_id": id,
                 "old_state": "standby",
-                "new_state": "running",
+                "new_state": state_label(cue_list, &id),
             }),
         );
     }
@@ -281,7 +281,7 @@ pub fn go_cue(
             serde_json::json!({
                 "cue_id": triggered_id,
                 "old_state": "standby",
-                "new_state": "running",
+                "new_state": state_label(cue_list, &triggered_id),
             }),
         );
     }
@@ -548,6 +548,21 @@ pub fn load_cue_to_time(
     );
     let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
     Ok(())
+}
+
+/// The UI state name of a cue that a GO just fired. An instant cue (Memo,
+/// OSC, Stop…) has already finished, so it must not be announced as
+/// "running" — nothing would ever say it stopped.
+fn state_label(
+    cue_list: &crate::show::cue_list::CueList,
+    id: &crate::cue::types::CueId,
+) -> &'static str {
+    use crate::cue::types::CueState;
+    match cue_list.get_recursive(id).map(|c| c.state()) {
+        Some(CueState::Running) => "running",
+        Some(CueState::Paused) => "paused",
+        _ => "standby",
+    }
 }
 
 #[cfg(test)]

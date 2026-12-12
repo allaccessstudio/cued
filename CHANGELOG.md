@@ -3,6 +3,22 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.11 (2026-12-12)
+
+### Fixed
+- Auto-Continue with a post-wait did nothing when the cue finished before
+  its post-wait ran out — every Memo, OSC, Stop or other instant cue, and
+  any short cue with a longer post-wait. The chain silently stopped there.
+  The post-wait now counts from GO, as in QLab, whether or not the cue is
+  still playing.
+- Stop All (and stopping the cue) now cancels a chain that is still
+  counting down a post-wait. Before, an Auto-Follow with a post-wait could
+  fire the next cue after Stop All.
+- A Memo or other instant cue fired by an Auto-Continue/Auto-Follow chain
+  stayed stuck on "RUNNING" in Active Cues.
+- When a chain ran to the end of the list, the GO panel kept showing the
+  last cue as next.
+
 ## 1.5.10 (2026-12-12)
 
 ### Fixed
