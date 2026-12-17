@@ -3,6 +3,16 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.12 (2026-12-17)
+
+### Changed
+- Show mode has cue list tabs when the workspace has more than one list, so
+  you can move from Act 1 to Act 2 without going back to Edit mode. They
+  only switch lists; adding, renaming and removing stay in Edit mode.
+- Opening a show that was saved with the playhead past the end (after a
+  run) now stands by on the first cue instead of "End of the cue list".
+  Crash recovery and sync still keep the exact playhead.
+
 ## 1.5.11 (2026-12-12)
 
 ### Fixed

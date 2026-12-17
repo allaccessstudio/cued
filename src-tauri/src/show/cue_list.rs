@@ -954,7 +954,8 @@ impl CueList {
         // A playhead naming a cue that isn't in the list (a hand-edited or
         // merged file) would leave the operator at "End of the cue list"
         // with every cue still to run: stand by on the first cue instead.
-        // `None` (the playhead really was past the end) is kept.
+        // `None` (the playhead really was past the end) is kept here;
+        // `Workspace::load` stands a freshly opened show by on its first cue.
         fn holds(cues: &[Box<dyn Cue>], id: &CueId) -> bool {
             cues.iter().any(|c| {
                 c.id() == *id || c.child_cues().is_some_and(|children| holds(children, id))

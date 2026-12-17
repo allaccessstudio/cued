@@ -784,6 +784,16 @@ impl Workspace {
         let base_dir = path.parent().map(|p| p.to_path_buf());
         let mut ws = Self::from_json_str(&content, base_dir.as_deref(), registry)?;
 
+        // Opening a show saved after the run (playhead past the end) would
+        // greet the operator with "End of the cue list" and a dead GO. Stand
+        // by on the first cue instead. Only for opening a file: crash
+        // recovery and sync keep the exact playhead.
+        for list in ws.cue_lists.iter_mut() {
+            if list.playhead_cue_id.is_none() {
+                list.playhead_cue_id = list.cues.first().map(|c| c.id());
+            }
+        }
+
         // Derive the name from the filename stem so it always matches the file,
         // even if the JSON still contains an older name (e.g. "Untitled").
         if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
