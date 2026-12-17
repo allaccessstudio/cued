@@ -3,6 +3,7 @@
 import { useEffect, useRef, useMemo } from "react";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useTimingStore } from "../../stores/timingStore";
+import { setActiveCueList } from "../../lib/commands";
 import type { CueSummary } from "../../lib/types";
 
 // ---------------------------------------------------------------------------
@@ -201,7 +202,51 @@ function ShowCard({ cue, isArmed, isCompleted }: CardProps) {
 // Main view
 // ---------------------------------------------------------------------------
 
-export function ShowModeView() {
+/** Switch-only cue list tabs: in Show mode the operator can move between
+ *  lists (Act 1 → Act 2) but not add, rename or remove them. */
+function ShowListTabs({ onRefresh }: { onRefresh: () => void }) {
+  const { cueLists, activeCueListId } = useWorkspaceStore();
+  if (cueLists.length < 2) return null;
+  return (
+    <div
+      role="tablist"
+      aria-label="Cue lists"
+      style={{
+        display: "flex", gap: 4, padding: "8px 24px 0", flexShrink: 0,
+        overflowX: "auto",
+      }}
+    >
+      {cueLists.map((list) => {
+        const active = list.id === activeCueListId;
+        return (
+          <button
+            key={list.id}
+            role="tab"
+            aria-selected={active}
+            onClick={(e) => {
+              // Give focus back so Space stays GO, never "press this tab".
+              e.currentTarget.blur();
+              if (active) return;
+              setActiveCueList(list.id).then(onRefresh).catch(console.error);
+            }}
+            style={{
+              padding: "6px 14px", borderRadius: 6, fontSize: 13,
+              cursor: active ? "default" : "pointer",
+              background: active ? "var(--wc-bg-surface)" : "transparent",
+              color: active ? "var(--wc-text)" : "var(--wc-text-muted)",
+              border: active ? "1px solid var(--wc-border-strong)" : "1px solid transparent",
+              fontWeight: active ? 600 : 400,
+            }}
+          >
+            {list.name}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ShowModeView({ onRefresh }: { onRefresh: () => void }) {
   const { cues, playheadCueId } = useWorkspaceStore();
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -226,6 +271,8 @@ export function ShowModeView() {
   }, [playheadCueId]);
 
   return (
+    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+    <ShowListTabs onRefresh={onRefresh} />
     <div
       ref={scrollRef}
       style={{
@@ -252,6 +299,7 @@ export function ShowModeView() {
           />
         );
       })}
+    </div>
     </div>
   );
 }

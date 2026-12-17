@@ -416,3 +416,23 @@ fn media_beside_the_workspace_folder_is_saved_relative_and_loads_back() {
         "got {far_saved}"
     );
 }
+
+/// A show saved after the run (playhead past the end, or a file with no
+/// playhead at all) opens standing by on the first cue, not on a dead GO.
+#[test]
+fn opening_a_show_saved_at_the_end_stands_by_on_the_first_cue() {
+    let registry = full_registry();
+    let dir = temp_dir("ws_end_playhead");
+    let a = valid_cue(CueType::Memo, "First");
+    let b = valid_cue(CueType::Memo, "Second");
+    let first_id = a["id"].as_str().unwrap().to_string();
+    let doc = workspace_doc(1, vec![a, b]);
+    let mut ws = Workspace::from_json_str(&doc, None, &registry).expect("loads");
+    ws.active_cue_list_mut().unwrap().playhead_cue_id = None;
+    let path = dir.join("end.cued");
+    ws.save(Some(path.clone())).expect("save");
+
+    let loaded = Workspace::load(path, &registry).expect("load");
+    let ph = loaded.active_cue_list().unwrap().playhead_cue_id;
+    assert_eq!(ph.map(|u| u.to_string()), Some(first_id));
+}

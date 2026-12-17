@@ -1587,7 +1587,7 @@ export default function App() {
       {/* Main area — the inspector docks under the list (default) or at the right */}
       <div style={{ display: "flex", flexDirection: inspectorDock === "bottom" ? "column" : "row", flex: 1, overflow: "hidden" }}>
         {showMode ? (
-          <ShowModeView />
+          <ShowModeView onRefresh={handleRefresh} />
         ) : (
           <>
             <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
