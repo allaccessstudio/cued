@@ -17,6 +17,23 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # TEMPORARY (removed before merge): hash and inspect libmpv builds so the
+  # pin can be bumped without trusting one download.
+  libmpv-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download, hash and inspect
+        run: |
+          sudo apt-get install -y p7zip-full >/dev/null
+          for f in mpv-dev-x86_64-20260412-git-062f4bf.7z mpv-dev-x86_64-20261108-git-55d3feb45c.7z; do
+            for m in master netix; do
+              curl -fsSL --retry 3 -o "$m-$f" "https://$m.dl.sourceforge.net/project/mpv-player-windows/libmpv/${f}?viasf=1" || echo "download failed $m $f"
+              echo "$m $f size=$(stat -c%s "$m-$f" 2>/dev/null) sha256=$(sha256sum "$m-$f" | cut -d' ' -f1) sha1=$(sha1sum "$m-$f" | cut -d' ' -f1)"
+            done
+            mkdir -p "x-$f" && 7z e -y "master-$f" libmpv-2.dll "-ox-$f" >/dev/null && \
+              strings -n 8 "x-$f/libmpv-2.dll" | grep -E "^(FFmpeg version|Lavc|Lavf|libavcodec|N-[0-9]+-g[0-9a-f]+|mpv v|v0\.[0-9]+)" | sort -u | head -20
+          done
   # Versions in package.json, Cargo.toml and tauri.conf.json must agree — the
   # Store rejects a package whose version does not move, and the updater
   # compares against tauri.conf.json.
