@@ -3,6 +3,15 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.13 (2026-12-18)
+
+### Changed
+- Dependency updates: serde, chrono and socket2 (minor), if-addrs 0.16,
+  vite and the Space Grotesk font package.
+- glow (the OpenGL wrapper used by the video outputs) stays on 0.13 for now:
+  0.18 built, but video layers went black in one hidden-then-shown output
+  test on Linux.
+
 ## 1.5.12 (2026-12-17)
 
 ### Changed

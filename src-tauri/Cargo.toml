@@ -1,6 +1,6 @@
 [package]
 name = "cued"
-version = "1.5.12"
+version = "1.5.13"
 edition = "2021"
 description = "Professional, cross-platform show-control application for live events"
 authors = ["Cued contributors", "Inkue contributors (upstream)"]
@@ -92,7 +92,7 @@ winit = "0.30"
 
 # Thin safe wrapper around OpenGL for the fade quad shader.
 glow = "0.13"
-if-addrs = "0.15.0"
+if-addrs = "0.16.0"
 tauri-plugin-opener = "2.5.4"
 tauri-plugin-updater = "2.10.1"
 tauri-plugin-process = "2.3.1"

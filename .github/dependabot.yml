@@ -20,6 +20,12 @@ updates:
       # the macOS build in #47).
       - dependency-name: objc2-foundation
         update-types: [version-update:semver-major, version-update:semver-minor]
+      # glow 0.18 builds (one tex_image_2d argument change), but in testing
+      # on Linux video layers went black after the output window was hidden
+      # and shown again while a video played; 0.13 does not. Held until
+      # that is understood (#65).
+      - dependency-name: glow
+        update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
       # tauri and its plugins must move with their @tauri-apps npm packages
       # (scripts/check_tauri_versions.py); those updates are combined by hand.
