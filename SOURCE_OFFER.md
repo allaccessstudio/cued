@@ -25,7 +25,8 @@ still provide their source when you distribute them**:
 
 | Platform | Binary | Exact source |
 |---|---|---|
-| Windows x64 | `libmpv-2.dll` from `mpv-dev-x86_64-20260412-git-062f4bf.7z` (SHA-256 `f66f0407…7806`, pinned in `release.yml`) | mpv commit `062f4bf` (https://github.com/mpv-player/mpv) plus the build recipe and every dependency source used by the shinchiro build: https://github.com/shinchiro/mpv-winbuild-cmake (tag/commit matching 2026-04-12) |
+| Windows x64 (1.5.14 and later) | `libmpv-2.dll` from `mpv-dev-x86_64-20261108-git-55d3feb45c.7z` (SHA-256 `7c147cb7…7994`, pinned in `release.yml`) | mpv commit `55d3feb45c`, FFmpeg commit `1ddef7d76d` (the version the DLL reports), plus the build recipe and every dependency source used by the shinchiro build: https://github.com/shinchiro/mpv-winbuild-cmake (commit matching 2026-11-08). Attached to each release as `THIRD_PARTY_SOURCES.txt` and the source archives it lists. |
+| Windows x64 (up to 1.5.13) | `libmpv-2.dll` from `mpv-dev-x86_64-20260412-git-062f4bf.7z` (SHA-256 `f66f0407…7806`) | mpv commit `062f4bf`, FFmpeg commit `c29465bcb6` (the version the DLL reports), plus https://github.com/shinchiro/mpv-winbuild-cmake (commit matching 2026-04-12). The archives attached to those releases name FFmpeg by build date; `c29465bcb6` is the exact commit. |
 | macOS (universal) | `libmpv.dylib` and the Homebrew libraries `scripts/bundle_macos_libs.sh` copies | The Homebrew formulae versions recorded in the release build log (`brew info --json=v2 mpv` and its dependency tree); each formula links its upstream source tarball |
 
 > **Maintainer obligation:** mirror these source archives (the shinchiro
