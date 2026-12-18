@@ -3,6 +3,28 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.14 (2026-12-18)
+
+### Security
+- Windows: the bundled video engine (libmpv) is updated from the 12 April
+  2026 build to the 8 November 2026 build (mpv 0.42.0, FFmpeg commit
+  1ddef7d76 of 7 November). The old build's FFmpeg predates the fixes for
+  several crafted-media-file vulnerabilities, including CVE-2026-8461
+  (MagicYUV heap overflow, possible code execution, CVSS 8.8),
+  CVE-2026-125267 (APAC heap overflow), CVE-2026-30997 (AV1 out-of-bounds
+  read), CVE-2026-125251 (VVC reference-list overflow) and CVE-2026-145314
+  (MPEG-1/2 decoder heap overflow), plus the Musepack SV7 and CamStudio
+  read fixes. FFmpeg fixes made after 7 November are not in any Windows
+  build yet; the pin will move when a newer one is published. Linux uses the
+  system's libmpv, so keep the distribution's packages updated.
+- The GPL source attached to each release now names the exact FFmpeg commit
+  inside the bundled DLL (it was approximated by build date).
+- owned_ttf_parser 0.25.1 was yanked; updated to 0.25.3 (with ab_glyph 0.2.33).
+
+### Changed
+- Dependency updates: tauri 2.13.1 and its crates, the Rust minor group, vite
+  8.4.3, @tauri-apps/cli 2.13.1, @types/react.
+
 ## 1.5.13 (2026-12-18)
 
 ### Changed

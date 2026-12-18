@@ -223,7 +223,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: mpv-dev.7z
-          key: libmpv-win-f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806
+          key: libmpv-win-7c147cb7ceaba717414e782ef4398de728f679db6e86daaa8aeb175670cb7994
 
       - name: Download libmpv (Windows)
         if: matrix.platform == 'windows-latest'
@@ -235,8 +235,8 @@ jobs:
           # pin stays resolvable. To bump: pick a new file from
           # https://sourceforge.net/projects/mpv-player-windows/files/libmpv/ and update
           # both values below (its SHA-256 is the hash of the .7z archive).
-          $LIBMPV_URL    = 'https://downloads.sourceforge.net/project/mpv-player-windows/libmpv/mpv-dev-x86_64-20260412-git-062f4bf.7z'
-          $LIBMPV_SHA256 = 'f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806'
+          $LIBMPV_URL    = 'https://downloads.sourceforge.net/project/mpv-player-windows/libmpv/mpv-dev-x86_64-20261108-git-55d3feb45c.7z'
+          $LIBMPV_SHA256 = '7c147cb7ceaba717414e782ef4398de728f679db6e86daaa8aeb175670cb7994'
 
           New-Item -ItemType Directory -Force src-tauri/vendor/mpv | Out-Null
           # SourceForge sometimes answers with a tiny redirect/HTML page instead
@@ -422,12 +422,12 @@ jobs:
         uses: actions/cache@v6
         with:
           path: mpv-dev.7z
-          key: libmpv-win-f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806
+          key: libmpv-win-7c147cb7ceaba717414e782ef4398de728f679db6e86daaa8aeb175670cb7994
       - name: Download pinned libmpv
         shell: pwsh
         run: |
-          $LIBMPV_URL    = 'https://downloads.sourceforge.net/project/mpv-player-windows/libmpv/mpv-dev-x86_64-20260412-git-062f4bf.7z'
-          $LIBMPV_SHA256 = 'f66f04075da0cbccd106513eab67b78b72ac00780423a9fe3c6e34ae93317806'
+          $LIBMPV_URL    = 'https://downloads.sourceforge.net/project/mpv-player-windows/libmpv/mpv-dev-x86_64-20261108-git-55d3feb45c.7z'
+          $LIBMPV_SHA256 = '7c147cb7ceaba717414e782ef4398de728f679db6e86daaa8aeb175670cb7994'
           New-Item -ItemType Directory -Force src-tauri/vendor/mpv | Out-Null
           # SourceForge sometimes answers with a tiny redirect/HTML page instead
           # of the file, so try its mirrors a few times, and keep the archive in
@@ -476,8 +476,9 @@ jobs:
 
   # ── GPL corresponding source for the bundled third-party binaries ───────────
   # Cued's own source is the tagged repository. The Windows libmpv-2.dll is a
-  # pinned shinchiro build (mpv 062f4bf, built 2026-04-12): attach the mpv
-  # source at that commit, FFmpeg as of the build date, and the build recipes
+  # pinned shinchiro build (mpv 55d3feb45c, built 2026-11-08): attach the mpv
+  # source at that commit, FFmpeg at the exact commit the DLL reports
+  # (N-128607-g1ddef7d76, read from libmpv-2.dll), and the build recipes
   # (which name every other dependency and its version). macOS: the Homebrew
   # formula versions used, each of which links its upstream source tarball.
   gpl-sources:
@@ -497,19 +498,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir out
-          curl -fsSL -o out/mpv-062f4bf-source.tar.gz https://github.com/mpv-player/mpv/archive/062f4bf.tar.gz
+          MPV=55d3feb45c3dda1afd02b3087d3463c57d6514f7
+          curl -fsSL -o out/mpv-55d3feb45c-source.tar.gz https://github.com/mpv-player/mpv/archive/$MPV.tar.gz
           git clone --filter=blob:none --no-checkout https://github.com/shinchiro/mpv-winbuild-cmake recipes
-          RC=$(git -C recipes rev-list -1 --before=2026-04-13T00:00:00Z HEAD)
+          RC=$(git -C recipes rev-list -1 --before=2026-11-09T00:00:00Z HEAD)
           git -C recipes archive --format=tar.gz --prefix=mpv-winbuild-cmake/ -o "$PWD/out/mpv-winbuild-cmake-$RC.tar.gz" "$RC"
           git clone --filter=blob:none --no-checkout https://git.ffmpeg.org/ffmpeg.git ffmpeg
-          FC=$(git -C ffmpeg rev-list -1 --before=2026-04-12T23:59:59Z HEAD)
+          # The exact FFmpeg commit built into libmpv-2.dll (its version string).
+          FC=1ddef7d76d8112358885243bde6b9e7c11e8dcaa
           git -C ffmpeg archive --format=tar.gz --prefix=ffmpeg/ -o "$PWD/out/ffmpeg-$FC-source.tar.gz" "$FC"
           mkdir -p homebrew
           tar czf out/homebrew-versions.tar.gz -C homebrew .
           {
             echo "Corresponding source for the third-party binaries bundled with ${{ needs.plan.outputs.tag }}"
-            echo "mpv:                 062f4bf (mpv-062f4bf-source.tar.gz)"
-            echo "FFmpeg:              $FC (ffmpeg-$FC-source.tar.gz) — as of the shinchiro build date"
+            echo "mpv:                 $MPV (mpv-55d3feb45c-source.tar.gz)"
+            echo "FFmpeg:              $FC (ffmpeg-$FC-source.tar.gz) — the commit libmpv-2.dll reports"
             echo "Windows build recipe: shinchiro/mpv-winbuild-cmake $RC (lists every other dependency + version)"
             echo "macOS:               homebrew-versions.tar.gz (formula versions + source URLs)"
             echo "Written offer for anything not attached: see SOURCE_OFFER.md in the repository."
