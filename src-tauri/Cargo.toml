@@ -140,7 +140,7 @@ libc = "0.2"
 winreg = "0.56"
 # Spout sender (engine/output_engine/spout.rs): D3D11 shared texture + named
 # shared memory. Same `windows` version Tauri already pulls in.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Graphics_Direct3D",
