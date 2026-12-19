@@ -103,7 +103,7 @@ export function CueTargetPicker({
         type="text"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder={`Search ${candidates.length} cue${candidates.length > 1 ? "s" : ""}…`}
+        placeholder={`Search ${candidates.length} cue${candidates.length === 1 ? "" : "s"}…`}
         style={{ ...inputStyle, marginBottom: 4, fontSize: 12 }}
       />
 

@@ -262,6 +262,7 @@ pub fn state_json(app: &tauri::AppHandle) -> serde_json::Value {
             serde_json::json!({
                 "id": c.id(), "number": c.number(), "name": c.name(),
                 "state": state_name(c.state()), "type": c.cue_type(),
+                "disabled": c.is_disabled(),
             })
         })
         .collect();
@@ -380,6 +381,8 @@ mod tests {
     #[test]
     fn page_talks_only_to_its_own_api() {
         assert!(PAGE.contains("\"/api/\"") && PAGE.contains("X-Cued-Passcode"));
+        // Disabled cues are drawn struck through (GO skips them).
+        assert!(PAGE.contains("c.disabled") && PAGE.contains("li.off"));
         assert!(
             !PAGE.contains("http://") && !PAGE.contains("https://"),
             "no external resources"

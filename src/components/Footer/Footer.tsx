@@ -36,7 +36,7 @@ export function Footer({ showMode, onShowMode, inspectorOpen, onToggleInspector,
         <button
           className="cued-quick"
           onClick={() => setSelectedCueId(problems[0].id)}
-          title={`${problems.length} cue${problems.length === 1 ? "" : "s"} need attention — click to select the first`}
+          title={`${problems.length} cue${problems.length === 1 ? " needs" : "s need"} attention — click to select the first`}
         >
           <StatusGlyph state={broken ? "broken" : "warning"} />
           {problems.length} {problems.length === 1 ? "problem" : "problems"}
