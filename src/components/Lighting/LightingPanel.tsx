@@ -51,6 +51,8 @@ export function LightingPanel({ onClose }: { onClose: () => void }) {
 
   const addOutput = () =>
     pushOutputs([...outputs, { universe: outputs.length + 1, protocol: "Sacn", destination: null, enabled: true }]);
+  // Art-Net counts universes from 0, Cued from 1: switching an output to
+  // Art-Net sends Cued universe N to Art-Net universe N-1 unless set.
 
   const removeOutput = (i: number) => pushOutputs(outputs.filter((_, j) => j !== i));
 
@@ -93,22 +95,37 @@ export function LightingPanel({ onClose }: { onClose: () => void }) {
               <label style={lblStyle}>U</label>
               <DragNumber min={1} max={63999} value={o.universe}
                 onChange={(e) => updateOutput(i, { universe: Number(e.target.value) })}
-                style={{ ...numStyle, width: 52 }}
+                style={{ ...numStyle, width: 56, flexShrink: 0 }}
               />
               <Select
                 value={o.protocol}
-                onChange={(e) => updateOutput(i, { protocol: e.target.value as OutputProtocol })}
-                style={selStyle}
+                onChange={(e) => {
+                  const protocol = e.target.value as OutputProtocol;
+                  updateOutput(i, protocol === "ArtNet" && o.artnet_universe == null
+                    ? { protocol, artnet_universe: Math.max(0, o.universe - 1) }
+                    : { protocol });
+                }}
+                style={{ ...selStyle, flex: "0 1 auto", minWidth: 0 }}
               >
                 <option value="Sacn">sACN</option>
                 <option value="ArtNet">Art-Net</option>
               </Select>
+              {o.protocol === "ArtNet" && (
+                <>
+                  <label style={{ ...lblStyle, whiteSpace: "nowrap" }} title="Art-Net universe this is sent to (Art-Net counts from 0)">→ AN</label>
+                  <DragNumber min={0} max={32767} value={o.artnet_universe ?? o.universe}
+                    onChange={(e) => updateOutput(i, { artnet_universe: Number(e.target.value) })}
+                    style={{ ...numStyle, width: 56, flexShrink: 0 }}
+                    title="Art-Net universe (port-address). A node's first universe is 0."
+                  />
+                </>
+              )}
               <input
                 type="text"
                 placeholder={o.protocol === "Sacn" ? "multicast" : "dest IP (required)"}
                 value={o.destination ?? ""}
                 onChange={(e) => updateOutput(i, { destination: e.target.value.trim() || null })}
-                style={{ ...txtStyle, flex: 1 }}
+                style={{ ...txtStyle, flex: 1, minWidth: 70 }}
               />
               <button onClick={() => removeOutput(i)} style={smallBtn} title="Remove">✕</button>
             </div>

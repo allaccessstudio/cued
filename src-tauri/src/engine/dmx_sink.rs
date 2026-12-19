@@ -43,6 +43,20 @@ pub struct UniverseOutput {
     pub destination: Option<IpAddr>,
     /// When false, the universe is not transmitted.
     pub enabled: bool,
+    /// Art-Net only: the Art-Net universe (15-bit port-address) to send this
+    /// universe to. Art-Net counts from 0 — a node's first universe is 0 —
+    /// while Cued (like sACN) counts from 1, so new Art-Net outputs default to
+    /// `universe - 1`. `None` (outputs saved before this setting) sends to
+    /// port-address `universe`, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artnet_universe: Option<u16>,
+}
+
+impl UniverseOutput {
+    /// The Art-Net port-address this output transmits on.
+    pub fn artnet_port_address(&self) -> u16 {
+        self.artnet_universe.unwrap_or(self.universe) & 0x7fff
+    }
 }
 
 /// The sACN multicast group address for a universe: `239.255.{hi}.{lo}`.
@@ -141,6 +155,8 @@ pub struct DmxSink {
     addr: SocketAddr,
     protocol: OutputProtocol,
     universe: u16,
+    /// Art-Net port-address (see [`UniverseOutput::artnet_port_address`]).
+    artnet_address: u16,
     cid: [u8; 16],
     source_name: String,
 }
@@ -190,6 +206,7 @@ impl DmxSink {
             addr: SocketAddr::new(ip, port),
             protocol: output.protocol,
             universe: output.universe,
+            artnet_address: output.artnet_port_address(),
             cid,
             source_name,
         })
@@ -206,7 +223,7 @@ impl DmxSink {
                 sequence,
                 dmx,
             ),
-            OutputProtocol::ArtNet => encode_artnet(sequence, self.universe, dmx),
+            OutputProtocol::ArtNet => encode_artnet(sequence, self.artnet_address, dmx),
         };
         self.socket
             .send_to(&packet, self.addr)
@@ -264,6 +281,40 @@ mod tests {
         assert_eq!(p[15], 0); // Net
         assert_eq!(&p[16..18], &[0x02, 0x00]); // length = 512
         assert_eq!(p[18], 128); // first slot
+    }
+
+    #[test]
+    fn artnet_output_can_address_universe_zero() {
+        let mut out = UniverseOutput {
+            universe: 1,
+            protocol: OutputProtocol::ArtNet,
+            destination: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            enabled: true,
+            artnet_universe: Some(0),
+        };
+        assert_eq!(out.artnet_port_address(), 0, "a node's first universe");
+        // Saved before the setting existed: unchanged behaviour.
+        let old: UniverseOutput = serde_json::from_str(
+            r#"{"universe":3,"protocol":"ArtNet","destination":"10.0.0.9","enabled":true}"#,
+        )
+        .unwrap();
+        assert_eq!(old.artnet_port_address(), 3);
+        // Not written when unset, so older Cued versions read the file fine.
+        out.artnet_universe = None;
+        assert!(!serde_json::to_string(&out)
+            .unwrap()
+            .contains("artnet_universe"));
+        // The packet carries it.
+        let sink = DmxSink::new(
+            &UniverseOutput {
+                artnet_universe: Some(0x0123),
+                ..out.clone()
+            },
+            [0; 16],
+            "t".into(),
+        )
+        .unwrap();
+        assert_eq!(sink.artnet_address, 0x0123);
     }
 
     #[test]
