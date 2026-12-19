@@ -3,6 +3,18 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.16 (2026-12-19)
+
+### Fixed
+- Art-Net could not reach a node's first universe. Art-Net counts universes
+  from 0 (QLab and most nodes default to 0), but Cued sent universe N to
+  Art-Net universe N and universes start at 1, so universe 0 was
+  unreachable. Each Art-Net output now has an Art-Net universe ("→ AN") in
+  the Lighting panel; switching an output to Art-Net sets it to the Cued
+  universe minus one. Outputs saved before keep sending where they did.
+- The universe number in the Lighting panel's outputs row was squeezed to
+  nothing and unreadable.
+
 ## 1.5.15 (2026-12-19)
 
 ### Changed

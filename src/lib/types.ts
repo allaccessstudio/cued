@@ -855,6 +855,9 @@ export interface UniverseOutput {
   /** Destination IP string, or null for the sACN multicast group. */
   destination: string | null;
   enabled: boolean;
+  /** Art-Net only: Art-Net universe (port-address, counts from 0). Absent on
+   *  outputs saved before this existed — those send to `universe`. */
+  artnet_universe?: number | null;
 }
 
 /** Live output bytes of one universe, pushed via the `dmx-monitor` event. */
