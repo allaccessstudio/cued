@@ -117,7 +117,7 @@ export function LogViewerModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12 }}>
-          <span style={{ fontSize: 11, color: "var(--wc-text-muted)" }}>{visible.length} line{visible.length > 1 ? "s" : ""}</span>
+          <span style={{ fontSize: 11, color: "var(--wc-text-muted)" }}>{visible.length} line{visible.length === 1 ? "" : "s"}</span>
           <div style={{ flex: 1 }} />
           <button onClick={() => void openLogsFolder()} style={btn}>Open folder</button>
           <button onClick={handleCopy} style={btn}>Copy</button>

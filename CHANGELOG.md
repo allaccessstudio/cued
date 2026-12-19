@@ -3,6 +3,17 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.15 (2026-12-19)
+
+### Changed
+- Phone/tablet remote: disabled cues are shown struck through (GO skips
+  them), so the list matches what will actually happen.
+
+### Fixed
+- Counts read "0 error", "1 cue need attention" and similar. Check
+  Workspace, the problems badge, the Logs window, the cue target search and
+  the ASIO pair count now use the right singular/plural.
+
 ## 1.5.14 (2026-12-18)
 
 ### Security

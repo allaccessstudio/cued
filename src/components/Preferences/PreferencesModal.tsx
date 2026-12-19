@@ -299,7 +299,7 @@ function AudioContent({
               ))}
             </Select>
             <span style={{ fontSize: 11, color: "var(--wc-text-faint)" }}>
-              {asioPairs <= 1 ? "Apply first to detect pairs" : `${asioPairs} pair${asioPairs > 1 ? "s" : ""} available`}
+              {asioPairs <= 1 ? "Apply first to detect pairs" : `${asioPairs} pair${asioPairs === 1 ? "" : "s"} available`}
             </span>
           </Row>
         )}

@@ -75,10 +75,10 @@ export function PreflightModal({ onClose }: { onClose: () => void }) {
             <span style={{ color: "#86efac" }}>✓ No problems found — the show is ready.</span>
           ) : (
             <>
-              <span style={{ color: SEVERITY_COLOR.error }}>{errorCount} error{errorCount > 1 ? "s" : ""}</span>
+              <span style={{ color: SEVERITY_COLOR.error }}>{errorCount} error{errorCount === 1 ? "" : "s"}</span>
               {" · "}
-              <span style={{ color: SEVERITY_COLOR.warning }}>{warnCount} warning{warnCount > 1 ? "s" : ""}</span>
-              {" across "}{validation.length} cue{validation.length > 1 ? "s" : ""}
+              <span style={{ color: SEVERITY_COLOR.warning }}>{warnCount} warning{warnCount === 1 ? "" : "s"}</span>
+              {" across "}{validation.length} cue{validation.length === 1 ? "" : "s"}
             </>
           )}
         </div>
