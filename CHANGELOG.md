@@ -3,6 +3,14 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.18 (2026-12-20)
+
+### Changed
+- glow (the OpenGL wrapper behind the video outputs) updated from 0.13 to
+  0.18. It had been held back after a black-video test result that turned
+  out to be the software-OpenGL problem fixed in 1.5.17; with that fix,
+  video played in 8 of 8 test runs on glow 0.18.
+
 ## 1.5.17 (2026-12-20)
 
 ### Fixed

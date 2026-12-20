@@ -182,7 +182,7 @@ fixed by `CUED_HWDEC=no`, window mapping, GL state resets around mpv renders, `g
 **Fix.** The render thread reads `GL_RENDERER`; on a software rasteriser (llvmpipe,
 softpipe, swrast, SwiftShader, Microsoft Basic Render, GDI Generic) new video slots use
 bilinear scaling (`slot::note_gl_renderer`). Hardware GPUs keep mpv's defaults. Glow
-0.13 vs 0.18 made no difference to this effect.
+0.13 vs 0.18 made no difference to this effect; glow is on 0.18 since 1.5.18.
 
 ### ✅ RESOLVED (0.9.26): Linux UI froze while a video cue plays — continuous UI animation
 
