@@ -166,26 +166,23 @@ end-to-end, fade drives every group child voice, logger flood guard, crossfade s
 
 ## Known issues
 
-### 🔎 OPEN (seen 2026-12-20, Linux/Xvfb/Mesa llvmpipe only so far): first video slot sometimes renders black
+### ✅ RESOLVED (1.5.17): first video slot sometimes rendered black on software OpenGL
 
-**Symptom.** In the cloud test VM (Xvfb + Mesa software GL), the first video cue after
-opening a workspace composited as solid black in about half of the runs; the output
-stayed black for that cue's whole life. A second video cue (a new slot) in the same
-session showed normally. Measured through the shared-output tap (fake NDI runtime,
-`CUED_FAKE_NDI_MEAN=1`, per-frame mean 64 = black vs ~158 with picture), so it does not
-depend on X window capture.
+**Symptom.** In the cloud test VM (Xvfb + Mesa llvmpipe), the first video cue after
+opening a workspace composited as solid black in about 60% of runs, for that cue's whole
+life; later slots were fine. Measured through the shared-output tap (fake NDI runtime,
+`CUED_FAKE_NDI_MEAN=1`: per-frame mean 64 = black, ~158 with picture).
 
-**What is known.** libmpv reports new frames (`MPV_RENDER_UPDATE_FRAME`) and
-`mpv_render_context_render` returns 0, the layer opacity is 1.0, but reading back the
-slot FBO gives black — mpv draws nothing into it. Same with `CUED_HWDEC=no`, and with
-the output window mapped or unmapped. Resetting GL state before/after each mpv render
-did not help. The one log difference spotted: in good runs the output's targets were
-first created at 1920×1080 and then resized to 1280×720 before the slot appeared; in
-black runs they were created at 1280×720 directly. Glow 0.13 and 0.18 both show it,
-so it is not why glow 0.18 is held (that hold was based on this same effect).
+**Cause (narrowed down, not fully explained).** libmpv rendered black into the slot FBO
+with its default scalers (Lanczos-family upscaling of a 640×360 clip to 1280×720). Not
+fixed by `CUED_HWDEC=no`, window mapping, GL state resets around mpv renders, `glFinish`,
+`fbo-format=rgba8`/`dither-depth=no`, or a priming render. Fixed every time by
+`scale/cscale/dscale=bilinear` (21/21 runs with picture; `profile=fast` likewise).
 
-**Not yet known:** whether it happens on real GPUs / Windows / macOS. Check on the
-Windows test machine: open a workspace, GO a video cue first, repeat several times.
+**Fix.** The render thread reads `GL_RENDERER`; on a software rasteriser (llvmpipe,
+softpipe, swrast, SwiftShader, Microsoft Basic Render, GDI Generic) new video slots use
+bilinear scaling (`slot::note_gl_renderer`). Hardware GPUs keep mpv's defaults. Glow
+0.13 vs 0.18 made no difference to this effect.
 
 ### ✅ RESOLVED (0.9.26): Linux UI froze while a video cue plays — continuous UI animation
 
