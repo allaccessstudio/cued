@@ -44,6 +44,39 @@ pub(super) const MAX_VIDEO_SLOTS: usize = 8;
 /// Stacking sequence for automatic layering (newest on top) and steal order.
 static LAYER_SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// Set when an output's GL context turned out to be a software renderer
+/// (Mesa llvmpipe/softpipe, Windows WARP, SwiftShader…). New slots then use
+/// bilinear scaling instead of mpv's default polar/Lanczos filters: those
+/// cost a lot of CPU there, and on Mesa llvmpipe they also made the first
+/// video slot render solid black in about half of the runs (measured: 0 of
+/// 21 runs black with bilinear, against ~60% with the defaults).
+static SOFTWARE_GL: AtomicBool = AtomicBool::new(false);
+
+/// Record what kind of OpenGL renderer the outputs run on (see [`SOFTWARE_GL`]).
+pub(super) fn note_gl_renderer(renderer: &str) {
+    if is_software_renderer(renderer) && !SOFTWARE_GL.swap(true, Ordering::Relaxed) {
+        log::warn!(
+            "[slot] software OpenGL renderer ({renderer}) — video slots use bilinear scaling"
+        );
+    }
+}
+
+/// Whether `renderer` (`GL_RENDERER`) names a software rasteriser.
+fn is_software_renderer(renderer: &str) -> bool {
+    let r = renderer.to_ascii_lowercase();
+    [
+        "llvmpipe",
+        "softpipe",
+        "swrast",
+        "swiftshader",
+        "software rasterizer",
+        "basic render",
+        "gdi generic",
+    ]
+    .iter()
+    .any(|k| r.contains(k))
+}
+
 /// Set once a slot has seen libmpv fail to initialise hardware decoding.
 /// From then on every slot decodes in software — see [`fall_back_to_software`].
 static SOFTWARE_DECODE_ONLY: AtomicBool = AtomicBool::new(false);
@@ -432,6 +465,11 @@ fn create_slot(
         // (Ubuntu 22.04 ships 0.34) — setting both is harmless.
         opt_str(lib, ctx, "background", "none");
         opt_str(lib, ctx, "alpha", "yes");
+        if SOFTWARE_GL.load(Ordering::Relaxed) {
+            opt_str(lib, ctx, "scale", "bilinear");
+            opt_str(lib, ctx, "cscale", "bilinear");
+            opt_str(lib, ctx, "dscale", "bilinear");
+        }
 
         let ret = (lib.mpv_initialize)(ctx);
         if ret < 0 {
@@ -1609,6 +1647,19 @@ pub(super) fn position_ms(slot: &Arc<VideoSlot>) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn software_renderers_are_recognised() {
+        use super::is_software_renderer as sw;
+        assert!(sw("llvmpipe (LLVM 20.1.2, 256 bits)"));
+        assert!(sw("Microsoft Basic Render Driver"));
+        assert!(sw("GDI Generic"));
+        assert!(sw("Google SwiftShader"));
+        assert!(!sw("NVIDIA GeForce RTX 3060/PCIe/SSE2"));
+        assert!(!sw("Mesa Intel(R) UHD Graphics 620 (KBL GT2)"));
+        assert!(!sw("Apple M2"));
+        assert!(!sw("AMD Radeon RX 6600 (radeonsi, navi23, LLVM 17.0.6)"));
+    }
+
     use super::*;
 
     #[test]

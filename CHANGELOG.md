@@ -3,6 +3,15 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.17 (2026-12-20)
+
+### Fixed
+- On computers drawing with software OpenGL (no graphics driver — virtual
+  machines, remote desktops, Mesa llvmpipe), the first video cue after
+  opening a show often played as a black picture. Cued now detects a
+  software renderer and uses simpler (bilinear) video scaling there, which
+  also uses far less CPU. Machines with a real graphics card are unchanged.
+
 ## 1.5.16 (2026-12-19)
 
 ### Fixed

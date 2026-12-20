@@ -440,6 +440,9 @@ fn render_thread_main(
         gl_version.major,
         gl_version.minor
     );
+    let renderer = unsafe { gl.get_parameter_string(glow::RENDERER) };
+    log::info!("[render] GL renderer: {renderer}");
+    slot::note_gl_renderer(&renderer);
     let _ = ready_tx.send(Ok(()));
 
     // ── 10. Update callback ───────────────────────────────────────────────────
