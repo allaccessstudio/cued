@@ -166,6 +166,27 @@ end-to-end, fade drives every group child voice, logger flood guard, crossfade s
 
 ## Known issues
 
+### 🔎 OPEN (seen 2026-12-20, Linux/Xvfb/Mesa llvmpipe only so far): first video slot sometimes renders black
+
+**Symptom.** In the cloud test VM (Xvfb + Mesa software GL), the first video cue after
+opening a workspace composited as solid black in about half of the runs; the output
+stayed black for that cue's whole life. A second video cue (a new slot) in the same
+session showed normally. Measured through the shared-output tap (fake NDI runtime,
+`CUED_FAKE_NDI_MEAN=1`, per-frame mean 64 = black vs ~158 with picture), so it does not
+depend on X window capture.
+
+**What is known.** libmpv reports new frames (`MPV_RENDER_UPDATE_FRAME`) and
+`mpv_render_context_render` returns 0, the layer opacity is 1.0, but reading back the
+slot FBO gives black — mpv draws nothing into it. Same with `CUED_HWDEC=no`, and with
+the output window mapped or unmapped. Resetting GL state before/after each mpv render
+did not help. The one log difference spotted: in good runs the output's targets were
+first created at 1920×1080 and then resized to 1280×720 before the slot appeared; in
+black runs they were created at 1280×720 directly. Glow 0.13 and 0.18 both show it,
+so it is not why glow 0.18 is held (that hold was based on this same effect).
+
+**Not yet known:** whether it happens on real GPUs / Windows / macOS. Check on the
+Windows test machine: open a workspace, GO a video cue first, repeat several times.
+
 ### ✅ RESOLVED (0.9.26): Linux UI froze while a video cue plays — continuous UI animation
 
 **Symptom.** On the operator's Linux box (`pnpm tauri dev`), Inkue's WebKitGTK **UI** froze
