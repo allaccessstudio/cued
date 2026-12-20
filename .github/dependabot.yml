@@ -20,10 +20,11 @@ updates:
       # the macOS build in #47).
       - dependency-name: objc2-foundation
         update-types: [version-update:semver-major, version-update:semver-minor]
-      # glow 0.18 builds (one tex_image_2d argument change), but in testing
-      # on Linux video layers went black after the output window was hidden
-      # and shown again while a video played; 0.13 does not. Held until
-      # that is understood (#65).
+      # glow 0.18 builds (one tex_image_2d argument change). It was held after
+      # a video layer went black in Linux testing, but later runs showed the
+      # same intermittent black first video slot on glow 0.13 too (see
+      # PROGRESS.md, Known issues), so that test cannot tell them apart.
+      # Held until video can be checked reliably (real GPU / Windows) (#65).
       - dependency-name: glow
         update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
