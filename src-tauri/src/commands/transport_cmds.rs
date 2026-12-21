@@ -401,6 +401,36 @@ pub fn stop_cue(
     Ok(())
 }
 
+/// Stop a specific cue immediately, without a fade (QLab `hardStop`).
+#[tauri::command]
+pub fn hard_stop_cue(
+    cue_id: String,
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    // Backups have no hard-stop-one-cue message; they stop it (with the
+    // usual short fade), which keeps them in step.
+    crate::sync::publish(crate::sync::protocol::TransportEvent::StopCue { cue_id: id });
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let context = make_context(&state, 0);
+    let mut transport = Transport::new(context);
+    let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
+    transport
+        .hard_stop_cue(cue_list, &id)
+        .map_err(|e| e.to_string())?;
+    let _ = app_handle.emit(
+        "cue-state-changed",
+        serde_json::json!({
+            "cue_id": cue_id,
+            "old_state": "running",
+            "new_state": "standby",
+        }),
+    );
+    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+    Ok(())
+}
+
 /// Pause a specific cue.
 #[tauri::command]
 pub fn pause_cue(

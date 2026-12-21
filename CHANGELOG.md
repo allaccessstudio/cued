@@ -3,6 +3,24 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.19 (2026-12-21)
+
+### Added
+- QLab-compatible OSC. Controllers and apps built for QLab 5 can drive
+  Cued without changes (set Cued's OSC port to 53000 if they can't be
+  pointed elsewhere). The `/workspace/{id}` prefix is optional.
+  - Workspace: `/go`, `/go {number}`, `/stop`, `/panic`, `/hardStop`,
+    `/pause`, `/resume`, `/playhead/next|previous|{number}`,
+    `/select/...`.
+  - Per cue: `/cue/{number}/start|stop|hardStop|pause|resume|togglePause`,
+    `loadAt {seconds}` and `armed {0/1}`. The number can also be
+    `selected`, `playhead` or `active`, and cues inside groups are found.
+  - `/thump` and `/version` answer with QLab-style `/reply/...` JSON, and
+    `/version` works before the passcode is given, as in QLab.
+- Running Playlist groups mark the child they will play next (QLab 5.5).
+- Move cues up or down one place with Alt+↑ / Alt+↓, also in the Edit
+  menu (QLab 5.5).
+
 ## 1.5.18 (2026-12-20)
 
 ### Changed

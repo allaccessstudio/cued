@@ -22,6 +22,7 @@ import {
 } from "../../lib/cueOperations";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { MenuBarMenu, type MenuBarItem } from "./MenuBarMenu";
+import { moveSelectedCues } from "../../hooks/useKeyboardShortcuts";
 
 const isMac = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
 const mod = isMac ? "Cmd" : "Ctrl";
@@ -76,6 +77,11 @@ export function EditMenu({ onRefresh }: { onRefresh: () => void }) {
     { type: "separator" },
     { type: "item", label: "Select All", shortcut: `${mod}+A`, onClick: selectAllCues },
     { type: "item", label: "Find and Replace…", shortcut: `${mod}+H`, onClick: () => setDialog("replace") },
+    { type: "separator" },
+    { type: "item", label: "Move Up", shortcut: "Alt+↑", disabled: !hasSelection,
+      onClick: () => void moveSelectedCues(-1).then(onRefresh) },
+    { type: "item", label: "Move Down", shortcut: "Alt+↓", disabled: !hasSelection,
+      onClick: () => void moveSelectedCues(1).then(onRefresh) },
     { type: "separator" },
     { type: "item", label: "Group Selected", shortcut: `${mod}+G`, disabled: !hasSelection,
       onClick: () => void groupSelection(onRefresh) },

@@ -8,6 +8,7 @@
 // sync via an onScroll handler. This way the header always aligns with the
 // rows regardless of window width.
 
+import { computePlaylistNextIds } from "../../lib/playlist";
 import { CueTypeIcon } from "../icons/CueTypeIcon";
 import { useEffect, useRef, useState, useMemo, useCallback, Fragment } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -257,6 +258,7 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
   // Inner playhead IDs — children shown with the playhead indicator because
   // their parent group is running and they are the active child (sequential)
   // or all children (simultaneous).
+  const playlistNextIds = useMemo(() => computePlaylistNextIds(cues), [cues]);
   const innerPlayheadIds = useMemo(
     () => computeInnerPlayheadIds(cues, playheadCueId ?? null),
     [cues, playheadCueId],
@@ -882,10 +884,12 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
     await onRefresh();
   }
 
-  // ---------- Keyboard navigation ----------  // ---------- Keyboard navigation ----------
+  // ---------- Keyboard navigation ----------
   function handleKeyDown(e: React.KeyboardEvent) {
     if (cues.length === 0) return;
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    // Alt+Arrow moves the selected cues (global shortcut), not the selection.
+    if (e.altKey) return;
 
     e.preventDefault();
 
@@ -1172,6 +1176,7 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
               onToggleExpand={handleRowToggleExpand}
               isSelected={selectedCueSet.has(cue.id)}
               isAtPlayhead={playheadCueId === cue.id || innerPlayheadIds.has(cue.id)}
+              isPlaylistNext={playlistNextIds.has(cue.id)}
               isDragOver={dragOverCueId === cue.id}
               isGroupDropTarget={
                 cue.cue_type === "group" &&

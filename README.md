@@ -156,6 +156,20 @@ Cued listens on UDP **53001** (configurable). Examples:
 | `/cued/pause` · `/cued/resume` · `/cued/pause_toggle` | Pause / resume control |
 | `/cued/cue/{number}/go` · `/cued/cue/{number}/select` | Jump to / select a specific cue |
 
+**QLab-compatible addresses.** Controllers written for QLab work too — with or
+without a `/workspace/{id}` prefix. Set Cued's OSC port to **53000** (QLab's) if the
+controller can't be changed.
+
+| Address | Action |
+|---|---|
+| `/go` · `/go {number}` · `/go/{number}` | GO / GO a specific cue |
+| `/stop` · `/panic` · `/hardStop` · `/pause` · `/resume` | Workspace transport |
+| `/playhead/next` · `/playhead/previous` · `/playhead/{number}` | Move the playhead |
+| `/cue/{number}/start` · `stop` · `hardStop` · `pause` · `resume` · `togglePause` | Per-cue transport (`{number}` may be `selected`, `playhead` or `active`) |
+| `/cue/{number}/loadAt {seconds}` · `/cue/{number}/armed {0/1}` | Load to time · arm/disarm |
+| `/thump` · `/version` | Heartbeat / version, answered as `/reply/...` JSON |
+| `/connect {passcode}` | Same passcode handshake as QLab |
+
 A built-in **OSC Monitor** shows incoming packets in real time, and a 50 ms dedup
 cache eliminates duplicate UDP packets from controllers and Windows loopback.
 

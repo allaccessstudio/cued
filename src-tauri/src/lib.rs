@@ -96,8 +96,8 @@ use commands::{
         list_tc_midi_input_ports, set_cue_tc_trigger, set_cuelist_tc_config, set_tc_config,
     },
     transport_cmds::{
-        go, go_cue, hard_stop_all, load_cue_to_time, pause_cue, resume_cue, seek_cue,
-        set_master_volume, stop_all, stop_cue,
+        go, go_cue, hard_stop_all, hard_stop_cue, load_cue_to_time, pause_cue, resume_cue,
+        seek_cue, set_master_volume, stop_all, stop_cue,
     },
     undo_cmds::{can_redo, can_undo, copy_cue, paste_cue, redo, undo},
     workspace_cmds::{
@@ -535,6 +535,7 @@ pub fn run() {
             stop_all,
             hard_stop_all,
             stop_cue,
+            hard_stop_cue,
             pause_cue,
             resume_cue,
             seek_cue,

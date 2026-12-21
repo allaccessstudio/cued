@@ -15,6 +15,7 @@ import {
   setPlayhead,
   goCue,
   listHotkeyTriggers,
+  moveCues,
 } from "../lib/commands";
 import { comboFromEvent } from "../lib/hotkeys";
 import { listen } from "@tauri-apps/api/event";
@@ -184,6 +185,13 @@ export function useKeyboardShortcuts(
           break;
         }
         case "ArrowUp": {
+          if (e.altKey && !cmdOrCtrl(e)) {
+            // Move the selected cues up one place (QLab 5.5).
+            e.preventDefault();
+            await moveSelectedCues(-1).catch(console.error);
+            onRefresh();
+            break;
+          }
           if (cmdOrCtrl(e)) {
             e.preventDefault();
             const { cues, playheadCueId } = useWorkspaceStore.getState();
@@ -197,6 +205,13 @@ export function useKeyboardShortcuts(
           break;
         }
         case "ArrowDown": {
+          if (e.altKey && !cmdOrCtrl(e)) {
+            // Move the selected cues down one place (QLab 5.5).
+            e.preventDefault();
+            await moveSelectedCues(1).catch(console.error);
+            onRefresh();
+            break;
+          }
           if (cmdOrCtrl(e)) {
             e.preventDefault();
             const { cues, playheadCueId } = useWorkspaceStore.getState();
@@ -308,4 +323,23 @@ export function useKeyboardShortcuts(
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [selectedCueId, generalPrefs, onRefresh, onOpenPreferences, onSave, onOpen, onToggleInspector, onGoto, onToggleOutputWindow, onToggleShowMode, onToggleSearch]);
+}
+
+/** Move the selected top-level cues one place up (-1) or down (+1),
+ *  keeping their order. Cues inside groups are left alone. */
+export async function moveSelectedCues(dir: -1 | 1) {
+  const { cues, selectedCueIds, selectedCueId } = useWorkspaceStore.getState();
+  const ids = selectedCueIds.length ? selectedCueIds : selectedCueId ? [selectedCueId] : [];
+  const idx = cues.map((c, i) => (ids.includes(c.id) ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length || idx.length !== ids.length) return;
+  const first = idx[0];
+  const last = idx[idx.length - 1];
+  const ordered = idx.map((i) => cues[i].id);
+  if (dir < 0) {
+    if (first === 0) return;
+    await moveCues(ordered, cues[first - 1].id);
+  } else {
+    if (last >= cues.length - 1) return;
+    await moveCues(ordered, cues[last + 2]?.id ?? null);
+  }
 }
