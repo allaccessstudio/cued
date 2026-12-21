@@ -143,6 +143,12 @@ pub trait Cue: Send {
         None
     }
 
+    /// Network and OSC cues: `(patch id, what is sent)` per message, for the
+    /// Target column.  Empty for every other cue type.
+    fn net_targets(&self) -> Vec<(uuid::Uuid, String)> {
+        Vec::new()
+    }
+
     /// The cues this cue acts on, as `(ids, numbers)` — Fade, Stop, Devamp
     /// and Command cues. The cue list shows them in the Target column, as
     /// QLab does. Empty for every other cue type.

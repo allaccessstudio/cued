@@ -269,9 +269,15 @@ pub fn state_json(app: &tauri::AppHandle) -> serde_json::Value {
     let standby = playhead.and_then(|id| list.cues.iter().find(|c| c.id() == id)).map(|c| {
         serde_json::json!({ "id": c.id(), "number": c.number(), "name": c.name(), "notes": c.notes() })
     });
+    let lists: Vec<serde_json::Value> = ws
+        .cue_lists
+        .iter()
+        .map(|l| serde_json::json!({ "id": l.id, "name": l.name, "active": l.id == ws.active_cue_list_id }))
+        .collect();
     serde_json::json!({
         "workspace": ws.metadata.name,
         "list": list.name,
+        "lists": lists,
         "standby": standby,
         "cues": cues,
         "following_main": crate::sync::is_following(),
@@ -317,6 +323,15 @@ fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
             let v: serde_json::Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
             let id = v.get("cue_id").and_then(|x| x.as_str()).map(str::to_string);
             cue_cmds::set_playhead(id, st(), app.clone())
+        }
+        "/api/list" => {
+            let v: serde_json::Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
+            let id = v
+                .get("list_id")
+                .and_then(|x| x.as_str())
+                .ok_or("list_id missing")?
+                .to_string();
+            crate::commands::cue_list_cmds::set_active_cue_list(st(), app.clone(), id)
         }
         _ => Err("unknown action".into()),
     }
@@ -383,6 +398,10 @@ mod tests {
         assert!(PAGE.contains("\"/api/\"") && PAGE.contains("X-Cued-Passcode"));
         // Disabled cues are drawn struck through (GO skips them).
         assert!(PAGE.contains("c.disabled") && PAGE.contains("li.off"));
+        assert!(
+            PAGE.contains("act(\"list\"") && PAGE.contains("s.lists"),
+            "cue-list switching"
+        );
         assert!(
             !PAGE.contains("http://") && !PAGE.contains("https://"),
             "no external resources"

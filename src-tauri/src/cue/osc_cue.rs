@@ -127,6 +127,13 @@ impl Default for OscCue {
 }
 
 impl Cue for OscCue {
+    fn net_targets(&self) -> Vec<(uuid::Uuid, String)> {
+        self.messages
+            .iter()
+            .map(|m| (m.patch_id, m.short_label()))
+            .collect()
+    }
+
     fn id(&self) -> CueId {
         self.id
     }

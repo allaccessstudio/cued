@@ -3,6 +3,14 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.24 (2026-12-22)
+
+### Added
+- Network/OSC cues show where they send in the Target column — the
+  patch name and address (e.g. "QLab  /go"), with "+N" for more messages.
+- The phone remote can switch cue lists: when a workspace has more than
+  one, they appear as buttons above the standby cue.
+
 ## 1.5.23 (2026-12-21)
 
 ### Added

@@ -245,6 +245,8 @@ export interface CueSummary {
   /** Memo Cue only: the note shown in the Target column, where a media cue
    *  shows its filename. */
   memo_text?: string;
+  /** Network cues: "patch  /address" for the Target column. */
+  net_target?: string;
   /** Fade, Stop, Devamp and Command cues: the cues they act on (Target column). */
   target_ids?: CueId[];
   /** Targets given by cue number only (not yet resolved to an id). */
