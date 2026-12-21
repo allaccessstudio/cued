@@ -3,6 +3,14 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.22 (2026-12-21)
+
+### Added
+- Ganged level-matrix columns (Levels tab → Level Matrix → Gang row), as
+  in QLab: give output columns the same letter and changing one crosspoint
+  moves the others in that row by the same number of dB, live while the
+  cue plays. Silent crosspoints stay silent. Saved with the cue.
+
 ## 1.5.21 (2026-12-21)
 
 ### Added

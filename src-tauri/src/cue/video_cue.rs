@@ -118,6 +118,10 @@ pub struct VideoCue {
     /// `[input channel][patch channel]`.  Same model as
     /// [`AudioCue::level_matrix`](crate::cue::audio_cue::AudioCue::level_matrix).
     pub level_matrix: Option<Vec<Vec<f64>>>,
+    /// Gang letter per matrix column ("" = not ganged). Moving one ganged
+    /// crosspoint moves the others in its row with the same letter by the
+    /// same amount (QLab's gangs). Editor-only: playback ignores it.
+    pub level_gangs: Vec<String>,
     /// Set while `preload()` builds the content request, so it asks the output
     /// engine for a dark, held load instead of a normal one.
     preloading: bool,
@@ -171,6 +175,7 @@ impl VideoCue {
             eof_fade_started: false,
             eof_audio_fade_started: false,
             level_matrix: None,
+            level_gangs: Vec::new(),
             preloading: false,
             preloaded: false,
         }
@@ -996,6 +1001,7 @@ impl Cue for VideoCue {
             "layer_style": self.layer_style,
             "slices": self.slices,
             "level_matrix": self.level_matrix,
+            "level_gangs": self.level_gangs,
             "is_disabled": self.is_disabled,
             "cached_duration_ms": self.cached_duration.map(|d| d.as_millis() as u64),
         })
@@ -1120,6 +1126,9 @@ impl CueFactory for VideoCueFactory {
             if let Ok(style) = serde_json::from_value::<LayerStyle>(ls.clone()) {
                 cue.layer_style = style;
             }
+        }
+        if let Some(g) = value.get("level_gangs") {
+            cue.level_gangs = serde_json::from_value(g.clone()).unwrap_or_default();
         }
         if let Some(m) = value.get("level_matrix") {
             if let Ok(rows) = serde_json::from_value::<Option<Vec<Vec<f64>>>>(m.clone()) {

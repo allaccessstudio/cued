@@ -298,6 +298,8 @@ export interface AudioCueData extends CueSummary {
   /** Crosspoint levels in dB, `[input channel][patch channel]`. `null` = the
    *  cue routes with Pan instead. Replaces pan when set. */
   level_matrix?: number[][] | null;
+  /** Gang letter per matrix column ("" = none). */
+  level_gangs?: string[];
   /** Object audio position; the level matrix is computed from it. */
   object?: { x: number; y: number; spread: number; width: number } | null;
   fade_in_ms: number | null;
@@ -407,6 +409,8 @@ export interface VideoCueData extends CueSummary {
   volume_db: number;
   /** Crosspoint levels in dB for the video's audio track. See AudioCueData. */
   level_matrix?: number[][] | null;
+  /** Gang letter per matrix column ("" = none). */
+  level_gangs?: string[];
   /** Audio track fade-in. */
   fade_in_ms: number | null;
   fade_in_curve: FadeCurve | null;

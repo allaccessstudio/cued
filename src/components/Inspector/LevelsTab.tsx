@@ -187,6 +187,8 @@ export function LevelsTab({
         patchName={activePatch?.name ?? "Default patch"}
         deviceChannels={activePatch?.channels ?? []}
         onSave={(m) => onSave({ level_matrix: m, object: null } as Partial<AudioCueData>)}
+        gangs={cue.level_gangs ?? []}
+        onSaveGangs={(level_gangs) => onSave({ level_gangs } as Partial<AudioCueData>)}
       />
       {isAudio && <ObjectAudioPad cue={cue as AudioCueData} onSave={onSave as (p: Partial<AudioCueData>) => void} />}
     </>
