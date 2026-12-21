@@ -100,6 +100,20 @@ impl OscServer {
 // Internal loop
 // ---------------------------------------------------------------------------
 
+/// Health-banner key for "the OSC port can't be opened".
+const OSC_PORT_ALERT: &str = "osc-port";
+
+fn port_error_message(port: u16, e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::AddrInUse {
+        format!(
+            "OSC port {port} is in use by another app (QLab?) — Cued retries every 5 s; \
+             quit that app or pick another port in Preferences → OSC"
+        )
+    } else {
+        format!("Can't open OSC port {port}: {e} — retrying every 5 s")
+    }
+}
+
 fn server_loop(
     mut config: OscReceiveConfig,
     config_rx: Receiver<Option<OscReceiveConfig>>,
@@ -107,6 +121,7 @@ fn server_loop(
 ) {
     loop {
         if !config.enabled {
+            crate::health::clear(OSC_PORT_ALERT);
             // Wait for a new config that re-enables the server.
             match config_rx.recv() {
                 Ok(Some(new)) => {
@@ -122,6 +137,13 @@ fn server_loop(
             Ok(s) => s,
             Err(e) => {
                 log::error!("OSC server: failed to bind {addr}: {e}");
+                // Like QLab's "Network Port In Use": tell the operator, and
+                // keep retrying so it recovers once the port is free.
+                crate::health::set(crate::health::HealthAlert::new(
+                    OSC_PORT_ALERT,
+                    crate::health::HealthLevel::Error,
+                    port_error_message(config.port, &e),
+                ));
                 // Wait a bit then retry or accept a new config.
                 match config_rx.recv_timeout(Duration::from_secs(5)) {
                     Ok(Some(new)) => {
@@ -138,6 +160,7 @@ fn server_loop(
             .ok();
 
         log::info!("OSC server listening on {addr}");
+        crate::health::clear(OSC_PORT_ALERT);
         let mut buf = [0u8; 4096];
         // 50 ms window catches Windows loopback duplicates and OSC controllers
         // that send each message twice at the same millisecond.
@@ -863,6 +886,18 @@ mod tests {
         assert!(r("/cue//start", vec![]).is_null());
         assert!(r("/reset", vec![]).is_null());
         assert!(r("/cue/9/colorName", vec![S("red".into())]).is_null());
+    }
+
+    #[test]
+    fn port_in_use_message_names_the_port_and_the_fix() {
+        let e = std::io::Error::from(std::io::ErrorKind::AddrInUse);
+        let m = port_error_message(53000, &e);
+        assert!(m.contains("53000") && m.contains("in use") && m.contains("Preferences"));
+        let other = port_error_message(
+            80,
+            &std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+        );
+        assert!(other.contains("Can't open OSC port 80"));
     }
 
     #[test]

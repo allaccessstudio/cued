@@ -14,6 +14,9 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 - Text cues: adjustable outline (width, colour) and drop shadow (colour,
   opacity, offset, blur), as in QLab 5.5. Existing Text cues keep their
   current look.
+- If the OSC port is taken by another app (often QLab itself, on 53000),
+  a banner now says so; Cued keeps retrying every 5 seconds and the banner
+  clears once it's listening (like QLab 5.6's "Network Port In Use").
 
 ## 1.5.19 (2026-12-21)
 
