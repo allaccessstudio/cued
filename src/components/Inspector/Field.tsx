@@ -47,11 +47,14 @@ export function Section({
   title,
   children,
   hint,
+  wide = false,
 }: {
   title: string;
   children: React.ReactNode;
   /** Optional caption below the title (e.g. live-apply note). */
   hint?: string;
+  /** Span every column of the inspector (for wide editors). */
+  wide?: boolean;
 }) {
   return (
     <div
@@ -60,6 +63,8 @@ export function Section({
         background: "var(--wc-bg-deepest)",
         border: "1px solid var(--wc-border)",
         breakInside: "avoid",
+        columnSpan: wide ? "all" : undefined,
+        ...(wide ? { display: "block" } : {}),
         borderRadius: 6,
         padding: "10px 12px 6px",
         marginBottom: 10,

@@ -4,9 +4,10 @@ import type { GroupMode } from "../../lib/types";
 import { setGroupMode, setPlaylistLoop } from "../../lib/commands";
 import { Section, ToggleRow, inputStyle } from "./Field";
 import { Select } from "../common/Select";
+import { GroupTimeline } from "./GroupTimeline";
 
 const MODE_HINTS: Record<GroupMode, string> = {
-  simultaneous: "GO starts every child at once (use child pre-waits for a timeline).",
+  simultaneous: "GO starts every child at once, each after its own pre-wait — arrange them on the Timeline.",
   sequential: "GO starts the first child; each child triggers the next.",
   playlist: "One child plays at a time; GO advances to the next.",
   start_random: "GO starts one random child (shuffle-bag, no repeats until all played).",
@@ -23,6 +24,7 @@ export function GroupTab({
   const mode: GroupMode = cue.group_mode ?? "simultaneous";
 
   return (
+    <>
     <Section title="Mode">
       <Select
         style={inputStyle}
@@ -51,5 +53,11 @@ export function GroupTab({
         />
       )}
     </Section>
+    {mode === "simultaneous" && (
+      <Section wide title="Timeline" hint="Drag a cue to change when it starts (its pre-wait). Shift-drag for fine moves; double-click to select it.">
+        <GroupTimeline groupId={cue.id} onRefresh={onRefresh} />
+      </Section>
+    )}
+    </>
   );
 }

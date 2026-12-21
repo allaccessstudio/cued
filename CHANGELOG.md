@@ -3,6 +3,14 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.21 (2026-12-21)
+
+### Added
+- Timeline for Simultaneous groups (Group tab → Timeline). Each child is a
+  bar that starts at its pre-wait and runs for its length; drag a bar to
+  move when it starts (snaps to 0.1 s, Shift for fine moves), double-click
+  to select that cue. Like QLab's timeline groups.
+
 ## 1.5.20 (2026-12-21)
 
 ### Added
