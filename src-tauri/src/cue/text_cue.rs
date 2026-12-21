@@ -75,6 +75,108 @@ fn parse_hex_color(color: &str) -> Option<(u8, u8, u8)> {
     Some((r, g, b))
 }
 
+/// Outline and drop shadow around the text (QLab 5.5 text shadows).
+/// The defaults are Cued's original look: a 2-point black outline and a
+/// 1-point hard black shadow.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextLook {
+    /// Outline width in ASS points, 0–20 (0 = none).
+    #[serde(default = "two")]
+    pub outline_width: f64,
+    #[serde(default = "black")]
+    pub outline_color: String,
+    #[serde(default = "yes")]
+    pub shadow: bool,
+    #[serde(default = "black")]
+    pub shadow_color: String,
+    /// 0 (invisible) – 1 (solid).
+    #[serde(default = "one_f")]
+    pub shadow_opacity: f64,
+    /// Offset in ASS points, −50 – 50 (positive = right / down).
+    #[serde(default = "one_f")]
+    pub shadow_x: f64,
+    #[serde(default = "one_f")]
+    pub shadow_y: f64,
+    /// Softness, 0–20 (0 = hard edge).
+    #[serde(default)]
+    pub shadow_blur: f64,
+}
+
+fn two() -> f64 {
+    2.0
+}
+fn one_f() -> f64 {
+    1.0
+}
+fn yes() -> bool {
+    true
+}
+fn black() -> String {
+    "#000000".into()
+}
+
+impl Default for TextLook {
+    fn default() -> Self {
+        Self {
+            outline_width: 2.0,
+            outline_color: black(),
+            shadow: true,
+            shadow_color: black(),
+            shadow_opacity: 1.0,
+            shadow_x: 1.0,
+            shadow_y: 1.0,
+            shadow_blur: 0.0,
+        }
+    }
+}
+
+/// `"#RRGGBB"` as an ASS colour (`&HBBGGRR&`), black if unreadable.
+fn ass_rgb(color: &str) -> String {
+    let (r, g, b) = parse_hex_color(color).unwrap_or((0, 0, 0));
+    format!("&H{b:02X}{g:02X}{r:02X}&")
+}
+
+impl TextLook {
+    /// ASS override tags for the outline and shadow.
+    fn ass_tags(&self) -> String {
+        let num = |v: f64, lo: f64, hi: f64| if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
+        let mut bord = num(self.outline_width, 0.0, 20.0);
+        let blur = if self.shadow {
+            num(self.shadow_blur, 0.0, 20.0)
+        } else {
+            0.0
+        };
+        // libass blurs the outline when there is one and the letters
+        // themselves when there isn't.  A soft shadow with no outline
+        // therefore gets a hairline, invisible outline to carry the blur,
+        // so the letters stay sharp.
+        let hidden_outline = blur > 0.0 && bord == 0.0;
+        if hidden_outline {
+            bord = 0.5;
+        }
+        let mut t = format!("\\bord{bord}\\3c{}", ass_rgb(&self.outline_color));
+        if hidden_outline {
+            t += "\\3a&HFF&";
+        }
+        if self.shadow {
+            // ASS alpha: 00 = opaque, FF = transparent.
+            let alpha = 255 - (num(self.shadow_opacity, 0.0, 1.0) * 255.0).round() as u8;
+            t += &format!(
+                "\\xshad{}\\yshad{}\\4c{}\\4a&H{alpha:02X}&",
+                num(self.shadow_x, -50.0, 50.0),
+                num(self.shadow_y, -50.0, 50.0),
+                ass_rgb(&self.shadow_color),
+            );
+            if blur > 0.0 {
+                t += &format!("\\blur{blur}");
+            }
+        } else {
+            t += "\\shad0";
+        }
+        t
+    }
+}
+
 /// Build a fully-styled ASS override string for mpv's `sub-text` property.
 ///
 /// Color format in ASS is `&HAABBGGRR&` — note reversed RGB and leading alpha byte
@@ -85,15 +187,14 @@ fn build_ass_text(
     size: u32,
     color: &str,
     position: TextPosition,
+    look: &TextLook,
 ) -> String {
     let an = position.to_ass_alignment();
     let (r, g, b) = parse_hex_color(color).unwrap_or((255, 255, 255));
     // ASS primary colour: &H00BBGGRR& (opaque)
     let ass_color = format!("&H00{b:02X}{g:02X}{r:02X}&");
-    // Black border + shadow for readability on any background.
-    let tags = format!(
-        "{{\\an{an}\\fn{font}\\fs{size}\\c{ass_color}\\bord2\\shad1\\3c&H00000000&\\4c&H00000000&}}"
-    );
+    let look_tags = look.ass_tags();
+    let tags = format!("{{\\an{an}\\fn{font}\\fs{size}\\c{ass_color}{look_tags}}}");
     // ASS line breaks are \N, not \n.
     let body = text.replace('\n', "\\N");
     format!("{tags}{body}")
@@ -130,6 +231,8 @@ pub struct TextCue {
     pub text_color: String,
     /// Position on the output surface (9-point grid).
     pub position: TextPosition,
+    /// Outline and drop shadow.
+    pub look: TextLook,
     /// Video output to show on.  `None` = the main output.
     pub output_id: Option<crate::engine::output_engine::OutputId>,
     /// Auto-complete after this duration.  `None` = hold until stopped.
@@ -160,6 +263,7 @@ impl TextCue {
             font: String::from("Arial"),
             font_size: 60,
             text_color: String::from("#FFFFFF"),
+            look: TextLook::default(),
             position: TextPosition::Center,
             output_id: None,
             display_duration_ms: None,
@@ -185,6 +289,7 @@ impl TextCue {
             self.font_size,
             &self.text_color,
             self.position,
+            &self.look,
         );
         context
             .output_engine
@@ -412,6 +517,7 @@ impl Cue for TextCue {
             "font": self.font,
             "font_size": self.font_size,
             "text_color": self.text_color,
+            "look": self.look,
             "position": self.position,
             "output_id": self.output_id,
             "display_duration_ms": self.display_duration_ms,
@@ -474,6 +580,11 @@ impl CueFactory for TextCueFactory {
         }
         if let Some(s) = value.get("text_color").and_then(|v| v.as_str()) {
             cue.text_color = s.to_string();
+        }
+        if let Some(look) = value.get("look") {
+            if let Ok(l) = serde_json::from_value(look.clone()) {
+                cue.look = l;
+            }
         }
         if let Some(pos) = value.get("position") {
             if let Ok(p) = serde_json::from_value(pos.clone()) {
@@ -552,7 +663,14 @@ mod tests {
 
     #[test]
     fn build_ass_text_center_white() {
-        let ass = build_ass_text("Hello", "Arial", 60, "#FFFFFF", TextPosition::Center);
+        let ass = build_ass_text(
+            "Hello",
+            "Arial",
+            60,
+            "#FFFFFF",
+            TextPosition::Center,
+            &TextLook::default(),
+        );
         assert!(ass.contains("\\an5"));
         assert!(ass.contains("\\fnArial"));
         assert!(ass.contains("\\fs60"));
@@ -564,7 +682,14 @@ mod tests {
     #[test]
     fn build_ass_text_red_color() {
         // Red = #FF0000 → r=FF g=00 b=00 → ASS &H000000FF&
-        let ass = build_ass_text("Red", "Arial", 40, "#FF0000", TextPosition::TopLeft);
+        let ass = build_ass_text(
+            "Red",
+            "Arial",
+            40,
+            "#FF0000",
+            TextPosition::TopLeft,
+            &TextLook::default(),
+        );
         assert!(ass.contains("\\an7"));
         assert!(ass.contains("&H000000FF&"));
     }
@@ -577,8 +702,77 @@ mod tests {
             60,
             "#FFFFFF",
             TextPosition::Center,
+            &TextLook::default(),
         );
         assert!(ass.contains("Line 1\\NLine 2"));
+    }
+
+    #[test]
+    fn default_look_keeps_the_original_outline_and_shadow() {
+        let ass = build_ass_text(
+            "x",
+            "Arial",
+            60,
+            "#FFFFFF",
+            TextPosition::Center,
+            &TextLook::default(),
+        );
+        for tag in [
+            "\\bord2",
+            "\\3c&H000000&",
+            "\\xshad1",
+            "\\yshad1",
+            "\\4c&H000000&",
+            "\\4a&H00&",
+        ] {
+            assert!(ass.contains(tag), "{tag} missing from {ass}");
+        }
+        assert!(!ass.contains("\\blur"));
+    }
+
+    #[test]
+    fn soft_coloured_shadow_and_no_shadow() {
+        let look = TextLook {
+            outline_width: 0.0,
+            shadow_color: "#FF8000".into(),
+            shadow_opacity: 0.5,
+            shadow_x: 4.0,
+            shadow_y: -3.0,
+            shadow_blur: 6.0,
+            ..Default::default()
+        };
+        let ass = build_ass_text("x", "Arial", 60, "#FFFFFF", TextPosition::Center, &look);
+        for tag in [
+            "\\bord0",
+            "\\xshad4",
+            "\\yshad-3",
+            "\\4c&H0080FF&",
+            "\\4a&H7F&",
+            "\\blur6",
+        ] {
+            assert!(ass.contains(tag), "{tag} missing from {ass}");
+        }
+        let off = TextLook {
+            shadow: false,
+            ..Default::default()
+        };
+        let ass = build_ass_text("x", "Arial", 60, "#FFFFFF", TextPosition::Center, &off);
+        assert!(ass.contains("\\shad0") && !ass.contains("xshad"));
+    }
+
+    #[test]
+    fn old_text_cues_load_with_the_default_look() {
+        let mut cue = TextCue::new();
+        cue.look.shadow_blur = 3.0;
+        let mut v = cue.serialize();
+        assert_eq!(v["look"]["shadow_blur"], 3.0);
+        v.as_object_mut().unwrap().remove("look");
+        let back = TextCueFactory.from_json(v).unwrap();
+        let back = back.serialize();
+        assert_eq!(
+            back["look"],
+            serde_json::to_value(TextLook::default()).unwrap()
+        );
     }
 
     #[test]

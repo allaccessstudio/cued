@@ -48,8 +48,8 @@ struct LayerDraw {
     layer_key: u64,
     opacity: f32,
     blend_mode: i32,
-    /// `u_color`: brightness, contrast, saturation, hue (radians).
-    color: [f32; 4],
+    /// `u_color[4]` (`ColorAdjust::shader_params`).
+    color: [f32; 16],
     /// `u_layer_xform`: the layer's motion (geometry / path fade), as the
     /// output-UV → layer-UV matrix.
     xform: [f32; 9],
@@ -213,7 +213,9 @@ impl TapState {
 }
 
 /// `u_color` that leaves a layer unchanged.
-const NO_COLOR: [f32; 4] = [0.0, 1.0, 1.0, 0.0];
+const NO_COLOR: [f32; 16] = [
+    0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.25, 0.1, 0.0, 0.0, 0.0,
+];
 
 /// The GL programs of the layer compositor.
 struct Compositor {
@@ -1282,20 +1284,62 @@ uniform sampler2D u_layer;
 uniform int   u_blend_mode;
 uniform float u_opacity;
 uniform mat3  u_layer_xform;
-uniform vec4  u_color; // brightness, contrast, saturation, hue (radians)
+// [0] brightness, contrast, saturation, hue (radians)
+// [1] gamma, invert, blur radius (px), key mode (0 none, 1 chroma, 2 luma)
+// [2] key colour rgb, threshold   [3] softness
+uniform vec4  u_color[4];
 in vec2 v_uv;
 out vec4 color;
 {}
 // Colour correction (types.rs ColorAdjust::apply is the CPU reference).
 vec3 adjust(vec3 rgb) {{
-    if (u_color == vec4(0.0, 1.0, 1.0, 0.0)) return rgb;
+    if (u_color[0] == vec4(0.0, 1.0, 1.0, 0.0) && u_color[1].xy == vec2(1.0, 0.0)) return rgb;
     const vec3 k = vec3(0.57735027);
-    float cs = cos(u_color.w), sn = sin(u_color.w);
+    float cs = cos(u_color[0].w), sn = sin(u_color[0].w);
     rgb = rgb * cs + cross(k, rgb) * sn + k * dot(k, rgb) * (1.0 - cs);
     float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-    rgb = mix(vec3(luma), rgb, u_color.z);
-    rgb = (rgb - 0.5) * u_color.y + 0.5 + u_color.x;
-    return clamp(rgb, 0.0, 1.0);
+    rgb = mix(vec3(luma), rgb, u_color[0].z);
+    rgb = (rgb - 0.5) * u_color[0].y + 0.5 + u_color[0].x;
+    rgb = pow(clamp(rgb, 0.0, 1.0), vec3(1.0 / u_color[1].x));
+    if (u_color[1].y > 0.5) rgb = 1.0 - rgb;
+    return rgb;
+}}
+// Key (ColorAdjust::key_alpha is the CPU reference): alpha multiplier.
+float key_alpha(vec3 rgb) {{
+    int mode = int(u_color[1].w + 0.5);
+    if (mode == 0) return 1.0;
+    float thr = u_color[2].w, soft = max(u_color[3].x, 1e-4);
+    const vec3 L = vec3(0.2126, 0.7152, 0.0722);
+    float d;
+    if (mode == 2) {{
+        d = dot(rgb, L);
+    }} else {{
+        vec3 kc = u_color[2].rgb;
+        vec2 a = vec2((rgb.b - dot(rgb, L)) * 0.5389, (rgb.r - dot(rgb, L)) * 0.6350);
+        vec2 kk = vec2((kc.b - dot(kc, L)) * 0.5389, (kc.r - dot(kc, L)) * 0.6350);
+        float kl = max(length(kk), 1e-4);
+        vec2 kn = kk / kl;
+        float along = dot(a, kn);
+        float perp = length(a - kn * along) / kl;
+        d = max(perp, max(1.0 - along / kl, 0.0) * 0.4);
+    }}
+    return smoothstep(thr, thr + soft, d);
+}}
+// Blur: a 7×7 Gaussian-weighted tap grid spread over the radius.
+vec4 sample_layer(vec2 luv) {{
+    float r = u_color[1].z;
+    if (r <= 0.0) return texture(u_layer, luv);
+    vec2 px = r / 3.0 / vec2(textureSize(u_layer, 0));
+    vec4 acc = vec4(0.0);
+    float wsum = 0.0;
+    for (int y = -3; y <= 3; y++) {{
+        for (int x = -3; x <= 3; x++) {{
+            float w = exp(-float(x * x + y * y) / 4.5);
+            acc += texture(u_layer, luv + vec2(x, y) * px) * w;
+            wsum += w;
+        }}
+    }}
+    return acc / wsum;
 }}
 void main() {{
     vec4 b = texture(u_backdrop, v_uv);
@@ -1303,7 +1347,8 @@ void main() {{
     // from.  Outside the layer is transparent, not a smeared edge.
     vec2 luv = (u_layer_xform * vec3(v_uv, 1.0)).xy;
     bool inside = all(greaterThanEqual(luv, vec2(0.0))) && all(lessThanEqual(luv, vec2(1.0)));
-    vec4 s = inside ? texture(u_layer, luv) : vec4(0.0);
+    vec4 s = inside ? sample_layer(luv) : vec4(0.0);
+    s.a *= key_alpha(s.rgb);
     s.rgb = adjust(s.rgb);
     float sa = clamp(s.a * u_opacity, 0.0, 1.0);
     float ao = sa + b.a * (1.0 - sa);
@@ -1396,7 +1441,7 @@ fn draw_composite_pass(
     layer_tex: glow::Texture,
     blend_mode: i32,
     opacity: f32,
-    color: &[f32; 4],
+    color: &[f32; 16],
     layer_xform: &[f32; 9],
     w: u32,
     h: u32,
@@ -1426,7 +1471,7 @@ fn draw_composite_pass(
         if let Some(loc) = gl.get_uniform_location(program, "u_layer_xform") {
             gl.uniform_matrix_3_f32_slice(Some(&loc), false, layer_xform);
         }
-        if let Some(loc) = gl.get_uniform_location(program, "u_color") {
+        if let Some(loc) = gl.get_uniform_location(program, "u_color[0]") {
             gl.uniform_4_f32_slice(Some(&loc), color);
         }
         gl.bind_vertex_array(Some(vao));

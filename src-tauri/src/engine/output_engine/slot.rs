@@ -226,7 +226,7 @@ pub(super) struct SlotState {
     pub layer_key: u64,
     pub blend_mode: BlendMode,
     /// Colour adjustment for the compositor (`ColorAdjust::shader_params`).
-    pub color: [f32; 4],
+    pub color: [f32; 16],
     /// The cue's base opacity; the animation multiplies against it.
     pub base_opacity: f32,
     /// Runtime opacity animation (0 → base on reveal, → 0 on stop).

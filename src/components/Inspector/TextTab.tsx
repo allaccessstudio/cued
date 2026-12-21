@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import type { TextCueData, TextPosition } from "../../lib/types";
+import type { TextCueData, TextLook, TextPosition } from "../../lib/types";
+import { DEFAULT_TEXT_LOOK } from "../../lib/types";
 import { listSystemFonts } from "../../lib/commands";
 import { Field, inputStyle } from "./Field";
 import { DragNumber } from "../common/DragNumber";
@@ -137,6 +138,11 @@ export function TextTab({
         </div>
       </Field>
 
+      <LookFields
+        look={{ ...DEFAULT_TEXT_LOOK, ...cue.look }}
+        onChange={(look) => void onSave({ look })}
+      />
+
       <Field label="Duration">
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input
@@ -172,5 +178,88 @@ export function TextTab({
         </div>
       </Field>
     </div>
+  );
+}
+
+function Swatch({ value, label, onChange }: { value: string; label: string; onChange: (v: string) => void }) {
+  return (
+    <input
+      type="color"
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      style={{
+        width: 36, height: 28, padding: 2, flexShrink: 0,
+        border: "1px solid var(--wc-border-strong)", borderRadius: 4,
+        cursor: "pointer", background: "transparent",
+      }}
+    />
+  );
+}
+
+function Num({ value, min, max, step = 1, label, onChange }: {
+  value: number; min: number; max: number; step?: number; label: string; onChange: (v: number) => void;
+}) {
+  return (
+    <DragNumber
+      aria-label={label}
+      title={label}
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => {
+        const n = Number(e.target.value);
+        if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
+      }}
+      style={{ ...inputStyle, width: 58 }}
+    />
+  );
+}
+
+/** Outline and drop shadow (QLab 5.5 text shadows). */
+function LookFields({ look, onChange }: { look: TextLook; onChange: (l: TextLook) => void }) {
+  const set = (p: Partial<TextLook>) => onChange({ ...look, ...p });
+  const small = { fontSize: 12, color: "var(--wc-text-secondary)" } as const;
+  return (
+    <>
+      <Field label="Outline">
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <Swatch value={look.outline_color} label="Outline colour" onChange={(outline_color) => set({ outline_color })} />
+          <Num label="Outline width" value={look.outline_width} min={0} max={20} step={0.5}
+            onChange={(outline_width) => set({ outline_width })} />
+          <span style={small}>pt</span>
+        </div>
+      </Field>
+      <Field label="Shadow">
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <label style={{ ...small, display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+            <input type="checkbox" checked={look.shadow} onChange={(e) => set({ shadow: e.target.checked })} />
+            Drop shadow
+          </label>
+          {look.shadow && (
+            <>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <Swatch value={look.shadow_color} label="Shadow colour" onChange={(shadow_color) => set({ shadow_color })} />
+                <span style={small}>Opacity</span>
+                <Num label="Shadow opacity (%)" value={Math.round(look.shadow_opacity * 100)} min={0} max={100}
+                  onChange={(v) => set({ shadow_opacity: v / 100 })} />
+                <span style={small}>%</span>
+              </div>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <span style={small}>Offset</span>
+                <Num label="Shadow offset right" value={look.shadow_x} min={-50} max={50} step={0.5}
+                  onChange={(shadow_x) => set({ shadow_x })} />
+                <Num label="Shadow offset down" value={look.shadow_y} min={-50} max={50} step={0.5}
+                  onChange={(shadow_y) => set({ shadow_y })} />
+                <span style={small}>Blur</span>
+                <Num label="Shadow blur" value={look.shadow_blur} min={0} max={20} step={0.5}
+                  onChange={(shadow_blur) => set({ shadow_blur })} />
+              </div>
+            </>
+          )}
+        </div>
+      </Field>
+    </>
   );
 }

@@ -373,9 +373,26 @@ export interface ColorAdjust {
   saturation: number;
   /** Degrees −180 … 180, 0 = unchanged. */
   hue: number;
+  /** 0.2 … 5, 1 = unchanged (above 1 brightens mid-tones). */
+  gamma: number;
+  invert: boolean;
+  /** Blur radius in output pixels, 0 … 64. */
+  blur: number;
+  key: KeyMode;
+  /** Chroma key colour, RGB 0–1. */
+  key_color: [number, number, number];
+  /** 0 … 1. */
+  key_threshold: number;
+  /** 0 … 1. */
+  key_softness: number;
 }
 
-export const DEFAULT_COLOR_ADJUST: ColorAdjust = { brightness: 0, contrast: 1, saturation: 1, hue: 0 };
+export type KeyMode = "none" | "chroma" | "luma";
+
+export const DEFAULT_COLOR_ADJUST: ColorAdjust = {
+  brightness: 0, contrast: 1, saturation: 1, hue: 0, gamma: 1, invert: false, blur: 0,
+  key: "none", key_color: [0, 1, 0], key_threshold: 0.25, key_softness: 0.1,
+};
 
 /** Default compositing (automatic layer, fully opaque, normal blending). */
 export const DEFAULT_LAYER_STYLE: LayerStyle = {
@@ -435,6 +452,8 @@ export interface TextCueData extends CueSummary {
   font_size: number;
   /** Text colour as "#RRGGBB". */
   text_color: string;
+  /** Outline and drop shadow. */
+  look?: TextLook;
   /** Position on the output surface. */
   position: TextPosition;
   /** Video output to show on. null = the main output. */
@@ -442,6 +461,25 @@ export interface TextCueData extends CueSummary {
   /** Auto-complete after this duration in ms. null = hold until stopped. */
   display_duration_ms: number | null;
 }
+
+/** A Text cue's outline and drop shadow (sizes in ASS points). */
+export interface TextLook {
+  outline_width: number;
+  outline_color: string;
+  shadow: boolean;
+  shadow_color: string;
+  /** 0 – 1. */
+  shadow_opacity: number;
+  shadow_x: number;
+  shadow_y: number;
+  /** 0 = hard edge. */
+  shadow_blur: number;
+}
+
+export const DEFAULT_TEXT_LOOK: TextLook = {
+  outline_width: 2, outline_color: "#000000", shadow: true, shadow_color: "#000000",
+  shadow_opacity: 1, shadow_x: 1, shadow_y: 1, shadow_blur: 0,
+};
 
 /** Full cue data returned by get_cue for an Image Cue. */
 export interface ImageCueData extends CueSummary {

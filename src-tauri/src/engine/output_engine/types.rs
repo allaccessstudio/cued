@@ -231,8 +231,9 @@ impl Default for LayerStyle {
     }
 }
 
-/// Per-layer colour correction (video effects), applied in the compositor's
-/// GPU pass: hue rotation, then saturation, contrast and brightness.
+/// Per-layer video effects, applied in the compositor's GPU pass: blur,
+/// then hue rotation, saturation, contrast, brightness, gamma and invert,
+/// then a chroma or luma key that cuts the layer's alpha.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ColorAdjust {
     /// Added to every channel, −1.0 … 1.0 (0 = unchanged).
@@ -247,6 +248,50 @@ pub struct ColorAdjust {
     /// Hue rotation in degrees, −180 … 180 (0 = unchanged).
     #[serde(default)]
     pub hue: f64,
+    /// Gamma, 0.2 … 5.0 (1 = unchanged; above 1 brightens the mid-tones).
+    #[serde(default = "one")]
+    pub gamma: f64,
+    /// Negative image.
+    #[serde(default)]
+    pub invert: bool,
+    /// Blur radius in output pixels, 0 … 64 (0 = sharp).
+    #[serde(default)]
+    pub blur: f64,
+    /// Keying: make part of the picture transparent.
+    #[serde(default)]
+    pub key: KeyMode,
+    /// Chroma key colour, RGB 0–1 (default green screen).
+    #[serde(default = "default_key_color")]
+    pub key_color: [f64; 3],
+    /// How close to the key a pixel must be to go transparent, 0 … 1.
+    /// For a luma key: pixels darker than this go transparent.
+    #[serde(default = "default_key_threshold")]
+    pub key_threshold: f64,
+    /// Width of the soft edge above the threshold, 0 … 1.
+    #[serde(default = "default_key_softness")]
+    pub key_softness: f64,
+}
+
+/// What a layer's key cuts out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyMode {
+    #[default]
+    None,
+    /// Pixels near `key_color` (green/blue screen).
+    Chroma,
+    /// Dark pixels (white-on-black graphics over other layers).
+    Luma,
+}
+
+fn default_key_color() -> [f64; 3] {
+    [0.0, 1.0, 0.0]
+}
+fn default_key_threshold() -> f64 {
+    0.25
+}
+fn default_key_softness() -> f64 {
+    0.1
 }
 
 fn one() -> f64 {
@@ -260,32 +305,77 @@ impl Default for ColorAdjust {
             contrast: 1.0,
             saturation: 1.0,
             hue: 0.0,
+            gamma: 1.0,
+            invert: false,
+            blur: 0.0,
+            key: KeyMode::None,
+            key_color: default_key_color(),
+            key_threshold: default_key_threshold(),
+            key_softness: default_key_softness(),
         }
     }
 }
 
 impl ColorAdjust {
-    /// `true` when it changes nothing.
+    /// `true` when it changes nothing.  The key settings only count while a
+    /// key is on.
     pub fn is_identity(&self) -> bool {
-        *self == Self::default()
+        let d = Self::default();
+        let key_off = self.key == KeyMode::None;
+        Self {
+            key_color: if key_off { d.key_color } else { self.key_color },
+            key_threshold: if key_off {
+                d.key_threshold
+            } else {
+                self.key_threshold
+            },
+            key_softness: if key_off {
+                d.key_softness
+            } else {
+                self.key_softness
+            },
+            ..*self
+        } == d
     }
 
-    /// Clamped values for the shader: `[brightness, contrast, saturation,
-    /// hue in radians]`.
-    pub fn shader_params(&self) -> [f32; 4] {
+    /// Clamped values for the shader's `u_color[4]`:
+    /// `[brightness, contrast, saturation, hue (radians)]`,
+    /// `[gamma, invert 0/1, blur px, key mode 0/1/2]`,
+    /// `[key r, g, b, threshold]`, `[softness, 0, 0, 0]`.
+    pub fn shader_params(&self) -> [f32; 16] {
         let f = |v: f64, lo: f64, hi: f64, d: f64| if v.is_finite() { v.clamp(lo, hi) } else { d } as f32;
+        let key = match self.key {
+            KeyMode::None => 0.0,
+            KeyMode::Chroma => 1.0,
+            KeyMode::Luma => 2.0,
+        };
+        let [r, g, b] = self.key_color.map(|c| f(c, 0.0, 1.0, 0.0));
         [
             f(self.brightness, -1.0, 1.0, 0.0),
             f(self.contrast, 0.0, 2.0, 1.0),
             f(self.saturation, 0.0, 2.0, 1.0),
             f(self.hue, -180.0, 180.0, 0.0).to_radians(),
+            f(self.gamma, 0.2, 5.0, 1.0),
+            if self.invert { 1.0 } else { 0.0 },
+            f(self.blur, 0.0, 64.0, 0.0),
+            key,
+            r,
+            g,
+            b,
+            f(self.key_threshold, 0.0, 1.0, 0.25),
+            f(self.key_softness, 0.0, 1.0, 0.1),
+            0.0,
+            0.0,
+            0.0,
         ]
     }
 
     /// CPU reference of the shader maths (straight RGB, 0–1), for tests and
     /// thumbnails.
     pub fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
-        let [b, c, s, h] = self.shader_params();
+        let p = self.shader_params();
+        let [b, c, s, h] = [p[0], p[1], p[2], p[3]];
+        let (gamma, invert) = (p[4], p[5] > 0.5);
         let k = 1.0f32 / 3.0f32.sqrt();
         let (sn, cs) = h.sin_cos();
         let dot = k * (rgb[0] + rgb[1] + rgb[2]);
@@ -302,9 +392,49 @@ impl ColorAdjust {
         for x in &mut v {
             *x = luma + (*x - luma) * s;
             *x = (*x - 0.5) * c + 0.5 + b;
-            *x = x.clamp(0.0, 1.0);
+            *x = x.clamp(0.0, 1.0).powf(1.0 / gamma);
+            if invert {
+                *x = 1.0 - *x;
+            }
         }
         v
+    }
+
+    /// CPU reference of the key: the alpha multiplier (0 = cut out) for a
+    /// pixel of the *original* picture.
+    pub fn key_alpha(&self, rgb: [f32; 3]) -> f32 {
+        let p = self.shader_params();
+        let (thr, soft) = (p[11], p[12].max(1e-4));
+        let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let smooth = |x: f32| {
+            let t = ((x - thr) / soft).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        match self.key {
+            KeyMode::None => 1.0,
+            KeyMode::Luma => smooth(luma(rgb)),
+            KeyMode::Chroma => {
+                // Distance in the colour (Cb/Cr) plane, so shadows on the
+                // screen key as well as the lit parts.
+                let chroma = |c: [f32; 3]| {
+                    let y = luma(c);
+                    [(c[2] - y) * 0.5389, (c[0] - y) * 0.6350]
+                };
+                // How far the pixel's colour is from the key's hue (sideways)
+                // and how much less of that colour it has (grey and white
+                // have none, so they stay), both relative to the key.
+                let (a, k) = (chroma(rgb), chroma([p[8], p[9], p[10]]));
+                let kl = (k[0] * k[0] + k[1] * k[1]).sqrt().max(1e-4);
+                let kn = [k[0] / kl, k[1] / kl];
+                let along_raw = a[0] * kn[0] + a[1] * kn[1];
+                let perp = ((a[0] - kn[0] * along_raw).powi(2)
+                    + (a[1] - kn[1] * along_raw).powi(2))
+                .sqrt()
+                    / kl;
+                let along = along_raw / kl;
+                smooth(perp.max((1.0 - along).max(0.0) * 0.4))
+            }
+        }
     }
 }
 
@@ -367,6 +497,70 @@ mod color_adjust_tests {
             ..Default::default()
         };
         assert_eq!(bad.shader_params()[..2], [1.0, 1.0]);
+    }
+
+    #[test]
+    fn gamma_and_invert() {
+        let g = ColorAdjust {
+            gamma: 2.0,
+            ..Default::default()
+        }
+        .apply([0.25; 3]);
+        assert!(close(g, [0.5; 3]), "{g:?}");
+        let i = ColorAdjust {
+            invert: true,
+            ..Default::default()
+        }
+        .apply([0.2, 0.5, 1.0]);
+        assert!(close(i, [0.8, 0.5, 0.0]), "{i:?}");
+    }
+
+    #[test]
+    fn chroma_key_cuts_green_and_keeps_skin_tones() {
+        let k = ColorAdjust {
+            key: KeyMode::Chroma,
+            ..Default::default()
+        };
+        assert_eq!(k.key_alpha([0.0, 1.0, 0.0]), 0.0);
+        assert_eq!(
+            k.key_alpha([0.1, 0.6, 0.1]),
+            0.0,
+            "a darker green still keys"
+        );
+        assert_eq!(k.key_alpha([0.9, 0.6, 0.5]), 1.0);
+        assert_eq!(k.key_alpha([1.0, 0.0, 1.0]), 1.0);
+        assert!(!k.is_identity());
+    }
+
+    #[test]
+    fn luma_key_cuts_black_and_keeps_white() {
+        let k = ColorAdjust {
+            key: KeyMode::Luma,
+            ..Default::default()
+        };
+        assert_eq!(k.key_alpha([0.0; 3]), 0.0);
+        assert_eq!(k.key_alpha([1.0; 3]), 1.0);
+        let off = ColorAdjust::default();
+        assert_eq!(off.key_alpha([0.0; 3]), 1.0);
+    }
+
+    #[test]
+    fn key_settings_alone_are_identity_and_old_files_load() {
+        let c = ColorAdjust {
+            key_threshold: 0.9,
+            ..Default::default()
+        };
+        assert!(c.is_identity());
+        let old: ColorAdjust = serde_json::from_str(r#"{"brightness":0.1}"#).unwrap();
+        assert_eq!(
+            (old.gamma, old.invert, old.blur, old.key),
+            (1.0, false, 0.0, KeyMode::None)
+        );
+        let blur = ColorAdjust {
+            blur: 500.0,
+            ..Default::default()
+        };
+        assert_eq!(blur.shader_params()[6], 64.0);
     }
 }
 

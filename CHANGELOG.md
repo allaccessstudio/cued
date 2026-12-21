@@ -3,6 +3,21 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.20 (2026-12-21)
+
+### Added
+- Video effects for Video, Image and Camera cues (Layer tab → Effects),
+  on top of the existing brightness / contrast / saturation / hue:
+  gamma, invert, blur, and a chroma key (green/blue screen, any key
+  colour) or luma key (cuts dark areas — white graphics on black), each
+  with threshold and softness. All are drawn on the GPU and change live.
+- Text cues: adjustable outline (width, colour) and drop shadow (colour,
+  opacity, offset, blur), as in QLab 5.5. Existing Text cues keep their
+  current look.
+- If the OSC port is taken by another app (often QLab itself, on 53000),
+  a banner now says so; Cued keeps retrying every 5 seconds and the banner
+  clears once it's listening (like QLab 5.6's "Network Port In Use").
+
 ## 1.5.19 (2026-12-21)
 
 ### Added

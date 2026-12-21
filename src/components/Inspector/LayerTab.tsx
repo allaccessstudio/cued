@@ -2,7 +2,7 @@
 // plays on and how it composites with the other layers there — stacking
 // order, opacity, blend mode.
 
-import type { BlendMode, ColorAdjust, CameraCueData, ImageCueData, LayerStyle, VideoCueData } from "../../lib/types";
+import type { BlendMode, ColorAdjust, KeyMode, CameraCueData, ImageCueData, LayerStyle, VideoCueData } from "../../lib/types";
 import { DEFAULT_COLOR_ADJUST, DEFAULT_LAYER_STYLE } from "../../lib/types";
 import { NumberInput, Section, SliderRow, ToggleRow, inputStyle } from "./Field";
 import { Select } from "../common/Select";
@@ -88,7 +88,7 @@ export function LayerTab({
         </Select>
       </div>
     </Section>
-    <Section title="Color" hint="Adjusts this layer on the output before blending; changes apply live.">
+    <Section title="Effects" hint="Applied to this layer on the output before blending; changes apply live.">
       <SliderRow label="Brightness" value={color.brightness} min={-1} max={1} step={0.01}
         format={(v) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}`} onChange={(v) => patchColor({ brightness: v })} />
       <SliderRow label="Contrast" value={color.contrast} min={0} max={2} step={0.01}
@@ -97,10 +97,55 @@ export function LayerTab({
         format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => patchColor({ saturation: v })} />
       <SliderRow label="Hue" value={color.hue} min={-180} max={180} step={1}
         format={(v) => `${Math.round(v)}°`} onChange={(v) => patchColor({ hue: v })} />
+      <SliderRow label="Gamma" value={color.gamma} min={0.2} max={5} step={0.01}
+        format={(v) => v.toFixed(2)} onChange={(v) => patchColor({ gamma: v })} />
+      <SliderRow label="Blur" value={color.blur} min={0} max={64} step={0.5}
+        format={(v) => `${v.toFixed(1)} px`} onChange={(v) => patchColor({ blur: v })} />
+      <ToggleRow label="Invert" checked={color.invert} onToggle={(v) => patchColor({ invert: v })} />
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+        <label style={{ width: 100, color: "var(--wc-text-secondary)", flexShrink: 0, fontSize: 12 }}>
+          Key
+        </label>
+        <Select
+          style={{ ...inputStyle, cursor: "pointer" }}
+          value={color.key}
+          onChange={(e) => patchColor({ key: e.target.value as KeyMode })}
+        >
+          <option value="none">None</option>
+          <option value="chroma">Chroma key (colour)</option>
+          <option value="luma">Luma key (cut dark areas)</option>
+        </Select>
+        {color.key === "chroma" && (
+          <input
+            type="color"
+            aria-label="Key colour"
+            value={rgbToHex(color.key_color)}
+            onChange={(e) => patchColor({ key_color: hexToRgb(e.target.value) })}
+            style={{ width: 32, height: 24, padding: 0, border: "none", background: "none", cursor: "pointer" }}
+          />
+        )}
+      </div>
+      {color.key !== "none" && (
+        <>
+          <SliderRow label="Threshold" value={color.key_threshold} min={0} max={1} step={0.01}
+            format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => patchColor({ key_threshold: v })} />
+          <SliderRow label="Softness" value={color.key_softness} min={0} max={1} step={0.01}
+            format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => patchColor({ key_softness: v })} />
+        </>
+      )}
       <button className="cued-quick outlined" disabled={!colorChanged} onClick={() => patch({ color: undefined })}>
-        Reset color
+        Reset effects
       </button>
     </Section>
     </>
   );
+}
+
+export function rgbToHex(c: [number, number, number]): string {
+  return "#" + c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("");
+}
+
+export function hexToRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.replace("#", ""), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
