@@ -86,6 +86,10 @@ pub struct AudioCue {
     /// Columns address the **Output Patch's** channels, not raw device
     /// channels, so a matrix survives repatching.
     pub level_matrix: Option<Vec<Vec<f64>>>,
+    /// Gang letter per matrix column ("" = not ganged). Moving one ganged
+    /// crosspoint moves the others in its row with the same letter by the
+    /// same amount (QLab's gangs). Editor-only: playback ignores it.
+    pub level_gangs: Vec<String>,
     /// Object audio: where the sound sits on the speaker plan. The level
     /// matrix is computed from it (see `engine::object_audio`); kept so the
     /// Inspector can show and move the object.
@@ -148,6 +152,7 @@ impl AudioCue {
             rate: 1.0,
             slices: crate::cue::types::SliceList::default(),
             level_matrix: None,
+            level_gangs: Vec::new(),
             object: None,
             inserts: Vec::new(),
             is_disabled: false,
@@ -859,6 +864,7 @@ impl Cue for AudioCue {
             "rate": self.rate,
             "slices": self.slices,
             "level_matrix": self.level_matrix,
+            "level_gangs": self.level_gangs,
             "object": self.object,
             "inserts": self.inserts,
             "is_disabled": self.is_disabled,
@@ -963,6 +969,9 @@ impl CueFactory for AudioCueFactory {
         }
         // Absent (every workspace written before matrices existed) stays None,
         // which is the untouched pan path.
+        if let Some(g) = value.get("level_gangs") {
+            cue.level_gangs = serde_json::from_value(g.clone()).unwrap_or_default();
+        }
         if let Some(m) = value.get("level_matrix") {
             if let Ok(rows) = serde_json::from_value::<Option<Vec<Vec<f64>>>>(m.clone()) {
                 cue.level_matrix = rows.filter(|r| !r.is_empty());
@@ -989,6 +998,23 @@ impl CueFactory for AudioCueFactory {
 #[cfg(test)]
 mod level_matrix_tests {
     use super::*;
+
+    #[test]
+    fn gangs_round_trip_and_default_to_none() {
+        let mut cue = AudioCue::new();
+        assert!(cue.level_gangs.is_empty());
+        cue.level_gangs = vec!["A".into(), "A".into(), String::new()];
+        let v = cue.serialize();
+        assert_eq!(v["level_gangs"], serde_json::json!(["A", "A", ""]));
+        let back = AudioCueFactory.from_json(v).unwrap().serialize();
+        assert_eq!(back["level_gangs"], serde_json::json!(["A", "A", ""]));
+        let mut old = AudioCue::new().serialize();
+        old.as_object_mut().unwrap().remove("level_gangs");
+        assert_eq!(
+            AudioCueFactory.from_json(old).unwrap().serialize()["level_gangs"],
+            serde_json::json!([])
+        );
+    }
 
     #[test]
     fn a_cue_has_no_matrix_by_default() {

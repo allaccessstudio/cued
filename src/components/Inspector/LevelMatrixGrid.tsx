@@ -11,9 +11,7 @@ import { useEffect, useState } from "react";
 import { setLiveCrosspoint } from "../../lib/commands";
 import type { CueId } from "../../lib/types";
 import { DragNumber } from "../common/DragNumber";
-
-/** dB floor — the engine treats anything at or below this as silence. */
-const SILENT_DB = -60;
+import { SILENT_DB, applyGangedEdit, gangOf, setGang } from "../../lib/gangs";
 
 const INPUT_LABELS = ["L", "R"];
 
@@ -22,7 +20,9 @@ export function LevelMatrixGrid({
   matrix,
   patchName,
   deviceChannels,
+  gangs = [],
   onSave,
+  onSaveGangs,
 }: {
   cueId: CueId;
   matrix: number[][] | null;
@@ -31,6 +31,9 @@ export function LevelMatrixGrid({
   /** Device channel indices of that patch — one grid column each. */
   deviceChannels: number[];
   onSave: (matrix: number[][] | null) => void;
+  /** Gang letter per column (QLab gangs). */
+  gangs?: string[];
+  onSaveGangs?: (gangs: string[]) => void;
 }) {
   // Always show at least a stereo pair, so a workspace with no patch defined
   // yet still gets a usable grid.
@@ -44,11 +47,12 @@ export function LevelMatrixGrid({
   const enabled = matrix !== null;
 
   const editCell = (input: number, output: number, db: number) => {
-    const next = draft.map((row) => [...row]);
-    next[input][output] = db;
+    const { matrix: next, changed } = applyGangedEdit(draft, gangs, input, output, db);
     setDraft(next);
-    // Live: one cell, straight to the engine.
-    void setLiveCrosspoint(cueId, input, output, db).catch(console.error);
+    // Live: the edited cell and its gang, straight to the engine.
+    for (const [i, o, v] of changed) {
+      void setLiveCrosspoint(cueId, i, o, v).catch(console.error);
+    }
   };
 
   return (
@@ -94,6 +98,30 @@ export function LevelMatrixGrid({
                   </th>
                 ))}
               </tr>
+              {onSaveGangs && (
+                <tr>
+                  <td style={{ ...cellStyle, color: "var(--wc-text-faint)" }} title="Columns with the same letter move together">
+                    Gang
+                  </td>
+                  {Array.from({ length: columns }, (_, c) => (
+                    <td key={c} style={cellStyle}>
+                      <input
+                        aria-label={`Gang for output ${c + 1}`}
+                        title="Columns with the same letter move together (A–Z, blank = none)"
+                        value={gangOf(gangs, c)}
+                        maxLength={2}
+                        onChange={(e) => onSaveGangs(setGang(gangs, c, e.target.value, columns))}
+                        style={{
+                          width: 46, textAlign: "center", fontSize: 11, padding: "1px 3px",
+                          background: gangOf(gangs, c) ? "var(--wc-bg-input)" : "var(--wc-bg-app)",
+                          border: "1px solid var(--wc-border)", borderRadius: 3,
+                          color: "var(--wc-accent)", fontWeight: 600,
+                        }}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              )}
             </thead>
             <tbody>
               {draft.map((row, input) => (
@@ -132,7 +160,7 @@ export function LevelMatrixGrid({
             Columns are the outputs of <strong>{patchName}</strong> — hover one
             to see the device channel it lands on. {SILENT_DB} dB = silent.
             Values apply as you type; the cue’s Volume still scales the whole
-            matrix.
+            matrix. Columns with the same Gang letter move together.
           </div>
         </div>
       )}
