@@ -439,6 +439,60 @@ impl ColorAdjust {
 }
 
 #[cfg(test)]
+mod edge_blend_tests {
+    use super::*;
+
+    #[test]
+    fn no_blend_is_identity_and_full_brightness() {
+        let t = OutputTransform::default();
+        assert!(t.is_identity());
+        assert_eq!(t.blend_factor(0.0, 0.5), 1.0);
+        let g = OutputTransform {
+            blend_gamma: 1.5,
+            ..Default::default()
+        };
+        assert!(g.is_identity(), "gamma alone changes nothing");
+        let old: OutputTransform = serde_json::from_str(r#"{"scale":1.0}"#).unwrap();
+        assert!(old.is_identity());
+    }
+
+    #[test]
+    fn overlapping_edges_add_up_to_full_light() {
+        // Projector A blends its right 20 %, projector B its left 20 %; the
+        // same screen point is at x in A and x − 0.8 in B.
+        let a = OutputTransform {
+            edge_blend: [0.0, 0.2, 0.0, 0.0],
+            blend_gamma: 1.0,
+            ..Default::default()
+        };
+        let b = OutputTransform {
+            edge_blend: [0.2, 0.0, 0.0, 0.0],
+            blend_gamma: 1.0,
+            ..Default::default()
+        };
+        assert!(!a.is_identity());
+        for i in 0..=20 {
+            let xa = 0.8 + i as f32 * 0.01;
+            let sum = a.blend_factor(xa, 0.5) + b.blend_factor(xa - 0.8, 0.5);
+            assert!((sum - 1.0).abs() < 1e-4, "at {xa}: {sum}");
+        }
+        assert_eq!(a.blend_factor(0.5, 0.5), 1.0);
+        assert_eq!(a.blend_factor(1.0, 0.5), 0.0);
+    }
+
+    #[test]
+    fn gamma_brightens_the_ramp_and_widths_clamp() {
+        let t = OutputTransform {
+            edge_blend: [0.9, 0.0, 0.0, 0.0],
+            ..Default::default()
+        };
+        assert_eq!(t.blend_uniforms()[0], 0.5);
+        let mid = t.blend_factor(0.25, 0.5);
+        assert!((mid - 0.5f32.powf(1.0 / 2.2)).abs() < 1e-4, "{mid}");
+    }
+}
+
+#[cfg(test)]
 mod color_adjust_tests {
     use super::*;
 
@@ -607,6 +661,19 @@ pub struct OutputTransform {
     /// right / down.  Applied after scale/rotation/pan.
     #[serde(default)]
     pub corners: [[f64; 2]; 4],
+    /// Edge blend for overlapping projectors: width of the soft edge on the
+    /// **left, right, top, bottom** of this projector's picture, as a
+    /// fraction of the output (0 = hard edge, up to 0.5).
+    #[serde(default)]
+    pub edge_blend: [f64; 4],
+    /// Gamma of the blend ramp — match the projector (about 2.2; higher
+    /// darkens the overlap less).
+    #[serde(default = "default_blend_gamma")]
+    pub blend_gamma: f64,
+}
+
+fn default_blend_gamma() -> f64 {
+    2.2
 }
 
 impl Default for OutputTransform {
@@ -617,14 +684,58 @@ impl Default for OutputTransform {
             scale: 1.0,
             rotation: 0.0,
             corners: [[0.0; 2]; 4],
+            edge_blend: [0.0; 4],
+            blend_gamma: default_blend_gamma(),
         }
     }
 }
 
 impl OutputTransform {
-    /// `true` when the transform is the identity (engine defaults).
+    /// `true` when the transform is the identity (engine defaults).  The
+    /// blend gamma only matters while an edge is blended.
     pub fn is_identity(&self) -> bool {
-        *self == Self::default()
+        Self {
+            blend_gamma: default_blend_gamma(),
+            ..*self
+        } == Self::default()
+    }
+
+    /// Clamped shader uniforms: `[left, right, top, bottom, gamma]`.
+    pub fn blend_uniforms(&self) -> [f32; 5] {
+        let w = |v: f64| if v.is_finite() { v.clamp(0.0, 0.5) } else { 0.0 } as f32;
+        let g = if self.blend_gamma.is_finite() {
+            self.blend_gamma.clamp(0.5, 4.0)
+        } else {
+            2.2
+        };
+        [
+            w(self.edge_blend[0]),
+            w(self.edge_blend[1]),
+            w(self.edge_blend[2]),
+            w(self.edge_blend[3]),
+            g as f32,
+        ]
+    }
+
+    /// CPU reference of the shader's blend: brightness multiplier at window
+    /// position `(x, y)` in `[0, 1]²` (y down).  Each soft edge ramps light
+    /// with an S-curve, so two overlapping projectors sum to full light, then
+    /// the result is gamma-encoded for the projector.
+    pub fn blend_factor(&self, x: f32, y: f32) -> f32 {
+        let [l, r, t, b, g] = self.blend_uniforms();
+        let ramp = |d: f32, w: f32| -> f32 {
+            if w <= 0.0 {
+                return 1.0;
+            }
+            let u = (d / w).clamp(0.0, 1.0);
+            if u < 0.5 {
+                0.5 * (2.0 * u).powi(2)
+            } else {
+                1.0 - 0.5 * (2.0 * (1.0 - u)).powi(2)
+            }
+        };
+        let light = ramp(x, l) * ramp(1.0 - x, r) * ramp(y, t) * ramp(1.0 - y, b);
+        light.powf(1.0 / g)
     }
 }
 
@@ -1006,6 +1117,8 @@ mod tests {
             scale: 0.8,
             rotation: 180.5,
             corners: [[0.01, 0.02], [0.0; 2], [0.0; 2], [-0.03, 0.0]],
+            edge_blend: [0.0, 0.15, 0.0, 0.0],
+            blend_gamma: 1.8,
         };
         let json = serde_json::to_value(t).unwrap();
         let back: OutputTransform = serde_json::from_value(json).unwrap();

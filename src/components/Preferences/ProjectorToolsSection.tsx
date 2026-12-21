@@ -147,10 +147,17 @@ export function ProjectorToolsSection({ outputId = null }: { outputId?: string |
   };
 
   const cornersPinned = transform.corners.some(([x, y]) => x !== 0 || y !== 0);
+  const blend = transform.edge_blend ?? [0, 0, 0, 0];
+  const blending = blend.some((w) => w > 0);
+  const setBlend = (i: number, v: number) => {
+    const next = [...blend] as [number, number, number, number];
+    next[i] = Math.round(Math.min(50, Math.max(0, v))) / 100;
+    applyTransform({ edge_blend: next });
+  };
   const isIdentity =
     transform.pan_x === 0 && transform.pan_y === 0 &&
     transform.scale === 1 && transform.rotation === 0 &&
-    !cornersPinned;
+    !cornersPinned && !blending;
 
   const togglePattern = async (kind: TestPatternKind, path?: string) => {
     if (activePattern === kind && kind !== "custom_image") {
@@ -205,6 +212,35 @@ export function ProjectorToolsSection({ outputId = null }: { outputId?: string |
           suffix="×"
           onCommit={(v) => applyTransform({ scale: v })}
         />
+        <div style={{ ...sectionLabelStyle, marginTop: 14 }}>Edge Blend</div>
+        <div style={{ fontSize: 11, color: "var(--wc-text-faint)", marginBottom: 8 }}>
+          For projectors that overlap: fade this projector's picture out across the overlap so
+          the two add up to even brightness. Set each side to the overlap width; use the White
+          or Gray pattern on both projectors and adjust Gamma until the seam disappears.
+        </div>
+        {(["Left", "Right", "Top", "Bottom"] as const).map((side, i) => (
+          <TransformField
+            key={side}
+            label={side}
+            value={Math.round(blend[i] * 100)}
+            step={1}
+            min={0}
+            max={50}
+            suffix="% wide"
+            onCommit={(v) => setBlend(i, v)}
+          />
+        ))}
+        {blending && (
+          <TransformField
+            label="Blend gamma"
+            value={transform.blend_gamma ?? 2.2}
+            step={0.05}
+            min={0.5}
+            max={4}
+            suffix=""
+            onCommit={(v) => applyTransform({ blend_gamma: Math.round(v * 100) / 100 })}
+          />
+        )}
         <div style={{ display: "flex", gap: 6 }}>
           <button
             disabled={!cornersPinned}

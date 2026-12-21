@@ -1134,6 +1134,10 @@ export interface OutputTransform {
    * TL, TR, BL, BR; positive = right/down. Applied after scale/rotation/pan.
    */
   corners: [[number, number], [number, number], [number, number], [number, number]];
+  /** Edge blend widths (fraction of the output, 0–0.5): left, right, top, bottom. */
+  edge_blend?: [number, number, number, number];
+  /** Gamma of the blend ramp (about 2.2). */
+  blend_gamma?: number;
 }
 
 /** Identity transform (engine defaults). */
@@ -1143,6 +1147,8 @@ export const DEFAULT_OUTPUT_TRANSFORM: OutputTransform = {
   scale: 1,
   rotation: 0,
   corners: [[0, 0], [0, 0], [0, 0], [0, 0]],
+  edge_blend: [0, 0, 0, 0],
+  blend_gamma: 2.2,
 };
 
 /** Built-in calibration patterns; custom_image carries the file path. */
