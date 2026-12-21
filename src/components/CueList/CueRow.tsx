@@ -80,6 +80,8 @@ interface Props {
   visibleDefs: ColumnDef[];
   isSelected: boolean;
   isAtPlayhead: boolean;
+  /** This cue is the child a running Playlist group plays next. */
+  isPlaylistNext?: boolean;
   rowHeight?: number;
   isDragOver?: boolean;
   /** True while this cue is being dragged (dims the row). */
@@ -118,6 +120,7 @@ function CueRowImpl({
   rowHeight = 26,
   isSelected,
   isAtPlayhead,
+  isPlaylistNext = false,
   isDragOver,
   isDragSource,
   depth = 0,
@@ -345,6 +348,14 @@ function CueRowImpl({
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textDecoration: isDisabled ? "line-through" : "none" }}>
                 {cue.name}
               </span>
+              {isPlaylistNext && (
+                <span
+                  title="The playlist plays this next"
+                  style={{ color: "var(--wc-accent)", flexShrink: 0, fontSize: 10, border: "1px solid currentColor", borderRadius: 3, padding: "0 3px" }}
+                >
+                  next
+                </span>
+              )}
               <PresenceTags cueId={cue.id} />
             </span>
           </div>

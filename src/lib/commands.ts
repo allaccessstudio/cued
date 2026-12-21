@@ -65,6 +65,7 @@ export const setMasterVolume = (db: number) => invoke<void>("set_master_volume",
 export const stopAll = () => invoke<void>("stop_all");
 export const hardStopAll = () => invoke<void>("hard_stop_all");
 export const stopCue = (cueId: CueId) => invoke<void>("stop_cue", { cueId });
+export const hardStopCue = (cueId: CueId) => invoke<void>("hard_stop_cue", { cueId });
 export const pauseCue = (cueId: CueId) => invoke<void>("pause_cue", { cueId });
 export const seekCue = (cueId: CueId, positionMs: number) =>
   invoke<void>("seek_cue", { cueId, positionMs });

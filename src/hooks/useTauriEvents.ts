@@ -9,6 +9,7 @@ import { useTimingStore } from "../stores/timingStore";
 import { go, stopAll, hardStopAll, setPlayhead, pauseCue, resumeCue } from "../lib/commands";
 import { confirmScriptCues } from "../lib/scriptTrust";
 import { useNoticeStore } from "../stores/noticeStore";
+import type { CueSummary } from "../lib/types";
 import type {
   CueListsChangedEvent,
   CueStateChangedEvent,
@@ -165,10 +166,38 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
       );
 
       unlisteners.push(
-        await listen<{ command: string; cue_number?: string; seek_mode?: string; value?: number }>("osc-command", async (e) => {
-          const { command, cue_number, seek_mode, value } = e.payload;
+        await listen<{ command: string; cue_number?: string; seek_mode?: string; value?: number | boolean }>("osc-command", async (e) => {
+          const { command, cue_number, seek_mode } = e.payload;
+          const value = typeof e.payload.value === "number" ? e.payload.value : undefined;
           try {
             switch (command) {
+              // QLab-dictionary per-cue commands (`/cue/{n}/start` etc.).
+              case "cue_start":
+              case "cue_hard_stop":
+              case "cue_pause":
+              case "cue_resume":
+              case "cue_toggle_pause":
+              case "cue_load_at":
+              case "cue_set_armed": {
+                const targets = oscCueTargets(cue_number);
+                const cmds = await import("../lib/commands");
+                for (const t of targets) {
+                  if (command === "cue_start") await cmds.goCue(t.id);
+                  else if (command === "cue_hard_stop") await cmds.hardStopCue(t.id);
+                  else if (command === "cue_pause") await cmds.pauseCue(t.id);
+                  else if (command === "cue_resume") await cmds.resumeCue(t.id);
+                  else if (command === "cue_toggle_pause") {
+                    if (t.state === "running") await cmds.pauseCue(t.id);
+                    else if (t.state === "paused") await cmds.resumeCue(t.id);
+                  } else if (command === "cue_load_at" && value != null) {
+                    await cmds.loadCueToTime(t.id, Math.max(0, Math.round(value * 1000)));
+                  } else if (command === "cue_set_armed" && typeof e.payload.value === "boolean") {
+                    await cmds.updateCue(t.id, { is_disabled: !e.payload.value });
+                  }
+                }
+                if (command === "cue_set_armed") await useWorkspaceStore.getState().refreshCues();
+                break;
+              }
               case "go":
                 await go();
                 break;
@@ -195,7 +224,7 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
                 break;
               }
               case "cue_go": {
-                const target = useWorkspaceStore.getState().cues.find(c => c.number === cue_number);
+                const target = oscCueTargets(cue_number)[0];
                 if (target) {
                   await setPlayhead(target.id);
                   await go();
@@ -203,20 +232,17 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
                 break;
               }
               case "cue_select": {
-                const target = useWorkspaceStore.getState().cues.find(c => c.number === cue_number);
+                const target = oscCueTargets(cue_number)[0];
                 if (target) await setPlayhead(target.id);
                 break;
               }
               case "cue_stop": {
-                const target = useWorkspaceStore.getState().cues.find(c => c.number === cue_number);
-                if (target) {
-                  const { stopCue } = await import("../lib/commands");
-                  await stopCue(target.id);
-                }
+                const { stopCue } = await import("../lib/commands");
+                for (const t of oscCueTargets(cue_number)) await stopCue(t.id);
                 break;
               }
               case "cue_seek": {
-                const target = useWorkspaceStore.getState().cues.find(c => c.number === cue_number);
+                const target = oscCueTargets(cue_number)[0];
                 if (!target || value == null) break;
                 // Positions are clip-relative (same convention as the scrub
                 // bar): one loop iteration when looping, else total duration.
@@ -295,4 +321,35 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
       unlisteners.splice(0).forEach((u) => u());
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** The cues an OSC cue address names: a cue number (found inside groups
+ *  too), or QLab's special names `selected`, `playhead` /
+ *  `playbackPosition` and `active` (every running or paused cue). */
+export function oscCueTargets(number: string | undefined): CueSummary[] {
+  if (!number) return [];
+  const { cues, playheadCueId, selectedCueIds, selectedCueId } = useWorkspaceStore.getState();
+  const all: CueSummary[] = [];
+  const walk = (list: CueSummary[]) => {
+    for (const c of list) {
+      all.push(c);
+      if (c.children) walk(c.children);
+    }
+  };
+  walk(cues);
+  switch (number) {
+    case "selected": {
+      const ids = selectedCueIds?.length ? selectedCueIds : selectedCueId ? [selectedCueId] : [];
+      return all.filter((c) => ids.includes(c.id));
+    }
+    case "playhead":
+    case "playbackPosition":
+      return all.filter((c) => c.id === playheadCueId);
+    case "active":
+      return all.filter((c) => c.state === "running" || c.state === "paused");
+    default: {
+      const hit = all.find((c) => c.number === number);
+      return hit ? [hit] : [];
+    }
+  }
 }

@@ -186,7 +186,13 @@ fn server_loop(
                     match rosc::decoder::decode_udp(&buf[..n]) {
                         Ok((_, packet)) => {
                             match gate.check(&config.passcode, src.ip(), &packet, Instant::now()) {
-                                Gate::Pass => handle_packet(&packet, &app_handle),
+                                Gate::Pass => {
+                                    let mut replies = Vec::new();
+                                    handle_packet(&packet, &app_handle, &mut replies);
+                                    for r in replies {
+                                        let _ = socket.send_to(&r, src);
+                                    }
+                                }
                                 Gate::Connected => {
                                     log::info!("OSC: {src} connected with the passcode");
                                     if let Some(r) = connect_reply("ok") {
@@ -311,7 +317,11 @@ impl PasscodeGate {
         self.connected
             .retain(|_, seen| now.duration_since(*seen) < PASSCODE_IDLE);
         let msg = first_message(packet);
-        match msg.map(|m| m.addr.as_str()) {
+        let addr = msg.map(|m| strip_workspace_prefix(&m.addr));
+        match addr {
+            // QLab answers these without a passcode, so clients can find the
+            // workspace before connecting.
+            Some("/version") | Some("/workspaces") => Gate::Pass,
             Some("/connect") => {
                 let given = msg
                     .and_then(|m| m.args.first())
@@ -369,12 +379,16 @@ fn is_allowed(allowed_ips: &[String], src_ip: &str) -> bool {
 // Packet dispatch
 // ---------------------------------------------------------------------------
 
-fn handle_packet(packet: &rosc::OscPacket, app_handle: &tauri::AppHandle) {
+fn handle_packet(
+    packet: &rosc::OscPacket,
+    app_handle: &tauri::AppHandle,
+    replies: &mut Vec<Vec<u8>>,
+) {
     match packet {
-        rosc::OscPacket::Message(msg) => handle_message(msg, app_handle),
+        rosc::OscPacket::Message(msg) => handle_message(msg, app_handle, replies),
         rosc::OscPacket::Bundle(bundle) => {
             for p in &bundle.content {
-                handle_packet(p, app_handle);
+                handle_packet(p, app_handle, replies);
             }
         }
     }
@@ -389,6 +403,8 @@ enum OscAction {
     CueListRequest,
     /// Trigger a playhead feedback dump.
     PlayheadRequest,
+    /// Answer the sender (QLab `/reply/...` form) with this data.
+    Reply(serde_json::Value),
     /// Address (or its arguments) does not map to any Cued command.
     Unmatched,
 }
@@ -416,6 +432,7 @@ fn resolve_action(addr: &str, args: &[rosc::OscType]) -> OscAction {
         "/cued/cues/request" => return OscAction::CueListRequest,
         "/cued/playhead/request" => return OscAction::PlayheadRequest,
         addr if addr.starts_with("/cued/cue/") => parse_cue_address(addr, args),
+        addr if !addr.starts_with("/cued/") => return resolve_qlab(addr, args),
         _ => return OscAction::Unmatched,
     };
     if payload.get("command").is_some() {
@@ -425,7 +442,11 @@ fn resolve_action(addr: &str, args: &[rosc::OscType]) -> OscAction {
     }
 }
 
-fn handle_message(msg: &rosc::OscMessage, app_handle: &tauri::AppHandle) {
+fn handle_message(
+    msg: &rosc::OscMessage,
+    app_handle: &tauri::AppHandle,
+    replies: &mut Vec<Vec<u8>>,
+) {
     let action = resolve_action(&msg.addr, &msg.args);
 
     // Always emit a debug event regardless of whether the address matches
@@ -450,8 +471,149 @@ fn handle_message(msg: &rosc::OscMessage, app_handle: &tauri::AppHandle) {
         }
         OscAction::CueListRequest => crate::engine::osc_feedback::request_cue_list(),
         OscAction::PlayheadRequest => crate::engine::osc_feedback::request_playhead(),
+        OscAction::Reply(data) => {
+            let addr = strip_workspace_prefix(&msg.addr);
+            let json = serde_json::json!({ "address": addr, "status": "ok", "data": data });
+            if let Ok(bytes) = rosc::encoder::encode(&rosc::OscPacket::Message(rosc::OscMessage {
+                addr: format!("/reply{addr}"),
+                args: vec![rosc::OscType::String(json.to_string())],
+            })) {
+                replies.push(bytes);
+            }
+        }
         OscAction::Unmatched => {}
     }
+}
+
+// ---------------------------------------------------------------------------
+// QLab-compatible addresses
+// ---------------------------------------------------------------------------
+
+/// `/workspace/{id}/go` → `/go`. Cued has one workspace open, so the id is
+/// accepted whatever it is (QLab accepts a name or unique id there).
+fn strip_workspace_prefix(addr: &str) -> &str {
+    match addr.strip_prefix("/workspace/") {
+        Some(rest) => match rest.find('/') {
+            Some(i) => &rest[i..],
+            None => "/",
+        },
+        None => addr,
+    }
+}
+
+/// The first string (or number, as QLab clients sometimes send) argument.
+fn cue_number_arg(args: &[rosc::OscType]) -> Option<String> {
+    args.iter().find_map(|a| match a {
+        rosc::OscType::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        rosc::OscType::Int(i) => Some(i.to_string()),
+        rosc::OscType::Float(f) => Some(format!("{f}")),
+        _ => None,
+    })
+}
+
+/// A boolean argument as QLab takes it (`1`/`0`, `true`/`false`).
+fn bool_arg(args: &[rosc::OscType]) -> Option<bool> {
+    args.first().and_then(|a| match a {
+        rosc::OscType::Bool(b) => Some(*b),
+        rosc::OscType::Int(i) => Some(*i != 0),
+        rosc::OscType::Long(i) => Some(*i != 0),
+        rosc::OscType::Float(f) => Some(*f != 0.0),
+        rosc::OscType::String(s) => match s.trim() {
+            "1" | "true" | "yes" => Some(true),
+            "0" | "false" | "no" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// QLab 5 OSC dictionary, the subset Cued can honour: workspace transport,
+/// playhead/selection and per-cue transport. Cue numbers may also be the
+/// special names `selected`, `playhead` (`playbackPosition`) and `active`.
+fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
+    let addr = strip_workspace_prefix(addr);
+    let cmd = |c: &str| OscAction::Command(serde_json::json!({ "command": c }));
+    let cue =
+        |c: &str, n: &str| OscAction::Command(serde_json::json!({ "command": c, "cue_number": n }));
+    match addr {
+        "/thump" => return OscAction::Reply(serde_json::json!("thump")),
+        "/version" => return OscAction::Reply(serde_json::json!(env!("CARGO_PKG_VERSION"))),
+        "/go" => {
+            return match cue_number_arg(args) {
+                Some(n) => cue("cue_go", &n),
+                None => cmd("go"),
+            }
+        }
+        "/stop" | "/panic" | "/panicInTime" => return cmd("stop_all"),
+        "/hardStop" => return cmd("hard_stop_all"),
+        "/pause" => return cmd("pause_all"),
+        "/resume" => return cmd("resume_all"),
+        "/playhead/next" | "/playbackPosition/next" | "/select/next" => return cmd("select_next"),
+        "/playhead/previous" | "/playbackPosition/previous" | "/select/previous" => {
+            return cmd("select_previous")
+        }
+        "/cue/start" => {
+            return match cue_number_arg(args) {
+                Some(n) => cue("cue_start", &n),
+                None => OscAction::Unmatched,
+            }
+        }
+        _ => {}
+    }
+    if let Some(n) = addr.strip_prefix("/go/") {
+        if !n.is_empty() && !n.contains('/') {
+            return cue("cue_go", n);
+        }
+    }
+    for prefix in ["/playhead/", "/playbackPosition/", "/select/"] {
+        if let Some(n) = addr.strip_prefix(prefix) {
+            if !n.is_empty() && !n.contains('/') {
+                return cue("cue_select", n);
+            }
+        }
+    }
+    let Some(rest) = addr.strip_prefix("/cue/") else {
+        return OscAction::Unmatched;
+    };
+    let Some((number, action)) = rest.split_once('/') else {
+        return OscAction::Unmatched;
+    };
+    if number.is_empty() {
+        return OscAction::Unmatched;
+    }
+    let command = match action {
+        "start" => "cue_start",
+        "stop" | "panic" | "panicInTime" => "cue_stop",
+        "hardStop" => "cue_hard_stop",
+        "pause" => "cue_pause",
+        "resume" => "cue_resume",
+        "togglePause" => "cue_toggle_pause",
+        "loadAt" => {
+            // `loadAt {seconds}` or `loadAt {h} {m} {s}`.
+            let nums: Vec<f64> = args
+                .iter()
+                .filter_map(|a| numeric_arg(std::slice::from_ref(a)))
+                .collect();
+            let secs = match nums.as_slice() {
+                [s] => *s,
+                [h, m, s] => h * 3600.0 + m * 60.0 + s,
+                _ => return OscAction::Unmatched,
+            };
+            return OscAction::Command(serde_json::json!({
+                "command": "cue_load_at", "cue_number": number, "value": secs,
+            }));
+        }
+        "armed" => {
+            return match bool_arg(args) {
+                Some(armed) => OscAction::Command(serde_json::json!({
+                    "command": "cue_set_armed", "cue_number": number, "value": armed,
+                })),
+                None => OscAction::Unmatched,
+            }
+        }
+        _ => return OscAction::Unmatched,
+    };
+    cue(command, number)
 }
 
 fn format_osc_arg(arg: &rosc::OscType) -> String {
@@ -630,6 +792,106 @@ mod tests {
     }
 
     use super::*;
+
+    fn command_of(a: OscAction) -> serde_json::Value {
+        match a {
+            OscAction::Command(v) => v,
+            OscAction::Reply(v) => serde_json::json!({ "reply": v }),
+            _ => serde_json::json!(null),
+        }
+    }
+
+    #[test]
+    fn qlab_addresses_resolve_with_or_without_a_workspace() {
+        use rosc::OscType::{Float, Int, String as S};
+        let r = |a: &str, args: Vec<rosc::OscType>| command_of(resolve_action(a, &args));
+        assert_eq!(r("/go", vec![])["command"], "go");
+        assert_eq!(r("/workspace/My-Show/go", vec![])["command"], "go");
+        assert_eq!(r("/workspace/ABC-123/stop", vec![])["command"], "stop_all");
+        assert_eq!(r("/panic", vec![])["command"], "stop_all");
+        assert_eq!(r("/hardStop", vec![])["command"], "hard_stop_all");
+        assert_eq!(r("/pause", vec![])["command"], "pause_all");
+        assert_eq!(r("/resume", vec![])["command"], "resume_all");
+        assert_eq!(r("/playhead/next", vec![])["command"], "select_next");
+        assert_eq!(
+            r("/playbackPosition/previous", vec![])["command"],
+            "select_previous"
+        );
+        // GO a specific cue: argument (a string, per QLab) or address.
+        let g = r("/go", vec![S("12.5".into())]);
+        assert_eq!(
+            (g["command"].as_str(), g["cue_number"].as_str()),
+            (Some("cue_go"), Some("12.5"))
+        );
+        assert_eq!(r("/go/7", vec![])["cue_number"], "7");
+        assert_eq!(r("/playhead/3", vec![])["command"], "cue_select");
+        // Per-cue transport, nested numbers and the special names.
+        for (action, command) in [
+            ("start", "cue_start"),
+            ("stop", "cue_stop"),
+            ("hardStop", "cue_hard_stop"),
+            ("pause", "cue_pause"),
+            ("resume", "cue_resume"),
+            ("togglePause", "cue_toggle_pause"),
+            ("panic", "cue_stop"),
+        ] {
+            let v = r(&format!("/cue/1.2/{action}"), vec![]);
+            assert_eq!(
+                (v["command"].as_str(), v["cue_number"].as_str()),
+                (Some(command), Some("1.2"))
+            );
+        }
+        assert_eq!(r("/cue/selected/start", vec![])["cue_number"], "selected");
+        assert_eq!(r("/cue/start", vec![Int(4)])["cue_number"], "4");
+        let l = r("/cue/9/loadAt", vec![Float(12.5)]);
+        assert_eq!(
+            (l["command"].as_str(), l["value"].as_f64()),
+            (Some("cue_load_at"), Some(12.5))
+        );
+        let l = r("/cue/9/loadAt", vec![Int(1), Int(2), Float(3.0)]);
+        assert_eq!(l["value"].as_f64(), Some(3723.0));
+        let a = r("/cue/9/armed", vec![Int(0)]);
+        assert_eq!(
+            (a["command"].as_str(), a["value"].as_bool()),
+            (Some("cue_set_armed"), Some(false))
+        );
+        // Heartbeat and version reply.
+        assert_eq!(r("/workspace/x/thump", vec![])["reply"], "thump");
+        assert_eq!(r("/version", vec![])["reply"], env!("CARGO_PKG_VERSION"));
+        // Things Cued doesn't do stay unmatched.
+        assert!(r("/cue/9/armed", vec![]).is_null());
+        assert!(r("/cue//start", vec![]).is_null());
+        assert!(r("/reset", vec![]).is_null());
+        assert!(r("/cue/9/colorName", vec![S("red".into())]).is_null());
+    }
+
+    #[test]
+    fn version_needs_no_passcode_but_go_does() {
+        let mut gate = PasscodeGate::default();
+        let ip: std::net::IpAddr = "10.0.0.2".parse().unwrap();
+        let now = Instant::now();
+        assert_eq!(
+            gate.check("pw", ip, &msg("/version", vec![]), now),
+            Gate::Pass
+        );
+        assert_eq!(
+            gate.check("pw", ip, &msg("/workspace/x/go", vec![]), now),
+            Gate::Denied
+        );
+        assert_eq!(
+            gate.check(
+                "pw",
+                ip,
+                &msg(
+                    "/workspace/x/connect",
+                    vec![rosc::OscType::String("pw".into())]
+                ),
+                now
+            ),
+            Gate::Connected
+        );
+        assert_eq!(gate.check("pw", ip, &msg("/go", vec![]), now), Gate::Pass);
+    }
 
     #[test]
     fn legacy_inkue_addresses_still_resolve() {
