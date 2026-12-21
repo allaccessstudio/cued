@@ -917,7 +917,23 @@ fn render_thread_main(
         // ── Present: warp (or plain blit) + master fade quad ──────────────────
         let warp = output.warp.lock().ok().and_then(|g| *g);
         match warp {
-            Some(hinv) => draw_warp_pass(&gl, warp_program, warp_vao, final_tex, &hinv, w_px, h_px),
+            Some(hinv) => {
+                let blend = output
+                    .transform
+                    .lock()
+                    .map(|t| t.blend_uniforms())
+                    .unwrap_or([0.0, 0.0, 0.0, 0.0, 2.2]);
+                draw_warp_pass(
+                    &gl,
+                    warp_program,
+                    warp_vao,
+                    final_tex,
+                    &hinv,
+                    &blend,
+                    w_px,
+                    h_px,
+                )
+            }
             None => draw_blit_pass(
                 &gl,
                 compositor.blit.0,
@@ -1208,7 +1224,21 @@ void main() { gl_Position = vec4(POS[gl_VertexID], 0.0, 1.0); }
 uniform sampler2D u_tex;
 uniform mat3  u_hinv;
 uniform vec2  u_size;
+uniform vec4  u_blend;       // soft-edge widths: left, right, top, bottom
+uniform float u_blend_gamma;
 out vec4 color;
+// Edge blend (types.rs OutputTransform::blend_factor is the CPU reference).
+float ramp(float d, float w) {
+    if (w <= 0.0) return 1.0;
+    float u = clamp(d / w, 0.0, 1.0);
+    return u < 0.5 ? 0.5 * pow(2.0 * u, 2.0) : 1.0 - 0.5 * pow(2.0 * (1.0 - u), 2.0);
+}
+float blend_factor(vec2 p) {
+    if (u_blend == vec4(0.0)) return 1.0;
+    float light = ramp(p.x, u_blend.x) * ramp(1.0 - p.x, u_blend.y)
+                * ramp(p.y, u_blend.z) * ramp(1.0 - p.y, u_blend.w);
+    return pow(light, 1.0 / u_blend_gamma);
+}
 void main() {
     vec2 win = vec2(gl_FragCoord.x / u_size.x, 1.0 - gl_FragCoord.y / u_size.y);
     vec3 t = u_hinv * vec3(win, 1.0);
@@ -1219,6 +1249,8 @@ void main() {
     } else {
         color = texture(u_tex, vec2(uv.x, 1.0 - uv.y));
     }
+    // The blend is on the projector's raster, after the warp.
+    color.rgb *= blend_factor(win);
 }
 "#;
     unsafe {
@@ -1714,12 +1746,14 @@ fn draw_blit_into(
 }
 
 /// Draw the warp pass into the window's default framebuffer.
+#[allow(clippy::too_many_arguments)]
 fn draw_warp_pass(
     gl: &glow::Context,
     program: glow::Program,
     vao: glow::VertexArray,
     tex: glow::Texture,
     hinv: &[f32; 9],
+    blend: &[f32; 5],
     w: u32,
     h: u32,
 ) {
@@ -1739,6 +1773,12 @@ fn draw_warp_pass(
         }
         if let Some(loc) = gl.get_uniform_location(program, "u_size") {
             gl.uniform_2_f32(Some(&loc), w as f32, h as f32);
+        }
+        if let Some(loc) = gl.get_uniform_location(program, "u_blend") {
+            gl.uniform_4_f32(Some(&loc), blend[0], blend[1], blend[2], blend[3]);
+        }
+        if let Some(loc) = gl.get_uniform_location(program, "u_blend_gamma") {
+            gl.uniform_1_f32(Some(&loc), blend[4]);
         }
         gl.bind_vertex_array(Some(vao));
         gl.draw_arrays(glow::TRIANGLES, 0, 3);

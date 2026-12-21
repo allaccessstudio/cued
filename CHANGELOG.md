@@ -3,6 +3,16 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.23 (2026-12-21)
+
+### Added
+- Edge blending for overlapping projectors (Preferences → Display, and
+  each extra output's settings → Edge Blend): a soft edge on the left,
+  right, top and/or bottom of the picture with adjustable width and gamma,
+  drawn after the corner-pin warp on the projector's own raster. Two
+  projectors blended over the same overlap add up to even light. Saved
+  with the workspace; existing shows are unchanged.
+
 ## 1.5.22 (2026-12-21)
 
 ### Added
