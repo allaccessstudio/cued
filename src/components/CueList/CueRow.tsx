@@ -268,7 +268,9 @@ function CueRowImpl({
   // placeholder explains itself.
   // A PowerPoint cue reports its action ("Go to slide 4") the same way.
   const targetText =
-    cue.cue_type === "memo" || cue.cue_type === "powerpoint" ? cue.memo_text ?? "" : cuesTargeted || filename;
+    cue.cue_type === "memo" || cue.cue_type === "powerpoint"
+      ? cue.memo_text ?? ""
+      : cue.net_target ?? (cuesTargeted || filename);
 
   const renderCell = (id: string) => {
     switch (id) {

@@ -221,6 +221,21 @@ impl OscMessage {
     }
 }
 
+impl OscMessage {
+    /// Short description for the cue list: the OSC address, or the payload
+    /// for raw / PJLink messages.
+    pub fn short_label(&self) -> String {
+        let kind = match self.kind {
+            NetMessageKind::Osc => return self.address.clone(),
+            NetMessageKind::UdpText | NetMessageKind::UdpHex => "UDP",
+            NetMessageKind::TcpText | NetMessageKind::TcpHex => "TCP",
+            NetMessageKind::Pjlink => "PJLink",
+        };
+        let payload: String = self.payload.chars().take(40).collect();
+        format!("{kind} {}", payload.trim())
+    }
+}
+
 impl OscArg {
     /// The `rosc` value for this argument.
     pub fn to_rosc(&self) -> rosc::OscType {

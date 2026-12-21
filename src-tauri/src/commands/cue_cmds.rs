@@ -44,6 +44,10 @@ pub struct CueSummary {
     /// shows its filename.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memo_text: Option<String>,
+    /// Network cues: "patch  /address" for the Target column (first message,
+    /// plus "+N" for the rest).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub net_target: Option<String>,
     /// Fade, Stop, Devamp and Command cues: the cues they act on, shown in
     /// the Target column. Ids first; numbers for targets set by number only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -140,6 +144,27 @@ fn check_warning(cue: &dyn Cue) -> Option<String> {
 struct PatchTable<'a> {
     patches: &'a [crate::engine::device_manager::OutputPatch],
     default_id: Option<Uuid>,
+    /// Network patches, for naming a network cue's destination.
+    net_patches: &'a [crate::engine::osc_patch::OscPatch],
+}
+
+impl PatchTable<'_> {
+    /// "QLab  /go" for a network cue's first message, "+N" for the others.
+    fn net_target_for(&self, cue: &dyn Cue) -> Option<String> {
+        let targets = cue.net_targets();
+        let (patch, what) = targets.first()?;
+        let name = self
+            .net_patches
+            .iter()
+            .find(|p| p.id == *patch)
+            .map(|p| p.name.as_str())
+            .unwrap_or("(no patch)");
+        let more = match targets.len() {
+            1 => String::new(),
+            n => format!("  +{}", n - 1),
+        };
+        Some(format!("{name}  {what}{more}"))
+    }
 }
 
 impl PatchTable<'_> {
@@ -186,6 +211,7 @@ fn summarise(
             .media_file_path()
             .map(|p| p.to_string_lossy().into_owned()),
         memo_text: cue.memo_text().map(str::to_string),
+        net_target: patches.net_target_for(cue),
         target_ids: cue
             .cue_targets()
             .0
@@ -230,6 +256,7 @@ pub fn get_all_cues(state: State<'_, AppState>) -> Result<Vec<CueSummary>, Strin
     let patch_table = PatchTable {
         patches: &ws.output_patches,
         default_id: ws.default_output_patch_id,
+        net_patches: &ws.osc_patches,
     };
 
     let summaries: Vec<CueSummary> = cue_list
@@ -1819,10 +1846,46 @@ mod tests {
     use super::{compute_waveform_bins, set_file_path_resetting_clip, summarise, PatchTable};
 
     #[test]
+    fn a_network_cue_shows_its_patch_and_address() {
+        use crate::cue::osc_types::{NetMessageKind, OscMessage};
+        let qlab = crate::engine::osc_patch::OscPatch::new("QLab", "10.0.0.5", 53000);
+        let patches = PatchTable {
+            patches: &[],
+            default_id: None,
+            net_patches: std::slice::from_ref(&qlab),
+        };
+        let mut cue = crate::cue::osc_cue::OscCue::new();
+        assert_eq!(summarise(&cue, None, &patches).net_target, None);
+        cue.messages = vec![
+            OscMessage {
+                patch_id: qlab.id,
+                address: "/go".into(),
+                ..Default::default()
+            },
+            OscMessage {
+                patch_id: uuid::Uuid::new_v4(),
+                kind: NetMessageKind::Pjlink,
+                payload: "POWR 1".into(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            summarise(&cue, None, &patches).net_target.as_deref(),
+            Some("QLab  /go  +1")
+        );
+        cue.messages.remove(0);
+        assert_eq!(
+            summarise(&cue, None, &patches).net_target.as_deref(),
+            Some("(no patch)  PJLink POWR 1")
+        );
+    }
+
+    #[test]
     fn the_summary_carries_what_a_fade_targets() {
         let patches = PatchTable {
             patches: &[],
             default_id: None,
+            net_patches: &[],
         };
         let mut fade = crate::cue::fade_cue::FadeCue::new();
         let target = uuid::Uuid::new_v4();

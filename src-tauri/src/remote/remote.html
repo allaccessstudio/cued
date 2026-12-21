@@ -33,6 +33,9 @@ li .n{color:var(--dim);font-variant-numeric:tabular-nums}
 #login input{width:100%;height:48px;font-size:18px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);margin:12px 0}
 #login button{width:100%;height:48px;border:0;border-radius:10px;background:var(--go);color:#fff;font-size:17px}
 #msg{color:#ff8787;min-height:1.4em;font-size:14px}
+#lists{display:none;gap:6px;overflow-x:auto;margin-bottom:10px}
+#lists button{flex:none;height:40px;padding:0 14px;border:1px solid var(--line);border-radius:20px;background:var(--panel);color:var(--text);font-size:15px}
+#lists button[aria-pressed="true"]{background:#2f3b4d;border-color:#5b7db1;font-weight:600}
 #follow{display:none;background:#5c4813;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:14px}
 </style></head>
 <body>
@@ -43,6 +46,7 @@ li .n{color:var(--dim);font-variant-numeric:tabular-nums}
 </div>
 <main id="app" hidden>
   <header><span><b id="ws"></b> <span id="ln"></span></span><span id="conn">Connected</span></header>
+  <nav id="lists" aria-label="Cue lists"></nav>
   <div id="follow">This machine is a backup following its main — GO here does nothing.</div>
   <section id="standby" aria-live="polite"><small>Standing by</small><div id="sbname">—</div><div id="sbnotes"></div></section>
   <button id="go">GO</button>
@@ -71,6 +75,19 @@ function render(s) {
   $("ws").textContent = s.workspace || "";
   $("ln").textContent = s.list ? "· " + s.list : "";
   $("follow").style.display = s.following_main ? "block" : "none";
+  const lists = s.lists || [], nav = $("lists");
+  nav.style.display = lists.length > 1 ? "flex" : "none";
+  const key = lists.map((l) => l.id + l.name + l.active).join();
+  if (nav.dataset.key !== key) {
+    nav.dataset.key = key;
+    nav.replaceChildren(...lists.map((l) => {
+      const b = document.createElement("button");
+      b.textContent = l.name || "(unnamed)";
+      b.setAttribute("aria-pressed", l.active ? "true" : "false");
+      b.onclick = () => { if (!l.active) act("list", { list_id: l.id }); };
+      return b;
+    }));
+  }
   $("sbname").textContent = s.standby ? ((s.standby.number ? s.standby.number + "  " : "") + (s.standby.name || "(unnamed)")) : "End of list";
   $("sbnotes").textContent = s.standby ? s.standby.notes || "" : "";
   const ul = $("cues"), ph = s.standby && s.standby.id;
