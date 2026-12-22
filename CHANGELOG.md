@@ -3,6 +3,19 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.28 (2026-12-22)
+
+### Added
+- QLab-style OSC reads, so controllers and remote apps can show what Cued
+  is doing. Send the address with no argument and Cued answers
+  `/reply/...` with JSON (`status: "error"` for an unknown cue):
+  - `/cue/{number}/name`, `number`, `displayName`, `notes`, `uniqueID`,
+    `type`, `colorName`, `armed`, `isRunning`, `isPaused`, `preWait`,
+    `postWait`, `duration`, `actionElapsed`, `continueMode`, `pathLoop`,
+    `pathSmooth`, `children` — `{number}` can also be `playhead` or
+    `active` (one value per running or paused cue).
+  - `/cueLists`, `/runningCues`, `/runningOrPausedCues`, `/playhead`.
+
 ## 1.5.27 (2026-12-22)
 
 ### Added

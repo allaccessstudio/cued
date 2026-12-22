@@ -32,6 +32,7 @@ pub mod net_log;
 pub mod object_audio;
 pub mod osc_feedback;
 pub mod osc_patch;
+pub mod osc_query;
 pub mod osc_server;
 pub mod output_engine;
 pub mod pjlink;
