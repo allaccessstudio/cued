@@ -97,7 +97,7 @@ use commands::{
     },
     transport_cmds::{
         go, go_cue, hard_stop_all, hard_stop_cue, load_cue_to_time, pause_cue, resume_cue,
-        seek_cue, set_master_volume, stop_all, stop_cue,
+        seek_cue, set_master_volume, start_cue, stop_all, stop_cue,
     },
     undo_cmds::{can_redo, can_undo, copy_cue, paste_cue, redo, undo},
     workspace_cmds::{
@@ -536,6 +536,7 @@ pub fn run() {
             hard_stop_all,
             stop_cue,
             hard_stop_cue,
+            start_cue,
             pause_cue,
             resume_cue,
             seek_cue,

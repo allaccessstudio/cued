@@ -3,6 +3,13 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.25 (2026-12-22)
+
+### Changed
+- OSC `/cue/{number}/start` (and `/cue/start {number}`) now starts the cue
+  without moving the playhead, as in QLab. `/go {number}` still GOes from
+  that cue and moves the playhead on.
+
 ## 1.5.24 (2026-12-22)
 
 ### Added

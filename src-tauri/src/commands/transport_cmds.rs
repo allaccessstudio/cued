@@ -232,6 +232,26 @@ pub fn go_cue(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    fire_cue(cue_id, app_handle, state, false)
+}
+
+/// Start a specific cue and leave the Playhead where it is — QLab's
+/// `/cue/{number}/start`, as opposed to `go_cue` (GO from that cue).
+#[tauri::command]
+pub fn start_cue(
+    cue_id: String,
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    fire_cue(cue_id, app_handle, state, true)
+}
+
+fn fire_cue(
+    cue_id: String,
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+    keep_playhead: bool,
+) -> Result<(), String> {
     if !crate::sync::local_go_allowed() {
         log::info!("[sync] GO ignored: this backup is following its main");
         return Ok(());
@@ -257,6 +277,7 @@ pub fn go_cue(
         }
     }
 
+    let playhead_before = cue_list.playhead_cue_id;
     let result = transport
         .go_by_id(cue_list, &id)
         .map_err(|e| e.to_string())?;
@@ -264,6 +285,15 @@ pub fn go_cue(
         list_id: cue_list.id,
         cue_id: id,
     });
+    if keep_playhead && cue_list.playhead_cue_id != playhead_before {
+        // Put it back (backups too: they move theirs on GoCue).
+        if cue_list.set_playhead(playhead_before).is_ok() {
+            crate::sync::publish(crate::sync::protocol::TransportEvent::Playhead {
+                list_id: cue_list.id,
+                cue_id: playhead_before,
+            });
+        }
+    }
 
     for stopped_id in &result.stopped {
         let _ = app_handle.emit(

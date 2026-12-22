@@ -165,7 +165,7 @@ controller can't be changed.
 | `/go` · `/go {number}` · `/go/{number}` | GO / GO a specific cue |
 | `/stop` · `/panic` · `/hardStop` · `/pause` · `/resume` | Workspace transport |
 | `/playhead/next` · `/playhead/previous` · `/playhead/{number}` | Move the playhead |
-| `/cue/{number}/start` · `stop` · `hardStop` · `pause` · `resume` · `togglePause` | Per-cue transport (`{number}` may be `selected`, `playhead` or `active`) |
+| `/cue/{number}/start` · `stop` · `hardStop` · `pause` · `resume` · `togglePause` | Per-cue transport; `start` leaves the playhead where it is (`{number}` may be `selected`, `playhead` or `active`) |
 | `/cue/{number}/loadAt {seconds}` · `/cue/{number}/armed {0/1}` | Load to time · arm/disarm |
 | `/thump` · `/version` | Heartbeat / version, answered as `/reply/...` JSON |
 | `/connect {passcode}` | Same passcode handshake as QLab |

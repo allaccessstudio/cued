@@ -182,7 +182,7 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
                 const targets = oscCueTargets(cue_number);
                 const cmds = await import("../lib/commands");
                 for (const t of targets) {
-                  if (command === "cue_start") await cmds.goCue(t.id);
+                  if (command === "cue_start") await cmds.startCue(t.id);
                   else if (command === "cue_hard_stop") await cmds.hardStopCue(t.id);
                   else if (command === "cue_pause") await cmds.pauseCue(t.id);
                   else if (command === "cue_resume") await cmds.resumeCue(t.id);
