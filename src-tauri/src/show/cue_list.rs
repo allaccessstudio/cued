@@ -1621,6 +1621,7 @@ mod tests {
             message_type: crate::engine::midi_trigger::MidiTriggerType::ControlChange,
             channel: 0,
             data1: 7,
+            any_data1: false,
             data2: Some(127),
         });
         use crate::cue::{memo_cue::MemoCueFactory, registry::CueRegistry};

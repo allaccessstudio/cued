@@ -1,6 +1,6 @@
 [package]
 name = "cued"
-version = "1.5.25"
+version = "1.5.26"
 edition = "2021"
 description = "Professional, cross-platform show-control application for live events"
 authors = ["Cued contributors", "Inkue contributors (upstream)"]
@@ -21,6 +21,8 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Output mask images (engine/output_engine/mask.rs); already in the tree via tauri
+png = "0.18"
 # Memory-mapped PCM disk cache for long audio files (engine/sample_store.rs)
 memmap2 = "0.9"
 # PJLink class-1 authentication (MD5 of challenge + password), engine/pjlink.rs

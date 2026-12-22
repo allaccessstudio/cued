@@ -407,6 +407,7 @@ fn render_thread_main(
     // ── 8. Fade-quad + warp shaders ───────────────────────────────────────────
     let (fade_program, fade_vao) = build_fade_shader(&gl)?;
     let (warp_program, warp_vao) = build_warp_shader(&gl)?;
+    let mut mask_cache = MaskCache::default();
 
     // ── 9. mpv render context with OpenGL backend ─────────────────────────────
     let display_ptr = &*display_box as *const Display as *mut c_void;
@@ -918,11 +919,13 @@ fn render_thread_main(
         let warp = output.warp.lock().ok().and_then(|g| *g);
         match warp {
             Some(hinv) => {
-                let blend = output
-                    .transform
-                    .lock()
-                    .map(|t| t.blend_uniforms())
-                    .unwrap_or([0.0, 0.0, 0.0, 0.0, 2.2]);
+                let (blend, mask) = match output.transform.lock() {
+                    Ok(t) => (
+                        t.blend_uniforms(),
+                        mask_cache.update(&gl, t.mask_path.as_deref()),
+                    ),
+                    Err(_) => ([0.0, 0.0, 0.0, 0.0, 2.2], None),
+                };
                 draw_warp_pass(
                     &gl,
                     warp_program,
@@ -930,6 +933,7 @@ fn render_thread_main(
                     final_tex,
                     &hinv,
                     &blend,
+                    mask,
                     w_px,
                     h_px,
                 )
@@ -1226,6 +1230,8 @@ uniform mat3  u_hinv;
 uniform vec2  u_size;
 uniform vec4  u_blend;       // soft-edge widths: left, right, top, bottom
 uniform float u_blend_gamma;
+uniform sampler2D u_mask;    // coverage in .r, rows top-down (mask.rs)
+uniform bool  u_has_mask;
 out vec4 color;
 // Edge blend (types.rs OutputTransform::blend_factor is the CPU reference).
 float ramp(float d, float w) {
@@ -1251,6 +1257,8 @@ void main() {
     }
     // The blend is on the projector's raster, after the warp.
     color.rgb *= blend_factor(win);
+    // The mask covers the raster too: stretched over the whole output.
+    if (u_has_mask) color.rgb *= texture(u_mask, win).r;
 }
 "#;
     unsafe {
@@ -1745,6 +1753,71 @@ fn draw_blit_into(
     }
 }
 
+/// The current output's mask texture, reloaded when its path changes.
+#[derive(Default)]
+struct MaskCache {
+    path: Option<String>,
+    tex: Option<glow::Texture>,
+}
+
+impl MaskCache {
+    fn update(&mut self, gl: &glow::Context, want: Option<&str>) -> Option<glow::Texture> {
+        let want = want.map(str::trim).filter(|p| !p.is_empty());
+        if want == self.path.as_deref() {
+            return self.tex;
+        }
+        if let Some(t) = self.tex.take() {
+            unsafe { gl.delete_texture(t) };
+        }
+        self.path = want.map(str::to_string);
+        let Some(path) = want else {
+            crate::health::clear("output-mask");
+            return None;
+        };
+        match super::mask::load(path) {
+            Ok(img) => unsafe {
+                let tex = gl.create_texture().ok()?;
+                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::R8 as i32,
+                    img.width as i32,
+                    img.height as i32,
+                    0,
+                    glow::RED,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(&img.coverage)),
+                );
+                gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+                for (k, v) in [
+                    (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                    (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                    (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                    (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+                ] {
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+                }
+                gl.bind_texture(glow::TEXTURE_2D, None);
+                log::info!("Output mask loaded: {path} ({}×{})", img.width, img.height);
+                crate::health::clear("output-mask");
+                self.tex = Some(tex);
+                self.tex
+            },
+            Err(e) => {
+                log::warn!("Output mask {path}: {e}");
+                crate::health::set(crate::health::HealthAlert::new(
+                    "output-mask",
+                    crate::health::HealthLevel::Warning,
+                    format!("Output mask not shown — {e}"),
+                ));
+                None
+            }
+        }
+    }
+}
+
 /// Draw the warp pass into the window's default framebuffer.
 #[allow(clippy::too_many_arguments)]
 fn draw_warp_pass(
@@ -1754,6 +1827,7 @@ fn draw_warp_pass(
     tex: glow::Texture,
     hinv: &[f32; 9],
     blend: &[f32; 5],
+    mask: Option<glow::Texture>,
     w: u32,
     h: u32,
 ) {
@@ -1780,9 +1854,25 @@ fn draw_warp_pass(
         if let Some(loc) = gl.get_uniform_location(program, "u_blend_gamma") {
             gl.uniform_1_f32(Some(&loc), blend[4]);
         }
+        if let Some(m) = mask {
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D, Some(m));
+            if let Some(loc) = gl.get_uniform_location(program, "u_mask") {
+                gl.uniform_1_i32(Some(&loc), 1);
+            }
+            gl.active_texture(glow::TEXTURE0);
+        }
+        if let Some(loc) = gl.get_uniform_location(program, "u_has_mask") {
+            gl.uniform_1_i32(Some(&loc), mask.is_some() as i32);
+        }
         gl.bind_vertex_array(Some(vao));
         gl.draw_arrays(glow::TRIANGLES, 0, 3);
         gl.bind_vertex_array(None);
+        if mask.is_some() {
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            gl.active_texture(glow::TEXTURE0);
+        }
         gl.bind_texture(glow::TEXTURE_2D, None);
         gl.use_program(None);
     }

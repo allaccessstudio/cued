@@ -45,14 +45,14 @@ fn list(ws: &Workspace) -> Vec<VideoOutputInfo> {
         name: "Main".to_owned(),
         is_main: true,
         screen: ws.preferences.display.output_screen,
-        transform: ws.preferences.display.output_transform,
+        transform: ws.preferences.display.output_transform.clone(),
     }];
     all.extend(ws.video_outputs.iter().map(|c| VideoOutputInfo {
         id: c.id.to_string(),
         name: c.name.clone(),
         is_main: false,
         screen: c.screen,
-        transform: c.transform,
+        transform: c.transform.clone(),
     }));
     all
 }

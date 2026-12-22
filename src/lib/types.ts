@@ -145,6 +145,8 @@ export interface MidiTrigger {
   channel: number;
   /** Note number, controller number, or program number. */
   data1: number;
+  /** Fire on any note / controller / program (ignore data1). */
+  any_data1?: boolean;
   /** Required velocity / value. `null` = any — right for a note, whereas a
    *  footswitch that also sends 0 on release wants 127. */
   data2: number | null;
@@ -1140,6 +1142,8 @@ export interface OutputTransform {
   edge_blend?: [number, number, number, number];
   /** Gamma of the blend ramp (about 2.2). */
   blend_gamma?: number;
+  /** PNG mask over the output (white shows, black/transparent hides). */
+  mask_path?: string | null;
 }
 
 /** Identity transform (engine defaults). */
@@ -1151,6 +1155,7 @@ export const DEFAULT_OUTPUT_TRANSFORM: OutputTransform = {
   corners: [[0, 0], [0, 0], [0, 0], [0, 0]],
   edge_blend: [0, 0, 0, 0],
   blend_gamma: 2.2,
+  mask_path: null,
 };
 
 /** Built-in calibration patterns; custom_image carries the file path. */

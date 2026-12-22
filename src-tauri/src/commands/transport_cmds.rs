@@ -27,6 +27,31 @@ use crate::{
 /// Note: when the caller already holds the workspace lock, the `try_lock`
 /// below fails and the context falls back to empty patch tables — fine for
 /// stop paths, which only need the engines and `stop_fade_ms`.
+/// A context with the workspace's patch tables, for callers that already hold
+/// the workspace lock (where [`make_context`]'s `try_lock` would fail and
+/// leave a Network or Light cue with no patches to send to).
+pub(super) fn make_context_ws(
+    state: &AppState,
+    ws: &crate::show::workspace::Workspace,
+    stop_fade_ms: u32,
+) -> CueContext {
+    let (tx, _rx) = crossbeam_channel::unbounded::<CueEvent>();
+    CueContext::new(
+        state.audio_engine.clone(),
+        state.output_engine.clone(),
+        tx,
+        stop_fade_ms,
+        ws.output_patches.clone(),
+        ws.default_output_patch_id,
+        ws.osc_patches.clone(),
+        state.dmx_engine.clone(),
+        ws.fixtures.clone(),
+        ws.fixture_groups.clone(),
+        ws.input_patches.clone(),
+        ws.preferences.audio.audio_buffer_size,
+    )
+}
+
 pub(super) fn make_context(state: &AppState, stop_fade_ms: u32) -> CueContext {
     let (tx, _rx) = crossbeam_channel::unbounded::<CueEvent>();
     let (
@@ -259,7 +284,7 @@ fn fire_cue(
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
-    let context = make_context(&state, stop_fade_ms);
+    let context = make_context_ws(&state, &ws, stop_fade_ms);
     let mut transport = Transport::new(context);
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
 
@@ -522,7 +547,7 @@ pub fn resume_cue(
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
-    let context = make_context(&state, stop_fade_ms);
+    let context = make_context_ws(&state, &ws, stop_fade_ms);
     let mut transport = Transport::new(context);
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     transport
@@ -556,7 +581,7 @@ pub fn seek_cue(
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
-    let context = make_context(&state, stop_fade_ms);
+    let context = make_context_ws(&state, &ws, stop_fade_ms);
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     if let Some(cue) = cue_list.get_mut_recursive(&id) {
         cue.seek(position_ms, &context);
@@ -581,7 +606,7 @@ pub fn load_cue_to_time(
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
-    let context = make_context(&state, stop_fade_ms);
+    let context = make_context_ws(&state, &ws, stop_fade_ms);
     let mut transport = Transport::new(context.clone());
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     {

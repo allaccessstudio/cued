@@ -10,6 +10,9 @@ export interface OscLogEntry {
   args: string[];
   /** Whether the backend parser recognized the address (single source of truth). */
   matched: boolean;
+  /** Sent by a Network cue (to `target`), not received. */
+  out?: boolean;
+  target?: string;
 }
 
 interface RunningCueTime {

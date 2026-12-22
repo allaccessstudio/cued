@@ -976,7 +976,7 @@ dependencies = [
 
 [[package]]
 name = "cued"
-version = "1.5.25"
+version = "1.5.26"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -1000,6 +1000,7 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-foundation 0.2.2",
  "plist",
+ "png",
  "raw-window-handle",
  "ringbuf",
  "rosc",

@@ -63,6 +63,10 @@ pub struct MidiTrigger {
     pub channel: u8,
     /// Note number, controller number, or program number.
     pub data1: u8,
+    /// Ignore `data1`: fire on any note / controller / program (QLab 5.6's
+    /// "any" byte).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub any_data1: bool,
     /// Velocity / controller value to require. `None` = any value, which is
     /// what you want for a note; `Some(127)` is what you want for a footswitch
     /// that also sends 0 on release.
@@ -75,6 +79,7 @@ impl Default for MidiTrigger {
             message_type: MidiTriggerType::NoteOn,
             channel: 1,
             data1: 60,
+            any_data1: false,
             data2: None,
         }
     }
@@ -117,7 +122,7 @@ impl MidiTrigger {
             return false;
         }
 
-        if message.get(1).copied().unwrap_or(0) != self.data1 {
+        if !self.any_data1 && message.get(1).copied().unwrap_or(0) != self.data1 {
             return false;
         }
 
@@ -159,6 +164,7 @@ impl MidiTrigger {
             message_type,
             channel: (status & 0x0F) + 1,
             data1: *message.get(1)?,
+            any_data1: false,
             data2: None,
         })
     }
@@ -178,11 +184,14 @@ impl MidiTrigger {
         } else {
             format!("ch{}", self.channel)
         };
+        let d1 = if self.any_data1 {
+            "any".to_string()
+        } else {
+            self.data1.to_string()
+        };
         match self.data2 {
-            Some(v) if !self.message_type.is_two_byte() => {
-                format!("{kind} {channel} {} = {v}", self.data1)
-            }
-            _ => format!("{kind} {channel} {}", self.data1),
+            Some(v) if !self.message_type.is_two_byte() => format!("{kind} {channel} {d1} = {v}"),
+            _ => format!("{kind} {channel} {d1}"),
         }
     }
 }
@@ -410,11 +419,31 @@ fn listen(
 mod tests {
     use super::*;
 
+    #[test]
+    fn any_note_fires_on_every_note_but_keeps_type_and_channel() {
+        let t = MidiTrigger {
+            any_data1: true,
+            ..note_on_trigger()
+        };
+        assert!(t.matches(&[0x90, 12, 100]));
+        assert!(t.matches(&[0x90, 99, 1]));
+        assert!(!t.matches(&[0x80, 12, 0]), "still Note On only");
+        assert!(!t.matches(&[0x91, 12, 100]), "still channel 1 only");
+        let old: MidiTrigger = serde_json::from_str(
+            r#"{"message_type":"note_on","channel":1,"data1":60,"data2":null}"#,
+        )
+        .unwrap();
+        assert!(!old.any_data1);
+        assert!(t.describe().ends_with(" any"), "{}", t.describe());
+        assert!(!serde_json::to_string(&old).unwrap().contains("any_data1"));
+    }
+
     fn note_on_trigger() -> MidiTrigger {
         MidiTrigger {
             message_type: MidiTriggerType::NoteOn,
             channel: 1,
             data1: 60,
+            any_data1: false,
             data2: None,
         }
     }
@@ -452,6 +481,7 @@ mod tests {
             message_type: MidiTriggerType::NoteOff,
             channel: 1,
             data1: 60,
+            any_data1: false,
             data2: None,
         };
         assert!(
@@ -469,6 +499,7 @@ mod tests {
             message_type: MidiTriggerType::ControlChange,
             channel: 1,
             data1: 64,
+            any_data1: false,
             data2: Some(127),
         };
         assert!(trigger.matches(&[0xB0, 64, 127]));
@@ -481,6 +512,7 @@ mod tests {
             message_type: MidiTriggerType::ControlChange,
             channel: 1,
             data1: 64,
+            any_data1: false,
             data2: None,
         };
         assert!(trigger.matches(&[0xB0, 64, 0]));
@@ -493,6 +525,7 @@ mod tests {
             message_type: MidiTriggerType::ProgramChange,
             channel: 3,
             data1: 42,
+            any_data1: false,
             data2: Some(99), // meaningless here — must not block the match
         };
         assert!(trigger.matches(&[0xC2, 42]));
@@ -554,6 +587,7 @@ mod tests {
             message_type: MidiTriggerType::ControlChange,
             channel: 2,
             data1: 7,
+            any_data1: false,
             data2: Some(127),
         };
         assert_eq!(cc.describe(), "CC ch2 7 = 127");
@@ -565,6 +599,7 @@ mod tests {
             message_type: MidiTriggerType::ControlChange,
             channel: 0,
             data1: 7,
+            any_data1: false,
             data2: Some(64),
         };
         let json = serde_json::to_string(&trigger).unwrap();
@@ -619,6 +654,7 @@ mod tests {
             message_type: MidiTriggerType::KeyPressure,
             channel: 2,
             data1: 60,
+            any_data1: false,
             data2: None,
         };
         assert!(kp.matches(&[0xA1, 60, 33]));
@@ -627,6 +663,7 @@ mod tests {
             message_type: MidiTriggerType::ChannelPressure,
             channel: 0,
             data1: 90,
+            any_data1: false,
             data2: Some(5),
         };
         assert!(

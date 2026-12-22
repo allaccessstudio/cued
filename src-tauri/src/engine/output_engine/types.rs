@@ -641,7 +641,7 @@ fn transform_default_scale() -> f64 {
 ///
 /// The whole transform (including fractional rotation and the corner pin) is
 /// a dedicated warp render pass in `render.rs`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OutputTransform {
     /// Horizontal offset as a fraction of the output width (−1 .. 1).
     #[serde(default)]
@@ -670,6 +670,10 @@ pub struct OutputTransform {
     /// darkens the overlap less).
     #[serde(default = "default_blend_gamma")]
     pub blend_gamma: f64,
+    /// Mask image (PNG) stretched over this output after the warp and blend:
+    /// white/opaque shows the picture, black/transparent hides it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_path: Option<String>,
 }
 
 fn default_blend_gamma() -> f64 {
@@ -686,6 +690,7 @@ impl Default for OutputTransform {
             corners: [[0.0; 2]; 4],
             edge_blend: [0.0; 4],
             blend_gamma: default_blend_gamma(),
+            mask_path: None,
         }
     }
 }
@@ -696,7 +701,8 @@ impl OutputTransform {
     pub fn is_identity(&self) -> bool {
         Self {
             blend_gamma: default_blend_gamma(),
-            ..*self
+            mask_path: self.mask_path.clone().filter(|p| !p.trim().is_empty()),
+            ..self.clone()
         } == Self::default()
     }
 
@@ -1119,10 +1125,21 @@ mod tests {
             corners: [[0.01, 0.02], [0.0; 2], [0.0; 2], [-0.03, 0.0]],
             edge_blend: [0.0, 0.15, 0.0, 0.0],
             blend_gamma: 1.8,
+            mask_path: Some("/shows/mask.png".into()),
         };
-        let json = serde_json::to_value(t).unwrap();
+        let json = serde_json::to_value(&t).unwrap();
         let back: OutputTransform = serde_json::from_value(json).unwrap();
         assert_eq!(t, back);
+        let masked = OutputTransform {
+            mask_path: Some("/m.png".into()),
+            ..Default::default()
+        };
+        assert!(!masked.is_identity(), "a mask needs the warp pass");
+        let blank = OutputTransform {
+            mask_path: Some("  ".into()),
+            ..Default::default()
+        };
+        assert!(blank.is_identity());
 
         let empty: OutputTransform = serde_json::from_value(serde_json::json!({})).unwrap();
         assert!(empty.is_identity());
