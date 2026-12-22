@@ -124,6 +124,8 @@ pub enum AudioCommand {
     SetGain { voice_id: VoiceId, gain: f32 },
     /// Set the stereo pan for a voice (-1.0 = left, 0.0 = center, 1.0 = right).
     SetPan { voice_id: VoiceId, pan: f32 },
+    /// Change a voice's playback rate live (1.0 = normal).
+    SetRate { voice_id: VoiceId, rate: f32 },
     /// Set the master output gain (linear).
     SetMasterGain { gain: f32 },
     /// Instantly seek a voice to the given frame position.

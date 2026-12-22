@@ -106,6 +106,11 @@ export const clearCueNumbers = () =>
 // once on release with the ordinary updateCue.
 export const setLiveLevel = (cueId: CueId, volumeDb: number, pan: number) =>
   invoke<void>("set_live_level", { cueId, volumeDb, pan });
+/** Live only (QLab `rate/live`): a playing Audio cue's rate, not saved. */
+export const setLiveRate = (cueId: CueId, rate: number) => invoke<void>("set_live_rate", { cueId, rate });
+/** Live only (QLab `opacity/live`): a playing visual cue's opacity, not saved. */
+export const setLiveOpacity = (cueId: CueId, opacity: number) =>
+  invoke<void>("set_live_opacity", { cueId, opacity });
 export const setLiveCrosspoint = (cueId: CueId, input: number, output: number, gainDb: number) =>
   invoke<void>("set_live_crosspoint", { cueId, input, output, gainDb });
 

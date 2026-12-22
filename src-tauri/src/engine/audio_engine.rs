@@ -1066,6 +1066,16 @@ impl AudioEngine {
         self.broadcast_command(AudioCommand::SetPan { voice_id, pan })
     }
 
+    /// Change a playing voice's rate (QLab's live rate), clamped to 0.03–33.
+    pub fn set_voice_rate(&self, voice_id: VoiceId, rate: f32) -> Result<()> {
+        let rate = if rate.is_finite() {
+            rate.clamp(0.03, 33.0)
+        } else {
+            1.0
+        };
+        self.broadcast_command(AudioCommand::SetRate { voice_id, rate })
+    }
+
     /// Seek a voice to the given decoded-audio frame position.
     pub fn seek_voice(&self, voice_id: VoiceId, frame_pos: u64) -> Result<()> {
         self.broadcast_command(AudioCommand::Seek {
@@ -2341,6 +2351,11 @@ fn apply_command(
                 v.inner.set_pan(pan);
             }
         }
+        AudioCommand::SetRate { voice_id, rate } => {
+            if let Some(v) = voices.iter().find(|v| v.id == voice_id) {
+                v.inner.set_rate(rate);
+            }
+        }
         AudioCommand::SetMasterGain { .. } => {}
         AudioCommand::SetPatchGain { patch_id, gain } => {
             for v in voices.iter().filter(|v| v.patch_id == Some(patch_id)) {
@@ -2663,6 +2678,43 @@ mod tests {
         let voice = make_voice(96_000, 2, 48_000, 2.0);
         let pos = run_fill(voice, 48_000, 48_000);
         assert_frame_pos(pos, 96_000, "rate=2.0 should consume 96 000 frames in 1 s");
+    }
+
+    #[test]
+    fn set_rate_command_changes_a_playing_voices_speed() {
+        // Half a second at 1×, then a SetRate(2.0) through the command ring,
+        // then half a second at 2× → 24 000 + 48 000 source frames.
+        let voice = make_voice(192_000, 2, 48_000, 1.0);
+        assert_frame_pos(
+            run_fill(Arc::clone(&voice), 24_000, 48_000),
+            24_000,
+            "first half at 1×",
+        );
+        let pool = rt_pool(vec![Arc::clone(&voice)]);
+        let feeds: Arc<Mutex<Vec<InputFeed>>> = Arc::new(Mutex::new(Vec::new()));
+        let (mut cmd_prod, mut cmd_cons) = HeapRb::<AudioCommand>::new(16).split();
+        let (mut status_prod, _) = HeapRb::<AudioStatus>::new(16).split();
+        let master = Arc::new(std::sync::atomic::AtomicU32::new(f32::to_bits(1.0)));
+        let period = Arc::new(std::sync::atomic::AtomicU32::new(24_000));
+        let _ = cmd_prod.try_push(AudioCommand::SetRate {
+            voice_id: voice.id,
+            rate: 2.0,
+        });
+        let mut output = vec![0.0f32; 24_000 * 2];
+        fill_buffer(
+            &mut output,
+            2,
+            48_000,
+            &pool,
+            &feeds,
+            &mut cmd_cons,
+            &mut status_prod,
+            &master,
+            &period,
+            &crate::plugins::insert_bus::Scope::detached(),
+        );
+        let pos = voice.frame_pos.load(std::sync::atomic::Ordering::Relaxed);
+        assert_frame_pos(pos, 72_000, "second half at 2×");
     }
 
     #[test]

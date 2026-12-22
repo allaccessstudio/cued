@@ -196,6 +196,16 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
                 }
                 break;
               }
+              case "cue_live_rate":
+              case "cue_live_opacity": {
+                if (value == null) break;
+                const cmds = await import("../lib/commands");
+                for (const t of oscCueTargets(cue_number)) {
+                  if (command === "cue_live_rate") await cmds.setLiveRate(t.id, value);
+                  else await cmds.setLiveOpacity(t.id, value);
+                }
+                break;
+              }
               // QLab `/cue/{n}/name|number|notes|preWait|postWait|continueMode|colorName {value}`.
               case "cue_set_properties": {
                 const props = e.payload.properties;

@@ -936,6 +936,57 @@ pub fn set_live_level(
     Ok(())
 }
 
+/// Change a playing Audio cue's rate live (QLab `rate/live`) — not saved, no
+/// undo.  A no-op when the cue isn't playing.
+#[tauri::command]
+pub fn set_live_rate(cue_id: String, rate: f64, state: State<'_, AppState>) -> Result<(), String> {
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let Some(cue) = ws.active_cue_list().and_then(|l| l.get_recursive(&id)) else {
+        return Ok(());
+    };
+    if cue.cue_type() != crate::cue::types::CueType::Audio {
+        return Ok(());
+    }
+    if let Some(params) = cue.live_audio_params() {
+        state
+            .audio_engine
+            .set_voice_rate(params.voice_id, rate as f32)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Change a playing visual cue's opacity live (QLab `opacity/live`) — not
+/// saved, no undo.  A no-op when the cue isn't on the output.
+#[tauri::command]
+pub fn set_live_opacity(
+    cue_id: String,
+    opacity: f64,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let Some(cue) = ws.active_cue_list().and_then(|l| l.get_recursive(&id)) else {
+        return Ok(());
+    };
+    let Some(voice) = cue
+        .playing_voice_id()
+        .filter(|v| state.output_engine.is_current_voice(*v))
+    else {
+        return Ok(());
+    };
+    if let Some(mut style) = cue.layer_style() {
+        style.opacity = if opacity.is_finite() {
+            opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        state.output_engine.set_layer_props(voice, &style);
+    }
+    Ok(())
+}
+
 /// Push one crosspoint of a playing cue's level matrix, live and without an
 /// undo snapshot — the matrix-grid equivalent of [`set_live_level`].
 ///
