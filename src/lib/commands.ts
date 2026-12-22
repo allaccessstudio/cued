@@ -61,6 +61,8 @@ import type {
 
 export const go = () => invoke<void>("go");
 export const goCue = (cueId: CueId) => invoke<void>("go_cue", { cueId });
+/** Start one cue without moving the Playhead (QLab `/cue/{n}/start`). */
+export const startCue = (cueId: CueId) => invoke<void>("start_cue", { cueId });
 export const setMasterVolume = (db: number) => invoke<void>("set_master_volume", { db });
 export const stopAll = () => invoke<void>("stop_all");
 export const hardStopAll = () => invoke<void>("hard_stop_all");
