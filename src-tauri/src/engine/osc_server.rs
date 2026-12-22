@@ -428,6 +428,10 @@ enum OscAction {
     PlayheadRequest,
     /// Answer the sender (QLab `/reply/...` form) with this data.
     Reply(serde_json::Value),
+    /// Read `/cue/{who}/{property}` from the workspace and reply.
+    CueQuery { who: String, property: String },
+    /// Read a workspace-level value (`/cueLists`, `/runningCues`…) and reply.
+    WorkspaceQuery(String),
     /// Address (or its arguments) does not map to any Cued command.
     Unmatched,
 }
@@ -494,17 +498,45 @@ fn handle_message(
         }
         OscAction::CueListRequest => crate::engine::osc_feedback::request_cue_list(),
         OscAction::PlayheadRequest => crate::engine::osc_feedback::request_playhead(),
-        OscAction::Reply(data) => {
-            let addr = strip_workspace_prefix(&msg.addr);
-            let json = serde_json::json!({ "address": addr, "status": "ok", "data": data });
-            if let Ok(bytes) = rosc::encoder::encode(&rosc::OscPacket::Message(rosc::OscMessage {
-                addr: format!("/reply{addr}"),
-                args: vec![rosc::OscType::String(json.to_string())],
-            })) {
-                replies.push(bytes);
-            }
+        OscAction::Reply(data) => push_reply(replies, &msg.addr, Ok(data)),
+        OscAction::CueQuery { who, property } => {
+            use tauri::Manager;
+            let state = app_handle.state::<crate::state::AppState>();
+            let result = match state.workspace.lock() {
+                Ok(ws) => crate::engine::osc_query::cue_query(&ws, &who, &property),
+                Err(_) => Err(crate::engine::osc_query::NotFound),
+            };
+            push_reply(replies, &msg.addr, result);
+        }
+        OscAction::WorkspaceQuery(addr) => {
+            use tauri::Manager;
+            let state = app_handle.state::<crate::state::AppState>();
+            let result = match state.workspace.lock() {
+                Ok(ws) => crate::engine::osc_query::workspace_query(&ws, &addr),
+                Err(_) => Err(crate::engine::osc_query::NotFound),
+            };
+            push_reply(replies, &msg.addr, result);
         }
         OscAction::Unmatched => {}
+    }
+}
+
+/// Queue a QLab-style `/reply{address}` carrying `{address, status, data}`.
+fn push_reply(
+    replies: &mut Vec<Vec<u8>>,
+    raw_addr: &str,
+    result: crate::engine::osc_query::QueryResult,
+) {
+    let addr = strip_workspace_prefix(raw_addr);
+    let json = match result {
+        Ok(data) => serde_json::json!({ "address": addr, "status": "ok", "data": data }),
+        Err(_) => serde_json::json!({ "address": addr, "status": "error" }),
+    };
+    if let Ok(bytes) = rosc::encoder::encode(&rosc::OscPacket::Message(rosc::OscMessage {
+        addr: format!("/reply{addr}"),
+        args: vec![rosc::OscType::String(json.to_string())],
+    })) {
+        replies.push(bytes);
     }
 }
 
@@ -560,6 +592,9 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
         |c: &str, n: &str| OscAction::Command(serde_json::json!({ "command": c, "cue_number": n }));
     match addr {
         "/thump" => return OscAction::Reply(serde_json::json!("thump")),
+        a if args.is_empty() && crate::engine::osc_query::is_workspace_query(a) => {
+            return OscAction::WorkspaceQuery(a.to_string())
+        }
         "/version" => return OscAction::Reply(serde_json::json!(env!("CARGO_PKG_VERSION"))),
         "/go" => {
             return match cue_number_arg(args) {
@@ -603,6 +638,13 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
     };
     if number.is_empty() {
         return OscAction::Unmatched;
+    }
+    // A property with no argument is a read (QLab replies with its value).
+    if args.is_empty() && crate::engine::osc_query::is_cue_property(action) {
+        return OscAction::CueQuery {
+            who: number.to_string(),
+            property: action.to_string(),
+        };
     }
     let command = match action {
         "start" => "cue_start",
@@ -897,7 +939,17 @@ mod tests {
             (Some("cue_set_path_flag"), Some("loop_path"), Some(true))
         );
         assert_eq!(r("/cue/9/pathSmooth", vec![Int(0)])["field"], "smooth");
-        assert!(r("/cue/9/pathSmooth", vec![]).is_null());
+        assert!(matches!(
+            resolve_action("/cue/9/pathSmooth", &[]),
+            OscAction::CueQuery { ref who, ref property } if who == "9" && property == "pathSmooth"
+        ));
+        assert!(
+            matches!(resolve_action("/workspace/x/cueLists", &[]), OscAction::WorkspaceQuery(ref a) if a == "/cueLists")
+        );
+        assert!(matches!(
+            resolve_action("/playhead", &[]),
+            OscAction::WorkspaceQuery(_)
+        ));
         let a = r("/cue/9/armed", vec![Int(0)]);
         assert_eq!(
             (a["command"].as_str(), a["value"].as_bool()),
@@ -907,7 +959,10 @@ mod tests {
         assert_eq!(r("/workspace/x/thump", vec![])["reply"], "thump");
         assert_eq!(r("/version", vec![])["reply"], env!("CARGO_PKG_VERSION"));
         // Things Cued doesn't do stay unmatched.
-        assert!(r("/cue/9/armed", vec![]).is_null());
+        assert!(matches!(
+            resolve_action("/cue/9/armed", &[]),
+            OscAction::CueQuery { .. }
+        ));
         assert!(r("/cue//start", vec![]).is_null());
         assert!(r("/reset", vec![]).is_null());
         assert!(r("/cue/9/colorName", vec![S("red".into())]).is_null());

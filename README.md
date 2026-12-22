@@ -168,6 +168,8 @@ controller can't be changed.
 | `/cue/{number}/start` · `stop` · `hardStop` · `pause` · `resume` · `togglePause` | Per-cue transport; `start` leaves the playhead where it is (`{number}` may be `selected`, `playhead` or `active`) |
 | `/cue/{number}/loadAt {seconds}` · `/cue/{number}/armed {0/1}` | Load to time · arm/disarm |
 | `/cue/{number}/pathLoop {0/1}` · `/cue/{number}/pathSmooth {0/1}` | A Fade cue's path Loop / Smooth |
+| `/cue/{number}/name` · `number` · `armed` · `isRunning` · `duration` … (no argument) | Read a value — answered as `/reply/...` JSON |
+| `/cueLists` · `/runningCues` · `/runningOrPausedCues` · `/playhead` | Read the lists, what's running, the standby cue |
 | `/thump` · `/version` | Heartbeat / version, answered as `/reply/...` JSON |
 | `/connect {passcode}` | Same passcode handshake as QLab |
 
