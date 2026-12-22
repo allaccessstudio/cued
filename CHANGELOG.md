@@ -11,6 +11,11 @@ CHANGES-CUED.md; the upstream history is in PROGRESS.md.
   addresses. They apply to Fade cues in Path mode and are ignored
   otherwise.
 
+### Internal
+- The intermittent macOS CI crash (SIGSEGV as the test process exited)
+  came right after the one test that opens a real MIDI client. That test
+  now runs on Linux and Windows only.
+
 ## 1.5.26 (2026-12-22)
 
 ### Fixed
