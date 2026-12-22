@@ -211,7 +211,11 @@ fn server_loop(
                             match gate.check(&config.passcode, src.ip(), &packet, Instant::now()) {
                                 Gate::Pass => {
                                     let mut replies = Vec::new();
-                                    handle_packet(&packet, &app_handle, &mut replies);
+                                    let perms = Permissions {
+                                        control: config.allow_control,
+                                        edit: config.allow_edit,
+                                    };
+                                    handle_packet(&packet, &app_handle, perms, &mut replies);
                                     for r in replies {
                                         let _ = socket.send_to(&r, src);
                                     }
@@ -402,16 +406,42 @@ fn is_allowed(allowed_ips: &[String], src_ip: &str) -> bool {
 // Packet dispatch
 // ---------------------------------------------------------------------------
 
+/// What OSC senders may do (QLab's passcode permissions); reading is always
+/// allowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Permissions {
+    control: bool,
+    edit: bool,
+}
+
+/// Commands that change the show file rather than run it.
+fn is_edit_command(payload: &serde_json::Value) -> bool {
+    matches!(
+        payload.get("command").and_then(|c| c.as_str()),
+        Some("cue_set_properties" | "cue_set_armed" | "cue_set_path_flag")
+    )
+}
+
+/// May this action run under `perms`?
+fn permitted(action: &OscAction, perms: Permissions) -> bool {
+    match action {
+        OscAction::Command(p) if is_edit_command(p) => perms.edit,
+        OscAction::Command(_) => perms.control,
+        _ => true,
+    }
+}
+
 fn handle_packet(
     packet: &rosc::OscPacket,
     app_handle: &tauri::AppHandle,
+    perms: Permissions,
     replies: &mut Vec<Vec<u8>>,
 ) {
     match packet {
-        rosc::OscPacket::Message(msg) => handle_message(msg, app_handle, replies),
+        rosc::OscPacket::Message(msg) => handle_message(msg, app_handle, perms, replies),
         rosc::OscPacket::Bundle(bundle) => {
             for p in &bundle.content {
-                handle_packet(p, app_handle, replies);
+                handle_packet(p, app_handle, perms, replies);
             }
         }
     }
@@ -472,9 +502,11 @@ fn resolve_action(addr: &str, args: &[rosc::OscType]) -> OscAction {
 fn handle_message(
     msg: &rosc::OscMessage,
     app_handle: &tauri::AppHandle,
+    perms: Permissions,
     replies: &mut Vec<Vec<u8>>,
 ) {
-    let action = resolve_action(&msg.addr, &msg.args);
+    let mut action = resolve_action(&msg.addr, &msg.args);
+    let denied = !permitted(&action, perms);
 
     // Always emit a debug event regardless of whether the address matches
     // Cued; `matched` feeds the OSC monitor so it never re-derives the
@@ -490,6 +522,14 @@ fn handle_message(
         }),
     );
     log::info!("OSC in: {} {:?}", msg.addr, args_display);
+    if denied {
+        log::warn!(
+            "OSC: {} refused — not allowed in Preferences → OSC",
+            msg.addr
+        );
+        push_status(replies, &msg.addr, "denied");
+        action = OscAction::Unmatched;
+    }
 
     match action {
         OscAction::Command(payload) => {
@@ -560,6 +600,18 @@ fn property_write(property: &str, args: &[rosc::OscType]) -> Option<serde_json::
         _ => return None,
     };
     Some(json)
+}
+
+/// Queue a `/reply{address}` with only a status (QLab's "denied").
+fn push_status(replies: &mut Vec<Vec<u8>>, raw_addr: &str, status: &str) {
+    let addr = strip_workspace_prefix(raw_addr);
+    let json = serde_json::json!({ "address": addr, "status": status });
+    if let Ok(bytes) = rosc::encoder::encode(&rosc::OscPacket::Message(rosc::OscMessage {
+        addr: format!("/reply{addr}"),
+        args: vec![rosc::OscType::String(json.to_string())],
+    })) {
+        replies.push(bytes);
+    }
 }
 
 /// Queue a QLab-style `/reply{address}` carrying `{address, status, data}`.
@@ -1045,6 +1097,38 @@ mod tests {
         assert!(r("/cue//start", vec![]).is_null());
         assert!(r("/reset", vec![]).is_null());
         // (colorName is a write now — see cue_set_properties above.)
+    }
+
+    #[test]
+    fn permissions_split_control_edit_and_view() {
+        use rosc::OscType::{Int, String as S};
+        let all = Permissions {
+            control: true,
+            edit: true,
+        };
+        let view_only = Permissions {
+            control: false,
+            edit: false,
+        };
+        let control_only = Permissions {
+            control: true,
+            edit: false,
+        };
+        let go = resolve_action("/go", &[]);
+        let rename = resolve_action("/cue/1/name", &[S("x".into())]);
+        let arm = resolve_action("/cue/1/armed", &[Int(0)]);
+        let read = resolve_action("/cue/1/name", &[]);
+        let thump = resolve_action("/thump", &[]);
+        assert!(permitted(&go, all) && permitted(&rename, all));
+        assert!(!permitted(&go, view_only) && !permitted(&rename, view_only));
+        assert!(permitted(&read, view_only) && permitted(&thump, view_only));
+        assert!(permitted(&go, control_only));
+        assert!(!permitted(&rename, control_only) && !permitted(&arm, control_only));
+        let old: crate::preferences::OscReceiveConfig = serde_json::from_str("{}").unwrap();
+        assert!(
+            old.allow_control && old.allow_edit,
+            "older settings keep full access"
+        );
     }
 
     #[test]

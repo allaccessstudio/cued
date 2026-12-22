@@ -18,6 +18,7 @@ pub mod show;
 pub mod state;
 pub mod sync;
 
+use crate::engine::osc_query::set_osc_selection;
 use std::sync::Arc;
 
 use commands::device_cmds::{object_audio_matrix, object_audio_plan, set_output_patch_speakers};
@@ -538,6 +539,7 @@ pub fn run() {
             stop_cue,
             hard_stop_cue,
             start_cue,
+            set_osc_selection,
             pause_cue,
             resume_cue,
             seek_cue,

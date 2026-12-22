@@ -3,6 +3,17 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.30 (2026-12-22)
+
+### Added
+- OSC permissions (Preferences → OSC → "OSC may"), like QLab's passcode
+  permissions: allow or refuse **running the show** (GO, stop, start a
+  cue…) and **editing cues** (name, waits, arm, colour…) over OSC.
+  Reading is always allowed. A refused message gets a `denied` reply and
+  is logged. Both are on by default, so existing setups behave as before.
+- OSC reads of `/cue/selected/...` now answer for the cues selected in
+  the window (an array when several are selected).
+
 ## 1.5.29 (2026-12-22)
 
 ### Added

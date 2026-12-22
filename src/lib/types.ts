@@ -867,6 +867,10 @@ export interface OscReceiveConfig {
   allowed_ips: string[];
   /** When set, senders must send `/connect <passcode>` first. Empty = none. */
   passcode?: string;
+  /** OSC may run the show (GO, stop, start a cue). Default true. */
+  allow_control?: boolean;
+  /** OSC may change cues (name, waits, arm…). Default true. */
+  allow_edit?: boolean;
   feedback_enabled: boolean;
   feedback_host: string;
   feedback_port: number;

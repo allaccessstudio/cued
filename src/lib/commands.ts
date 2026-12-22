@@ -61,6 +61,8 @@ import type {
 
 export const go = () => invoke<void>("go");
 export const goCue = (cueId: CueId) => invoke<void>("go_cue", { cueId });
+/** Mirror the window's selection to the backend, for OSC reads of `selected`. */
+export const setOscSelection = (cueIds: CueId[]) => invoke<void>("set_osc_selection", { cueIds });
 /** Start one cue without moving the Playhead (QLab `/cue/{n}/start`). */
 export const startCue = (cueId: CueId) => invoke<void>("start_cue", { cueId });
 export const setMasterVolume = (db: number) => invoke<void>("set_master_volume", { db });
