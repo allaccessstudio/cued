@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -320,13 +320,13 @@ pub struct CollectReport {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceMetadata {
     pub name: String,
-    pub created_at: DateTime<Utc>,
-    pub modified_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub modified_at: Timestamp,
 }
 
 impl WorkspaceMetadata {
     fn new(name: impl Into<String>) -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Self {
             name: name.into(),
             created_at: now,
@@ -474,7 +474,7 @@ impl Workspace {
     pub fn mark_modified(&mut self) {
         self.is_modified = true;
         self.revision = self.revision.wrapping_add(1);
-        self.metadata.modified_at = Utc::now();
+        self.metadata.modified_at = Timestamp::now();
     }
 
     /// Push the `auto_renumber_on_reorder` preference onto every cue list's
@@ -965,6 +965,30 @@ impl Workspace {
 
 #[cfg(test)]
 mod template_tests {
+    #[test]
+    fn workspace_dates_written_by_older_versions_still_load() {
+        // chrono (up to 1.5.33) wrote RFC 3339 with `Z`, nanoseconds when
+        // present; hand-edited files may carry `+00:00` or another offset.
+        for (text, secs) in [
+            ("2024-01-01T00:00:00Z", 1_704_067_200),
+            ("2026-12-23T01:02:03.123456789Z", 1_797_987_723),
+            ("2026-12-23T11:32:03+10:30", 1_797_987_723),
+            ("2026-12-23T01:02:03+00:00", 1_797_987_723),
+        ] {
+            let m: WorkspaceMetadata = serde_json::from_value(serde_json::json!({
+                "name": "Show", "created_at": text, "modified_at": text,
+            }))
+            .unwrap_or_else(|e| panic!("{text}: {e}"));
+            assert_eq!(m.created_at.as_second(), secs, "{text}");
+        }
+        // And what we write reads back the same, in the same `Z` form.
+        let m = WorkspaceMetadata::new("Show");
+        let v = serde_json::to_value(&m).unwrap();
+        assert!(v["created_at"].as_str().unwrap().ends_with('Z'));
+        let back: WorkspaceMetadata = serde_json::from_value(v).unwrap();
+        assert_eq!(back.created_at, m.created_at);
+    }
+
     use super::*;
     use serde_json::json;
 

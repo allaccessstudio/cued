@@ -163,7 +163,10 @@ pub fn import_workspace(path: &Path) -> Result<(String, ImportReport)> {
         }));
     }
 
-    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let now = jiff::Timestamp::now()
+        .round(jiff::Unit::Second)
+        .unwrap_or_else(|_| jiff::Timestamp::now())
+        .to_string();
     let document = json!({
         "schema_version": 1,
         "workspace": { "name": workspace_name, "created_at": now, "modified_at": now },

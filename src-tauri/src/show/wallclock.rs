@@ -9,7 +9,8 @@
 
 use std::time::Duration;
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime};
+use jiff::civil::{Date, DateTime, Time};
+use jiff::SignedDuration;
 use serde::{Deserialize, Serialize};
 
 /// Longest gap between two checks that is still caught up. The event loop
@@ -43,28 +44,29 @@ impl WallClockTrigger {
     }
 
     /// `true` when it fires on `date`'s weekday.
-    pub fn fires_on(&self, date: NaiveDate) -> bool {
-        self.days & (1 << date.weekday().num_days_from_monday()) != 0
+    pub fn fires_on(&self, date: Date) -> bool {
+        self.days & (1 << date.weekday().to_monday_zero_offset()) != 0
     }
 
-    fn time(&self) -> NaiveTime {
-        NaiveTime::from_num_seconds_from_midnight_opt(self.seconds.min(86_399), 0)
-            .unwrap_or(NaiveTime::MIN)
+    fn time(&self) -> Time {
+        let s = self.seconds.min(86_399);
+        Time::new((s / 3600) as i8, (s / 60 % 60) as i8, (s % 60) as i8, 0)
+            .unwrap_or(Time::midnight())
     }
 
     /// `true` when the trigger time falls in `(prev, now]` on a day it is
     /// enabled for, and the gap is short enough to count (see module docs).
-    pub fn fires_between(&self, prev: NaiveDateTime, now: NaiveDateTime) -> bool {
+    pub fn fires_between(&self, prev: DateTime, now: DateTime) -> bool {
         if now <= prev {
             return false;
         }
-        let gap = now - prev;
-        if gap > chrono::Duration::from_std(MAX_CATCH_UP).unwrap_or(chrono::Duration::MAX) {
+        let gap = prev.duration_until(now);
+        if gap > SignedDuration::try_from(MAX_CATCH_UP).unwrap_or(SignedDuration::MAX) {
             return false;
         }
         // The window spans at most two calendar dates.
         [prev.date(), now.date()].iter().any(|d| {
-            let t = d.and_time(self.time());
+            let t = d.to_datetime(self.time());
             self.fires_on(*d) && prev < t && t <= now
         })
     }
@@ -80,11 +82,8 @@ impl WallClockTrigger {
 mod tests {
     use super::*;
 
-    fn dt(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(y, mo, d)
-            .unwrap()
-            .and_hms_opt(h, mi, s)
-            .unwrap()
+    fn dt(y: i16, mo: i8, d: i8, h: i8, mi: i8, s: i8) -> DateTime {
+        jiff::civil::datetime(y, mo, d, h, mi, s, 0)
     }
 
     #[test]
