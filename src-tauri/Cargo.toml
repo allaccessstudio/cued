@@ -1,6 +1,6 @@
 [package]
 name = "cued"
-version = "1.5.33"
+version = "1.5.34"
 edition = "2021"
 description = "Professional, cross-platform show-control application for live events"
 authors = ["Cued contributors", "Inkue contributors (upstream)"]
@@ -37,7 +37,8 @@ uuid = { version = "1", features = ["v4", "serde"] }
 sha2 = "0.11"
 thiserror = "2"
 anyhow = "1"
-chrono = { version = "0.4", features = ["serde"] }
+# Dates and times (chrono is unmaintained, RUSTSEC-2026-0543)
+jiff = { version = "0.2", features = ["serde"] }
 # Pin iana-time-zone (transitive dep of chrono) to < 0.1.65.
 # Version 0.1.65 pulled windows-core 0.62 which conflicts with
 # cpal 0.18's windows 0.61 dependency on Windows — the two versions of the

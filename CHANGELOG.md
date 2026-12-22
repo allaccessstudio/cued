@@ -3,6 +3,15 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.34 (2026-12-23)
+
+### Changed
+- Dates and times now use `jiff` instead of `chrono`, which RustSec marks
+  unmaintained (RUSTSEC-2026-0543); `chrono` is gone from the build
+  entirely. Workspace files are unchanged: dates written by older
+  versions load as before (tested), and new ones are written in the same
+  RFC 3339 form. Wall-clock triggers and log timestamps behave the same.
+
 ## 1.5.33 (2026-12-23)
 
 ### Added

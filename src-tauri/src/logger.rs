@@ -12,7 +12,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use chrono::Local;
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use serde::Serialize;
 
@@ -79,7 +78,7 @@ impl Log for CuedLogger {
             return;
         }
         let line = LogLine {
-            ts: Local::now().format("%H:%M:%S%.3f").to_string(),
+            ts: jiff::Zoned::now().strftime("%H:%M:%S%.3f").to_string(),
             level: record.level().to_string(),
             target: record.target().to_string(),
             message: record.args().to_string(),

@@ -182,7 +182,7 @@ pub struct CueList {
     /// Flagged cues (QLab's yellow flag: "come back to this one").
     pub flagged: std::collections::HashSet<CueId>,
     /// Local time of the previous wall-clock check (runtime, not persisted).
-    pub wallclock_last_checked: Option<chrono::NaiveDateTime>,
+    pub wallclock_last_checked: Option<jiff::civil::DateTime>,
     /// Runtime mirror of `GeneralPreferences::auto_renumber_on_reorder`
     /// (not persisted). When `false` (default), structural mutations leave cue
     /// numbers untouched; when `true`, they resequence via [`renumber_all`].
@@ -231,7 +231,7 @@ impl CueList {
 
     /// Cue ids whose wall-clock trigger time was crossed since the previous
     /// call (local time `now`). The first call only records the time.
-    pub fn wallclock_due(&mut self, now: chrono::NaiveDateTime) -> Vec<CueId> {
+    pub fn wallclock_due(&mut self, now: jiff::civil::DateTime) -> Vec<CueId> {
         let prev = self.wallclock_last_checked.replace(now);
         let Some(prev) = prev else {
             return Vec::new();
@@ -1647,12 +1647,8 @@ mod tests {
         t.days = 0b001_0101; // Mon, Wed, Fri
         list.wallclock_triggers.insert(id, t);
 
-        let at = |h, m, s| {
-            chrono::NaiveDate::from_ymd_opt(2026, 12, 2) // a Wednesday
-                .unwrap()
-                .and_hms_opt(h, m, s)
-                .unwrap()
-        };
+        // 2026-12-02 is a Wednesday.
+        let at = |h, m, s| jiff::civil::datetime(2026, 12, 2, h, m, s, 0);
         assert!(
             list.wallclock_due(at(19, 29, 59)).is_empty(),
             "first check only records"
