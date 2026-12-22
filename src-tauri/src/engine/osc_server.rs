@@ -804,6 +804,20 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
             "command": "cue_live_level", "cue_number": number, "value": db,
         }));
     }
+    if let Some(base @ ("rate" | "opacity")) = action.strip_suffix("/live") {
+        let key = if base == "rate" {
+            "rate"
+        } else {
+            "layer_style.opacity"
+        };
+        return match property_write(base, args).and_then(|p| p.get(key)?.as_f64()) {
+            Some(v) => OscAction::Command(serde_json::json!({
+                "command": if base == "rate" { "cue_live_rate" } else { "cue_live_opacity" },
+                "cue_number": number, "value": v,
+            })),
+            None => OscAction::Unmatched,
+        };
+    }
     // A property with an argument is a write (QLab's dictionary names).
     if let Some(properties) = property_write(action, args) {
         return OscAction::Command(serde_json::json!({
@@ -1156,6 +1170,18 @@ mod tests {
             -2.0
         );
         assert!(r("/cue/1/sliderLevel/live", vec![Int(2), Float(-9.0)]).is_null());
+        let lr = r("/cue/1/rate/live", vec![Float(0.5)]);
+        assert_eq!(
+            (lr["command"].as_str(), lr["value"].as_f64()),
+            (Some("cue_live_rate"), Some(0.5))
+        );
+        assert!(r("/cue/1/rate/live", vec![Float(40.0)]).is_null());
+        let lo = r("/cue/1/opacity/live", vec![Float(0.25)]);
+        assert_eq!(
+            (lo["command"].as_str(), lo["value"].as_f64()),
+            (Some("cue_live_opacity"), Some(0.25))
+        );
+        assert!(r("/cue/1/opacity/live", vec![Float(2.0)]).is_null());
         let lvl = |a: &str, args| r(a, args)["properties"]["volume_db"].clone();
         assert_eq!(lvl("/cue/1/sliderLevel", vec![Int(0), Float(-6.0)]), -6.0);
         assert_eq!(lvl("/cue/1/sliderLevel/0", vec![Float(-3.0)]), -3.0);

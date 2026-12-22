@@ -3,6 +3,16 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.33 (2026-12-23)
+
+### Added
+- OSC `/cue/{number}/rate/live {0.03–33}` changes a playing Audio cue's
+  speed on the fly, and `/cue/{number}/opacity/live {0–1}` a playing
+  Video, Image or Camera cue's opacity — like QLab, without editing the
+  cue (no undo step, not saved). Both count as running the show for OSC
+  permissions. While the rate is changed live, the cue's elapsed/remaining
+  display still counts at the saved rate.
+
 ## 1.5.32 (2026-12-23)
 
 ### Added
