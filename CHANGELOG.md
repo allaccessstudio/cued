@@ -3,6 +3,15 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.32 (2026-12-23)
+
+### Added
+- OSC `/cue/{number}/sliderLevel/live 0 {dB}` (or `sliderLevel/0/live
+  {dB}`) changes a playing cue's main level on the fly without editing the
+  cue — no undo step, not saved — as in QLab. It counts as running the
+  show for OSC permissions. It reuses the inspector's live-slider path;
+  it hasn't been heard on real audio hardware yet.
+
 ## 1.5.31 (2026-12-22)
 
 ### Added

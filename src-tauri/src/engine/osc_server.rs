@@ -561,6 +561,17 @@ fn handle_message(
     }
 }
 
+/// `sliderLevel/live 0 {dB}` or `sliderLevel/0/live {dB}`: the main level of
+/// the playing cue, changed live only.
+fn live_main_level(action: &str, args: &[rosc::OscType]) -> Option<f64> {
+    let base = match action {
+        "sliderLevel/live" => "sliderLevel",
+        "sliderLevel/0/live" => "sliderLevel/0",
+        _ => return None,
+    };
+    property_write(base, args)?.get("volume_db")?.as_f64()
+}
+
 /// `/cue/{n}/{property} {value}` → the cue properties to update, for the
 /// basic properties every cue has.  `None` when the property isn't one of
 /// these or the argument doesn't fit.
@@ -786,6 +797,12 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
             who: number.to_string(),
             property: action.to_string(),
         };
+    }
+    // `/live` variants change only the playing instance (no undo, not saved).
+    if let Some(db) = live_main_level(action, args) {
+        return OscAction::Command(serde_json::json!({
+            "command": "cue_live_level", "cue_number": number, "value": db,
+        }));
     }
     // A property with an argument is a write (QLab's dictionary names).
     if let Some(properties) = property_write(action, args) {
@@ -1129,6 +1146,16 @@ mod tests {
         assert!(r("/cue/2/colorName", vec![S("mauve".into())]).is_null());
         assert!(r("/cue/2/preWait", vec![Float(-1.0)]).is_null());
         assert!(r("/cue/2/continueMode", vec![Int(5)]).is_null());
+        let live = r("/cue/1/sliderLevel/live", vec![Int(0), Float(-9.0)]);
+        assert_eq!(
+            (live["command"].as_str(), live["value"].as_f64()),
+            (Some("cue_live_level"), Some(-9.0))
+        );
+        assert_eq!(
+            r("/cue/1/sliderLevel/0/live", vec![Float(-2.0)])["value"],
+            -2.0
+        );
+        assert!(r("/cue/1/sliderLevel/live", vec![Int(2), Float(-9.0)]).is_null());
         let lvl = |a: &str, args| r(a, args)["properties"]["volume_db"].clone();
         assert_eq!(lvl("/cue/1/sliderLevel", vec![Int(0), Float(-6.0)]), -6.0);
         assert_eq!(lvl("/cue/1/sliderLevel/0", vec![Float(-3.0)]), -3.0);
