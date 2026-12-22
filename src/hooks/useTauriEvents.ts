@@ -186,6 +186,16 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
           const value = typeof e.payload.value === "number" ? e.payload.value : undefined;
           try {
             switch (command) {
+              // QLab `/cue/{n}/sliderLevel/live 0 {dB}`: the playing cue only.
+              case "cue_live_level": {
+                if (value == null) break;
+                const cmds = await import("../lib/commands");
+                for (const t of oscCueTargets(cue_number)) {
+                  const data = (await cmds.getCue(t.id)) as unknown as { pan?: number };
+                  await cmds.setLiveLevel(t.id, value, data.pan ?? 0);
+                }
+                break;
+              }
               // QLab `/cue/{n}/name|number|notes|preWait|postWait|continueMode|colorName {value}`.
               case "cue_set_properties": {
                 const props = e.payload.properties;
