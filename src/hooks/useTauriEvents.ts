@@ -166,11 +166,26 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
       );
 
       unlisteners.push(
-        await listen<{ command: string; cue_number?: string; seek_mode?: string; value?: number | boolean }>("osc-command", async (e) => {
+        await listen<{ command: string; cue_number?: string; seek_mode?: string; value?: number | boolean; field?: string }>("osc-command", async (e) => {
           const { command, cue_number, seek_mode } = e.payload;
           const value = typeof e.payload.value === "number" ? e.payload.value : undefined;
           try {
             switch (command) {
+              // QLab 5.6 `/cue/{n}/pathLoop|pathSmooth {bool}`: a Fade cue's path flags.
+              case "cue_set_path_flag": {
+                const field = e.payload.field;
+                if ((field !== "loop_path" && field !== "smooth") || typeof e.payload.value !== "boolean") break;
+                const cmds = await import("../lib/commands");
+                for (const t of oscCueTargets(cue_number)) {
+                  if (t.cue_type !== "fade") continue;
+                  const data = (await cmds.getCue(t.id)) as unknown as { geometry?: Record<string, unknown> | null };
+                  const g = data.geometry;
+                  if (!g || g.mode !== "path") continue;
+                  await cmds.updateCue(t.id, { geometry: { ...g, [field]: e.payload.value } } as never);
+                }
+                await useWorkspaceStore.getState().refreshCues();
+                break;
+              }
               // QLab-dictionary per-cue commands (`/cue/{n}/start` etc.).
               case "cue_start":
               case "cue_hard_stop":

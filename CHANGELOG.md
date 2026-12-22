@@ -3,6 +3,14 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.27 (2026-12-22)
+
+### Added
+- OSC `/cue/{number}/pathLoop {0/1}` and `/cue/{number}/pathSmooth {0/1}`
+  set a Fade cue's path Loop and Smooth checkboxes, with QLab 5.6's
+  addresses. They apply to Fade cues in Path mode and are ignored
+  otherwise.
+
 ## 1.5.26 (2026-12-22)
 
 ### Fixed
