@@ -521,6 +521,47 @@ fn handle_message(
     }
 }
 
+/// `/cue/{n}/{property} {value}` → the cue properties to update, for the
+/// basic properties every cue has.  `None` when the property isn't one of
+/// these or the argument doesn't fit.
+fn property_write(property: &str, args: &[rosc::OscType]) -> Option<serde_json::Value> {
+    use rosc::OscType;
+    let text = || match args.first()? {
+        OscType::String(s) => Some(s.clone()),
+        OscType::Int(i) => Some(i.to_string()),
+        OscType::Float(f) => Some(f.to_string()),
+        _ => None,
+    };
+    let ms = |v: f64| (v.is_finite() && v >= 0.0).then(|| (v * 1000.0).round() as u64);
+    let json = match property {
+        "name" => serde_json::json!({ "name": text()? }),
+        "number" => serde_json::json!({ "number": text()? }),
+        "notes" => serde_json::json!({ "notes": text()? }),
+        "preWait" => serde_json::json!({ "pre_wait_ms": ms(numeric_arg(args)?)? }),
+        "postWait" => serde_json::json!({ "post_wait_ms": ms(numeric_arg(args)?)? }),
+        "continueMode" => {
+            let mode = match numeric_arg(args)? as i64 {
+                0 => "do_not_continue",
+                1 => "auto_continue",
+                2 => "auto_follow",
+                _ => return None,
+            };
+            serde_json::json!({ "continue_mode": mode })
+        }
+        "colorName" => {
+            let c = text()?.to_ascii_lowercase();
+            let known = [
+                "none", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink",
+                "white", "black",
+            ];
+            known.contains(&c.as_str()).then_some(())?;
+            serde_json::json!({ "color": c })
+        }
+        _ => return None,
+    };
+    Some(json)
+}
+
 /// Queue a QLab-style `/reply{address}` carrying `{address, status, data}`.
 fn push_reply(
     replies: &mut Vec<Vec<u8>>,
@@ -645,6 +686,12 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
             who: number.to_string(),
             property: action.to_string(),
         };
+    }
+    // A property with an argument is a write (QLab's dictionary names).
+    if let Some(properties) = property_write(action, args) {
+        return OscAction::Command(serde_json::json!({
+            "command": "cue_set_properties", "cue_number": number, "properties": properties,
+        }));
     }
     let command = match action {
         "start" => "cue_start",
@@ -950,6 +997,38 @@ mod tests {
             resolve_action("/playhead", &[]),
             OscAction::WorkspaceQuery(_)
         ));
+        let w = r("/cue/selected/name", vec![S("Preshow".into())]);
+        assert_eq!(
+            (
+                w["command"].as_str(),
+                w["cue_number"].as_str(),
+                &w["properties"]
+            ),
+            (
+                Some("cue_set_properties"),
+                Some("selected"),
+                &serde_json::json!({ "name": "Preshow" })
+            )
+        );
+        assert_eq!(
+            r("/cue/2/preWait", vec![Float(1.5)])["properties"]["pre_wait_ms"],
+            1500
+        );
+        assert_eq!(
+            r("/cue/2/continueMode", vec![Int(2)])["properties"]["continue_mode"],
+            "auto_follow"
+        );
+        assert_eq!(
+            r("/cue/2/colorName", vec![S("Red".into())])["properties"]["color"],
+            "red"
+        );
+        assert_eq!(
+            r("/cue/2/number", vec![Int(7)])["properties"]["number"],
+            "7"
+        );
+        assert!(r("/cue/2/colorName", vec![S("mauve".into())]).is_null());
+        assert!(r("/cue/2/preWait", vec![Float(-1.0)]).is_null());
+        assert!(r("/cue/2/continueMode", vec![Int(5)]).is_null());
         let a = r("/cue/9/armed", vec![Int(0)]);
         assert_eq!(
             (a["command"].as_str(), a["value"].as_bool()),
@@ -965,7 +1044,7 @@ mod tests {
         ));
         assert!(r("/cue//start", vec![]).is_null());
         assert!(r("/reset", vec![]).is_null());
-        assert!(r("/cue/9/colorName", vec![S("red".into())]).is_null());
+        // (colorName is a write now — see cue_set_properties above.)
     }
 
     #[test]

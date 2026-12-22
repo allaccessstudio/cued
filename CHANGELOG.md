@@ -3,6 +3,15 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.29 (2026-12-22)
+
+### Added
+- OSC can edit cues the QLab way: `/cue/{number}/name {text}`, `number`,
+  `notes`, `preWait {seconds}`, `postWait {seconds}`,
+  `continueMode {0/1/2}` and `colorName {red…}`. `{number}` can also be
+  `selected`, `playhead` or `active`. Each edit is undoable like one made
+  in the inspector.
+
 ## 1.5.28 (2026-12-22)
 
 ### Added
