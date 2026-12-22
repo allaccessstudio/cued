@@ -597,6 +597,54 @@ fn property_write(property: &str, args: &[rosc::OscType]) -> Option<serde_json::
             known.contains(&c.as_str()).then_some(())?;
             serde_json::json!({ "color": c })
         }
+        // Media (QLab dictionary). Cue types without the field ignore it.
+        "sliderLevel" | "sliderLevel/0" | "level" | "level/0/0" => {
+            // Only the main level: `sliderLevel 0 {dB}`, `sliderLevel/0 {dB}`,
+            // `level 0 0 {dB}` or `level/0/0 {dB}`.
+            let db_arg = match property {
+                "sliderLevel" => {
+                    (numeric_arg(&args[..args.len().min(1)])? == 0.0).then_some(())?;
+                    args.get(1)?
+                }
+                "level" => {
+                    (numeric_arg(&args[..args.len().min(1)])? == 0.0).then_some(())?;
+                    (numeric_arg(args.get(1..2)?)? == 0.0).then_some(())?;
+                    args.get(2)?
+                }
+                _ => args.first()?,
+            };
+            let db = match db_arg {
+                OscType::String(s) if s.eq_ignore_ascii_case("-inf") => -120.0,
+                other => numeric_arg(std::slice::from_ref(other))?,
+            };
+            serde_json::json!({ "volume_db": db.clamp(-120.0, 12.0) })
+        }
+        "rate" => {
+            let r = numeric_arg(args)?;
+            (0.03..=33.0).contains(&r).then_some(())?;
+            serde_json::json!({ "rate": r })
+        }
+        "playCount" => {
+            let n = numeric_arg(args)?;
+            (n >= 1.0 && n.fract() == 0.0).then_some(())?;
+            serde_json::json!({ "loop_count": (n as u64 - 1).min(u32::MAX as u64 - 1) })
+        }
+        "infiniteLoop" => {
+            let on = bool_arg(args)?;
+            serde_json::json!({ "loop_count": if on { u32::MAX } else { 0 } })
+        }
+        "startTime" => serde_json::json!({ "start_time_ms": ms(numeric_arg(args)?)? }),
+        "endTime" => serde_json::json!({ "end_time_ms": ms(numeric_arg(args)?)? }),
+        "duration" => {
+            // Fade and Wait cues have an editable duration.
+            let d = ms(numeric_arg(args)?).filter(|&d| d > 0)?;
+            serde_json::json!({ "fade_duration_ms": d, "wait_duration_ms": d })
+        }
+        "opacity" => {
+            let o = numeric_arg(args)?;
+            (0.0..=1.0).contains(&o).then_some(())?;
+            serde_json::json!({ "layer_style.opacity": o })
+        }
         _ => return None,
     };
     Some(json)
@@ -1081,6 +1129,46 @@ mod tests {
         assert!(r("/cue/2/colorName", vec![S("mauve".into())]).is_null());
         assert!(r("/cue/2/preWait", vec![Float(-1.0)]).is_null());
         assert!(r("/cue/2/continueMode", vec![Int(5)]).is_null());
+        let lvl = |a: &str, args| r(a, args)["properties"]["volume_db"].clone();
+        assert_eq!(lvl("/cue/1/sliderLevel", vec![Int(0), Float(-6.0)]), -6.0);
+        assert_eq!(lvl("/cue/1/sliderLevel/0", vec![Float(-3.0)]), -3.0);
+        assert_eq!(
+            lvl("/cue/1/level", vec![Int(0), Int(0), Float(-10.0)]),
+            -10.0
+        );
+        assert_eq!(lvl("/cue/1/sliderLevel/0", vec![S("-inf".into())]), -120.0);
+        assert!(
+            r("/cue/1/sliderLevel", vec![Int(3), Float(-6.0)]).is_null(),
+            "only the main level"
+        );
+        assert!(r("/cue/1/level", vec![Int(1), Int(2), Float(-6.0)]).is_null());
+        assert_eq!(
+            r("/cue/1/rate", vec![Float(1.5)])["properties"]["rate"],
+            1.5
+        );
+        assert!(r("/cue/1/rate", vec![Float(50.0)]).is_null());
+        assert_eq!(
+            r("/cue/1/playCount", vec![Int(3)])["properties"]["loop_count"],
+            2
+        );
+        assert!(r("/cue/1/playCount", vec![Int(0)]).is_null());
+        assert_eq!(
+            r("/cue/1/infiniteLoop", vec![Int(1)])["properties"]["loop_count"],
+            u32::MAX
+        );
+        assert_eq!(
+            r("/cue/1/startTime", vec![Float(2.0)])["properties"]["start_time_ms"],
+            2000
+        );
+        assert_eq!(
+            r("/cue/1/duration", vec![Float(4.0)])["properties"]["fade_duration_ms"],
+            4000
+        );
+        assert!(r("/cue/1/duration", vec![Float(0.0)]).is_null());
+        assert_eq!(
+            r("/cue/1/opacity", vec![Float(0.5)])["properties"]["layer_style.opacity"],
+            0.5
+        );
         let a = r("/cue/9/armed", vec![Int(0)]);
         assert_eq!(
             (a["command"].as_str(), a["value"].as_bool()),

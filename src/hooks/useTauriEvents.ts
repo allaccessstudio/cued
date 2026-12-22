@@ -191,8 +191,23 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
                 const props = e.payload.properties;
                 if (!props) break;
                 const cmds = await import("../lib/commands");
+                const dotted = Object.keys(props).filter((k) => k.includes("."));
                 for (const t of oscCueTargets(cue_number)) {
-                  await cmds.updateCue(t.id, props as never);
+                  const patch: Record<string, unknown> = { ...props };
+                  if (dotted.length) {
+                    // "layer_style.opacity": merge into the cue's current object
+                    // so its other settings stay.
+                    const data = (await cmds.getCue(t.id)) as unknown as Record<string, unknown>;
+                    for (const key of dotted) {
+                      delete patch[key];
+                      const [outer, inner] = key.split(".", 2);
+                      const current = data[outer];
+                      if (current && typeof current === "object") {
+                        patch[outer] = { ...(patch[outer] as object ?? current), [inner]: props[key] };
+                      }
+                    }
+                  }
+                  if (Object.keys(patch).length) await cmds.updateCue(t.id, patch as never);
                 }
                 await useWorkspaceStore.getState().refreshCues();
                 break;
