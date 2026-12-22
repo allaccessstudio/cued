@@ -911,6 +911,30 @@ function OscContent({
             </span>
           </div>
         </Row>
+        <Row label="OSC may">
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={config.allow_control ?? true}
+                onChange={(e) => onChange({ ...config, allow_control: e.target.checked })}
+              />
+              Run the show — GO, stop, pause, start or load a cue
+            </label>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={config.allow_edit ?? true}
+                onChange={(e) => onChange({ ...config, allow_edit: e.target.checked })}
+              />
+              Edit cues — name, number, notes, waits, colour, arm
+            </label>
+            <span style={{ fontSize: 11, color: "var(--wc-text-faint)" }}>
+              Reading (cue names, what's running) is always allowed. Refused messages get a
+              "denied" reply, as in QLab.
+            </span>
+          </div>
+        </Row>
         <Row label="Address reference">
           <div style={{ flex: 1, fontSize: 11, color: "var(--wc-text-muted)", lineHeight: 1.6 }}>
             <code style={{ fontFamily: "monospace" }}>/cued/go</code> · <code>/cued/stop</code> · <code>/cued/hardstop</code><br />
@@ -1033,7 +1057,7 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
   const [theme, setTheme] = useState({ ...DEFAULT_DISPLAY_PREFS });
   const [draftTheme, setDraftTheme] = useState({ ...DEFAULT_DISPLAY_PREFS });
   const [availableBackends, setAvailableBackends] = useState<string[]>(["wasapi_shared", "wasapi_exclusive"]);
-  const [oscConfig, setOscConfig_] = useState<OscReceiveConfig>({ enabled: false, port: 53001, allowed_ips: [], passcode: "", feedback_enabled: false, feedback_host: "127.0.0.1", feedback_port: 53000, feedback_progress_hz: 10 });
+  const [oscConfig, setOscConfig_] = useState<OscReceiveConfig>({ enabled: false, port: 53001, allowed_ips: [], passcode: "", allow_control: true, allow_edit: true, feedback_enabled: false, feedback_host: "127.0.0.1", feedback_port: 53000, feedback_progress_hz: 10 });
   const [applyError, setApplyError] = useState<string | null>(null);
   const [justApplied, setJustApplied] = useState(false);
   const [initFailed, setInitFailed] = useState(false);

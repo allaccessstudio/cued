@@ -29,6 +29,21 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
   const { updateMasterLevels, markOscActivity, addOscLog } = useTransportStore();
   const { setTiming, clearTiming } = useTimingStore();
 
+  // Mirror the selection to the backend so OSC `/cue/selected/...` reads work.
+  useEffect(() => {
+    let last = "";
+    const push = (ids: string[]) => {
+      const key = ids.join(",");
+      if (key === last) return;
+      last = key;
+      import("../lib/commands").then((c) => c.setOscSelection(ids)).catch(() => {});
+    };
+    const pick = (s: { selectedCueIds: string[]; selectedCueId: string | null }) =>
+      s.selectedCueIds.length ? s.selectedCueIds : s.selectedCueId ? [s.selectedCueId] : [];
+    push(pick(useWorkspaceStore.getState()));
+    return useWorkspaceStore.subscribe((s) => push(pick(s)));
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const unlisteners: (() => void)[] = [];

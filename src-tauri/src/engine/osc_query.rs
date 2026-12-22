@@ -9,7 +9,8 @@
 //!   `preWait`, `postWait`, `duration`, `currentDuration`, `actionElapsed`,
 //!   `continueMode`, `isBroken` (always false), `pathLoop`, `pathSmooth`,
 //!   `children`.  `{who}` is a cue number, `playhead`/`playbackPosition`,
-//!   or `active` (one value per running or paused cue, as an array).
+//!   `selected` (the cues selected in the window), or `active` (one value
+//!   per running or paused cue, as an array).
 //! - `/cueLists` — every list with its cues (shallow dictionaries, nested
 //!   for groups); `/runningCues`, `/runningOrPausedCues`;
 //!   `/playhead` / `/playbackPosition` — the standby cue's unique ID.
@@ -25,6 +26,27 @@ use crate::show::workspace::Workspace;
 /// with `status: "error"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotFound;
+
+/// The cues selected in the window, mirrored here by the frontend (the
+/// selection otherwise lives only in the UI) so OSC reads of `selected` work.
+static SELECTED: std::sync::Mutex<Vec<uuid::Uuid>> = std::sync::Mutex::new(Vec::new());
+
+/// Record the window's selection (from the `set_osc_selection` command).
+pub fn set_selection(ids: Vec<uuid::Uuid>) {
+    if let Ok(mut s) = SELECTED.lock() {
+        *s = ids;
+    }
+}
+
+fn selection() -> Vec<uuid::Uuid> {
+    SELECTED.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+/// Tauri command: the frontend reports its selection whenever it changes.
+#[tauri::command]
+pub fn set_osc_selection(cue_ids: Vec<String>) {
+    set_selection(cue_ids.iter().filter_map(|s| s.parse().ok()).collect());
+}
 
 /// Outcome of a query: a value for the reply, or [`NotFound`].
 pub type QueryResult = Result<Value, NotFound>;
@@ -174,6 +196,24 @@ pub fn cue_query(ws: &Workspace, who: &str, property: &str) -> QueryResult {
                 .collect();
             Ok(Value::Array(vals?))
         }
+        "selected" => {
+            // One cue → its value; several → an array (like `active`).
+            let ids = selection();
+            let picked: Vec<&dyn Cue> = cues
+                .iter()
+                .copied()
+                .filter(|c| ids.contains(&c.id()))
+                .collect();
+            match picked.as_slice() {
+                [] => Err(NotFound),
+                [one] => cue_property(*one, property),
+                many => Ok(Value::Array(
+                    many.iter()
+                        .map(|c| cue_property(*c, property))
+                        .collect::<Result<Vec<_>, _>>()?,
+                )),
+            }
+        }
         "playhead" | "playbackPosition" => {
             let id = list.playhead_cue_id.ok_or(NotFound)?;
             let cue = cues.iter().find(|c| c.id() == id).ok_or(NotFound)?;
@@ -270,6 +310,25 @@ mod tests {
             workspace_query(&ws, "/playhead"),
             Ok(json!(first.to_string()))
         );
+    }
+
+    #[test]
+    fn selected_reads_follow_the_windows_selection() {
+        let ws = ws_with(vec![memo("1", "A"), memo("2", "B")]);
+        let ids: Vec<_> = ws
+            .active_cue_list()
+            .unwrap()
+            .cues
+            .iter()
+            .map(|c| c.id())
+            .collect();
+        set_selection(vec![]);
+        assert_eq!(cue_query(&ws, "selected", "name"), Err(NotFound));
+        set_selection(vec![ids[1]]);
+        assert_eq!(cue_query(&ws, "selected", "name"), Ok(json!("B")));
+        set_selection(ids.clone());
+        assert_eq!(cue_query(&ws, "selected", "number"), Ok(json!(["1", "2"])));
+        set_selection(vec![]);
     }
 
     #[test]

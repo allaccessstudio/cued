@@ -268,6 +268,13 @@ pub struct OscReceiveConfig {
     /// accepted. Empty = no passcode.
     #[serde(default)]
     pub passcode: String,
+    /// OSC may run the show (GO, stop, start a cue…). Reads are always
+    /// allowed; QLab's "Control" permission.
+    #[serde(default = "yes")]
+    pub allow_control: bool,
+    /// OSC may change cues (name, waits, arm, colour…); QLab's "Edit".
+    #[serde(default = "yes")]
+    pub allow_edit: bool,
 
     /// When `true`, Cued broadcasts the running cue's name and number to
     /// `feedback_host:feedback_port` whenever the active cue changes.
@@ -284,6 +291,10 @@ pub struct OscReceiveConfig {
     /// `0` disables progress feedback (cue number/name still sent on change).
     #[serde(default = "OscReceiveConfig::default_feedback_progress_hz")]
     pub feedback_progress_hz: u8,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl OscReceiveConfig {
@@ -308,6 +319,8 @@ impl Default for OscReceiveConfig {
             port: Self::default_port(),
             allowed_ips: Vec::new(),
             passcode: String::new(),
+            allow_control: true,
+            allow_edit: true,
             feedback_enabled: false,
             feedback_host: Self::default_feedback_host(),
             feedback_port: Self::default_feedback_port(),
