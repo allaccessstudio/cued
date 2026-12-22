@@ -1383,6 +1383,15 @@ mod tests {
     // -- Port errors -------------------------------------------------------
 
     #[test]
+    // The only test that opens a real MIDI client. On macOS that starts
+    // CoreMIDI's own threads, and once in a while the test process then
+    // crashed with SIGSEGV while exiting (CI, 2026-12-20: every test had
+    // passed, this one last). The behaviour is the same on every platform,
+    // so Linux and Windows CI keep checking it.
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "a CoreMIDI client can crash the test process at exit"
+    )]
     fn starting_on_a_port_that_is_not_there_is_an_error_not_a_panic() {
         let result = MidiFilePlayer::start(
             Arc::new(MidiSequence::default()),

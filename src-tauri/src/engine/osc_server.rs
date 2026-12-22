@@ -626,6 +626,20 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
                 "command": "cue_load_at", "cue_number": number, "value": secs,
             }));
         }
+        // QLab 5.6: the Fade cue's path Loop / Smooth checkboxes.
+        "pathLoop" | "pathSmooth" => {
+            let field = if action == "pathLoop" {
+                "loop_path"
+            } else {
+                "smooth"
+            };
+            return match bool_arg(args) {
+                Some(on) => OscAction::Command(serde_json::json!({
+                    "command": "cue_set_path_flag", "cue_number": number, "field": field, "value": on,
+                })),
+                None => OscAction::Unmatched,
+            };
+        }
         "armed" => {
             return match bool_arg(args) {
                 Some(armed) => OscAction::Command(serde_json::json!({
@@ -873,6 +887,17 @@ mod tests {
         );
         let l = r("/cue/9/loadAt", vec![Int(1), Int(2), Float(3.0)]);
         assert_eq!(l["value"].as_f64(), Some(3723.0));
+        let p = r("/cue/9/pathLoop", vec![Int(1)]);
+        assert_eq!(
+            (
+                p["command"].as_str(),
+                p["field"].as_str(),
+                p["value"].as_bool()
+            ),
+            (Some("cue_set_path_flag"), Some("loop_path"), Some(true))
+        );
+        assert_eq!(r("/cue/9/pathSmooth", vec![Int(0)])["field"], "smooth");
+        assert!(r("/cue/9/pathSmooth", vec![]).is_null());
         let a = r("/cue/9/armed", vec![Int(0)]);
         assert_eq!(
             (a["command"].as_str(), a["value"].as_bool()),

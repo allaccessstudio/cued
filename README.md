@@ -167,6 +167,7 @@ controller can't be changed.
 | `/playhead/next` · `/playhead/previous` · `/playhead/{number}` | Move the playhead |
 | `/cue/{number}/start` · `stop` · `hardStop` · `pause` · `resume` · `togglePause` | Per-cue transport; `start` leaves the playhead where it is (`{number}` may be `selected`, `playhead` or `active`) |
 | `/cue/{number}/loadAt {seconds}` · `/cue/{number}/armed {0/1}` | Load to time · arm/disarm |
+| `/cue/{number}/pathLoop {0/1}` · `/cue/{number}/pathSmooth {0/1}` | A Fade cue's path Loop / Smooth |
 | `/thump` · `/version` | Heartbeat / version, answered as `/reply/...` JSON |
 | `/connect {passcode}` | Same passcode handshake as QLab |
 
