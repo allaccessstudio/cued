@@ -1,6 +1,6 @@
 {
   "name": "cued",
-  "version": "1.5.28",
+  "version": "1.5.29",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",

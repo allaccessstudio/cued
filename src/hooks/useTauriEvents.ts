@@ -166,11 +166,22 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
       );
 
       unlisteners.push(
-        await listen<{ command: string; cue_number?: string; seek_mode?: string; value?: number | boolean; field?: string }>("osc-command", async (e) => {
+        await listen<{ command: string; cue_number?: string; seek_mode?: string; value?: number | boolean; field?: string; properties?: Record<string, unknown> }>("osc-command", async (e) => {
           const { command, cue_number, seek_mode } = e.payload;
           const value = typeof e.payload.value === "number" ? e.payload.value : undefined;
           try {
             switch (command) {
+              // QLab `/cue/{n}/name|number|notes|preWait|postWait|continueMode|colorName {value}`.
+              case "cue_set_properties": {
+                const props = e.payload.properties;
+                if (!props) break;
+                const cmds = await import("../lib/commands");
+                for (const t of oscCueTargets(cue_number)) {
+                  await cmds.updateCue(t.id, props as never);
+                }
+                await useWorkspaceStore.getState().refreshCues();
+                break;
+              }
               // QLab 5.6 `/cue/{n}/pathLoop|pathSmooth {bool}`: a Fade cue's path flags.
               case "cue_set_path_flag": {
                 const field = e.payload.field;
