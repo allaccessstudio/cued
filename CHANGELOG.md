@@ -3,6 +3,16 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.31 (2026-12-22)
+
+### Added
+- More QLab OSC cue edits (need "Edit cues" permission):
+  `/cue/{number}/sliderLevel 0 {dB}` (or `sliderLevel/0`, `level 0 0`,
+  `level/0/0`; `-inf` allowed) for the main level, `rate {0.03–33}`,
+  `playCount {n}`, `infiniteLoop {0/1}`, `startTime {s}`, `endTime {s}`,
+  `duration {s}` (Fade and Wait cues) and `opacity {0–1}`. Per-output
+  slider levels aren't mapped yet; those messages are ignored.
+
 ## 1.5.30 (2026-12-22)
 
 ### Added
