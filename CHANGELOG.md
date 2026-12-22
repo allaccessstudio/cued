@@ -3,6 +3,29 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.26 (2026-12-22)
+
+### Fixed
+- Starting one specific Network or Light cue — OSC `/cue/{n}/start` or
+  `/go {n}`, the phone remote, or GO from a chosen cue — sent nothing,
+  because the cue couldn't see the workspace's network patches or
+  fixtures. Plain GO was not affected. Resume, seek and load-to-time had
+  the same gap and are fixed too.
+
+### Added
+- Output masks (Preferences → Display / each output → Mask): a PNG
+  stretched over the output after the corner pin and edge blend; white
+  shows the picture, black or transparent hides it, greys feather.
+- Everything Network cues send now goes to the log file and appears in
+  the OSC Monitor in blue with its destination (QLab 5.5 "log all OSC
+  output"). Fades log their first and last values, not every frame.
+- MIDI triggers can fire on **any** note / controller / program number
+  (QLab 5.6's "any" byte), still filtered by type and channel.
+- Paste Cue Properties: fade paths between Fade cues (QLab 5.6), Text
+  cue font/colour/outline/shadow, and level-matrix gangs. Picture
+  geometry no longer pastes between a Fade cue and a Video cue, where it
+  means different things.
+
 ## 1.5.25 (2026-12-22)
 
 ### Changed

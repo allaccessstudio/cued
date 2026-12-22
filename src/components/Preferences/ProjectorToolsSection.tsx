@@ -157,7 +157,7 @@ export function ProjectorToolsSection({ outputId = null }: { outputId?: string |
   const isIdentity =
     transform.pan_x === 0 && transform.pan_y === 0 &&
     transform.scale === 1 && transform.rotation === 0 &&
-    !cornersPinned && !blending;
+    !cornersPinned && !blending && !transform.mask_path;
 
   const togglePattern = async (kind: TestPatternKind, path?: string) => {
     if (activePattern === kind && kind !== "custom_image") {
@@ -167,6 +167,11 @@ export function ProjectorToolsSection({ outputId = null }: { outputId?: string |
     }
     setActivePattern(kind);
     await showTestPattern(kind === "custom_image" ? { kind, path } : { kind }, outputId).catch(console.error);
+  };
+
+  const pickMask = async () => {
+    const result = await open({ multiple: false, filters: [{ name: "PNG mask", extensions: ["png"] }] });
+    if (typeof result === "string") applyTransform({ mask_path: result });
   };
 
   const pickCustomImage = async () => {
@@ -241,6 +246,26 @@ export function ProjectorToolsSection({ outputId = null }: { outputId?: string |
             onCommit={(v) => applyTransform({ blend_gamma: Math.round(v * 100) / 100 })}
           />
         )}
+        <div style={{ ...sectionLabelStyle, marginTop: 14 }}>Mask</div>
+        <div style={{ fontSize: 11, color: "var(--wc-text-faint)", marginBottom: 8 }}>
+          A PNG stretched over this output, after the corner pin and blend: white shows the
+          picture, black or transparent hides it, greys feather. Paint it over a screenshot of
+          the Grid pattern to cut the picture off the set.
+        </div>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 10 }}>
+          <button onClick={() => void pickMask()}>{transform.mask_path ? "Change mask…" : "Choose mask…"}</button>
+          {transform.mask_path && (
+            <>
+              <span
+                title={transform.mask_path}
+                style={{ fontSize: 11, color: "var(--wc-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 }}
+              >
+                {transform.mask_path.split(/[\\/]/).pop()}
+              </span>
+              <button onClick={() => applyTransform({ mask_path: null })}>Remove</button>
+            </>
+          )}
+        </div>
         <div style={{ display: "flex", gap: 6 }}>
           <button
             disabled={!cornersPinned}

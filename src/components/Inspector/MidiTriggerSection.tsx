@@ -174,15 +174,28 @@ export function MidiTriggerSection({ cueId, onSave }: { cueId: string; onSave?: 
               <div style={{ fontSize: 10, color: "var(--wc-text-muted)", marginBottom: 2 }}>
                 {data1Label(trigger.message_type)}
               </div>
-              <DragNumber
-                style={{ ...inputStyle, width: 56 }}
-                min={0}
-                max={127}
-                value={trigger.data1}
-                onChange={(e) =>
-                  update({ data1: Math.max(0, Math.min(127, parseInt(e.target.value, 10) || 0)) })
-                }
-              />
+              <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                <Select
+                  style={{ ...inputStyle, cursor: "pointer" }}
+                  aria-label={`${data1Label(trigger.message_type)}: any or exact`}
+                  value={trigger.any_data1 ? "any" : "exact"}
+                  onChange={(e) => update({ any_data1: e.target.value === "any" })}
+                >
+                  <option value="exact">Exactly</option>
+                  <option value="any">Any</option>
+                </Select>
+                {!trigger.any_data1 && (
+                  <DragNumber
+                    style={{ ...inputStyle, width: 56 }}
+                    min={0}
+                    max={127}
+                    value={trigger.data1}
+                    onChange={(e) =>
+                      update({ data1: Math.max(0, Math.min(127, parseInt(e.target.value, 10) || 0)) })
+                    }
+                  />
+                )}
+              </div>
             </div>
             {hasValue(trigger.message_type) && (
               <div>

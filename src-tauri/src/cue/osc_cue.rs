@@ -88,7 +88,10 @@ fn run_fade(target: String, msg: OscMessage, control: Arc<FadeControl>) {
         m.args = super::osc_types::fade_args(&msg.args, &fade.end_args, t);
         if !control.paused.load(Ordering::SeqCst) || t == 0.0 {
             if let Ok(bytes) = m.to_bytes() {
-                let _ = socket.send_to(&bytes, &target);
+                // The log gets the fade's first and last values, not every frame.
+                if socket.send_to(&bytes, &target).is_ok() && (t == 0.0 || t >= 1.0) {
+                    crate::engine::net_log::sent(&target, &m);
+                }
             }
         }
         if t >= 1.0 {
@@ -229,6 +232,7 @@ impl Cue for OscCue {
                     // Connect + write off the GO path (a dead device must not stall GO).
                     match msg.to_bytes() {
                         Ok(bytes) => {
+                            let logged = msg.clone();
                             std::thread::spawn(move || {
                                 if let Err(e) = send_tcp(&target, &bytes) {
                                     log::warn!("TCP send to {target} failed: {e}");
@@ -239,6 +243,8 @@ impl Cue for OscCue {
                                             "Network cue couldn't reach {target} over TCP: {e}"
                                         ),
                                     ));
+                                } else {
+                                    crate::engine::net_log::sent(&target, &logged);
                                 }
                             });
                         }
@@ -246,8 +252,9 @@ impl Cue for OscCue {
                     }
                     continue;
                 }
-                if let Err(e) = send_message(&target, msg) {
-                    log::warn!("OSC send failed to {target}: {e}");
+                match send_message(&target, msg) {
+                    Ok(()) => crate::engine::net_log::sent(&target, msg),
+                    Err(e) => log::warn!("OSC send failed to {target}: {e}"),
                 }
             } else {
                 log::warn!("OSC cue {}: patch {} not found", self.id, msg.patch_id);

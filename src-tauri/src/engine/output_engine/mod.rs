@@ -22,6 +22,7 @@ mod lifecycle;
 /// macOS-only: AppKit NSWindow creation + control for the GL output path.
 #[cfg(target_os = "macos")]
 mod macos_window;
+mod mask;
 mod motion;
 mod mpv_events;
 pub mod ndi;
@@ -142,12 +143,12 @@ impl OutputsConfig {
     /// Alignment transform of `output`.
     fn transform_of(&self, output: OutputId) -> OutputTransform {
         if output == MAIN_OUTPUT {
-            self.main_transform
+            self.main_transform.clone()
         } else {
             self.extras
                 .iter()
                 .find(|c| c.id == output)
-                .map(|c| c.transform)
+                .map(|c| c.transform.clone())
                 .unwrap_or_default()
         }
     }
@@ -651,9 +652,9 @@ impl OutputEngine {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if id == MAIN_OUTPUT {
-                config.main_transform = transform;
+                config.main_transform = transform.clone();
             } else if let Some(extra) = config.extras.iter_mut().find(|c| c.id == id) {
-                extra.transform = transform;
+                extra.transform = transform.clone();
             }
         }
         if let Some(live) = self
@@ -1560,7 +1561,7 @@ fn apply_transform(output: &Arc<Output>, transform: &OutputTransform) {
             if *t == *transform {
                 false
             } else {
-                *t = *transform;
+                *t = transform.clone();
                 true
             }
         })

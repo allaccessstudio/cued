@@ -20,22 +20,39 @@ export interface PropertyGroup {
   id: string;
   label: string;
   keys: string[];
+  /** Only between cues of these types (when a key means different things
+   *  on different cue types, like a Fade cue's `geometry`). */
+  types?: string[];
+  /** Never for these cue types. */
+  notTypes?: string[];
+}
+
+function typeOf(cue: Record<string, unknown>): string {
+  return String(cue.cue_type ?? cue.type ?? "");
+}
+
+function groupFits(g: PropertyGroup, cue: Record<string, unknown>): boolean {
+  const t = typeOf(cue);
+  return (!g.types || g.types.includes(t)) && !(g.notTypes ?? []).includes(t);
 }
 
 export const PROPERTY_GROUPS: PropertyGroup[] = [
   { id: "timing", label: "Pre-wait, post-wait and continue mode", keys: ["pre_wait_ms", "post_wait_ms", "continue_mode"] },
   { id: "color", label: "Colour", keys: ["color"] },
   { id: "notes", label: "Notes", keys: ["notes"] },
-  { id: "levels", label: "Level, pan and level matrix", keys: ["volume_db", "pan", "level_matrix"] },
+  { id: "levels", label: "Level, pan and level matrix", keys: ["volume_db", "pan", "level_matrix", "level_gangs"] },
   { id: "fades", label: "Fade in / out and curves", keys: ["fade_in_ms", "fade_out_ms", "fade_in_curve", "fade_out_curve", "video_fade_in_ms", "video_fade_out_ms", "video_fade_in_curve", "video_fade_out_curve"] },
   { id: "time", label: "Start / end time, rate and loops", keys: ["start_time_ms", "end_time_ms", "rate", "loop_count", "slices"] },
   { id: "output", label: "Output patch / output", keys: ["output_patch_id", "output_id"] },
-  { id: "stage", label: "Picture geometry and layer style", keys: ["geometry", "layer_style", "hold_last_frame"] },
+  { id: "stage", label: "Picture geometry, layer style and effects", keys: ["geometry", "layer_style", "hold_last_frame"], notTypes: ["fade"] },
+  // QLab 5.6: paste a fade path (its points, smoothing, looping) between Fade cues.
+  { id: "fadepath", label: "Geometry fade / fade path", keys: ["geometry"], types: ["fade"] },
+  { id: "textlook", label: "Text font, colour, outline and shadow", keys: ["font", "font_size", "text_color", "look", "position"] },
 ];
 
 /** Groups the copied cue has at least one property of. */
 export function availableGroups(source: Record<string, unknown>): PropertyGroup[] {
-  return PROPERTY_GROUPS.filter((g) => g.keys.some((k) => k in source));
+  return PROPERTY_GROUPS.filter((g) => groupFits(g, source) && g.keys.some((k) => k in source));
 }
 
 /** Properties to write onto `target` for the chosen groups. */
@@ -46,7 +63,7 @@ export function patchFor(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const g of PROPERTY_GROUPS) {
-    if (!groupIds.includes(g.id)) continue;
+    if (!groupIds.includes(g.id) || !groupFits(g, source) || !groupFits(g, target)) continue;
     for (const k of g.keys) {
       if (k in source && k in target) out[k] = source[k];
     }

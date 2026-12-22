@@ -19,3 +19,16 @@ describe("paste cue properties", () => {
     expect(patchFor(audio, memo, ["levels", "color"])).toEqual({ color: "red" });
   });
 });
+
+describe("fade paths and type-specific groups", () => {
+  const fade = (path: unknown) => ({ id: "f", cue_type: "fade", geometry: path, fade_duration_ms: 5000 });
+  const video = { id: "v", cue_type: "video", geometry: { scale: 2 }, layer_style: {} };
+  it("pastes a fade path only between Fade cues", () => {
+    const src = fade({ path: { points: [[0, 0], [1, 1]], loop_path: true } });
+    expect(availableGroups(src).map((g) => g.id)).toContain("fadepath");
+    expect(availableGroups(src).map((g) => g.id)).not.toContain("stage");
+    expect(patchFor(src, fade(null), ["fadepath"])).toEqual({ geometry: src.geometry });
+    expect(patchFor(src, video, ["fadepath", "stage"])).toEqual({});
+    expect(patchFor(video, src, ["stage"])).toEqual({});
+  });
+});

@@ -462,7 +462,7 @@ impl Workspace {
     pub fn outputs_config(&self) -> OutputsConfig {
         OutputsConfig {
             main_screen: self.preferences.display.output_screen,
-            main_transform: self.preferences.display.output_transform,
+            main_transform: self.preferences.display.output_transform.clone(),
             extras: self.video_outputs.clone(),
             timer_output: self.preferences.display.timer_output,
             shared_outputs: self.preferences.display.shared_outputs.clone(),

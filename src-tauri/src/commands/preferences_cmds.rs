@@ -214,12 +214,12 @@ pub fn get_output_transform(
     let id = super::output_cmds::parse_output_id(output_id.as_deref())?;
     let ws = state.workspace.lock().map_err(|e| e.to_string())?;
     match id {
-        None => Ok(ws.preferences.display.output_transform),
+        None => Ok(ws.preferences.display.output_transform.clone()),
         Some(id) => ws
             .video_outputs
             .iter()
             .find(|c| c.id == id)
-            .map(|c| c.transform)
+            .map(|c| c.transform.clone())
             .ok_or_else(|| "Output not found".to_owned()),
     }
 }
@@ -240,13 +240,13 @@ pub fn set_output_transform(
     {
         let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
         match id {
-            None => ws.preferences.display.output_transform = transform,
+            None => ws.preferences.display.output_transform = transform.clone(),
             Some(id) => {
                 ws.video_outputs
                     .iter_mut()
                     .find(|c| c.id == id)
                     .ok_or_else(|| "Output not found".to_owned())?
-                    .transform = transform;
+                    .transform = transform.clone();
             }
         }
         ws.mark_modified();

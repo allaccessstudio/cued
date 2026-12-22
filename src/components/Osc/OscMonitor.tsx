@@ -1,4 +1,5 @@
-// Floating OSC message monitor — shows all raw incoming packets in real time.
+// Floating OSC message monitor — incoming packets, and what Network cues send
+// (marked →), in real time.
 
 import { useEffect, useRef } from "react";
 import { useTransportStore } from "../../stores/transportStore";
@@ -71,7 +72,7 @@ export function OscMonitor({ onClose }: { onClose: () => void }) {
       <div style={{ overflowY: "auto", flex: 1, padding: "4px 0" }}>
         {oscLog.length === 0 ? (
           <div style={{ color: "var(--wc-text-faint)", padding: "12px 14px", fontSize: 12 }}>
-            Waiting for OSC packets…
+            Waiting for OSC — incoming packets and Network cue sends appear here…
           </div>
         ) : (
           oscLog.map((entry) => {
@@ -95,7 +96,7 @@ export function OscMonitor({ onClose }: { onClose: () => void }) {
                 <div>
                   <span
                     style={{
-                      color: known ? "#4ade80" : "#f97316",
+                      color: entry.out ? "#60a5fa" : known ? "#4ade80" : "#f97316",
                       fontWeight: 600,
                     }}
                   >
@@ -104,6 +105,11 @@ export function OscMonitor({ onClose }: { onClose: () => void }) {
                   {entry.args.length > 0 && (
                     <span style={{ color: "var(--wc-text-muted)", marginLeft: 8 }}>
                       {entry.args.join("  ")}
+                    </span>
+                  )}
+                  {entry.out && (
+                    <span style={{ color: "#60a5fa", marginLeft: 8, fontSize: 10 }} title="Sent by a Network cue">
+                      → {entry.target}
                     </span>
                   )}
                   {!known && (
@@ -128,7 +134,8 @@ export function OscMonitor({ onClose }: { onClose: () => void }) {
         flexShrink: 0,
       }}>
         <span style={{ color: "#4ade80" }}>■</span> matched &nbsp;
-        <span style={{ color: "#f97316" }}>■</span> unknown &nbsp;·&nbsp; max 100 entries
+        <span style={{ color: "#f97316" }}>■</span> unknown &nbsp;
+        <span style={{ color: "#60a5fa" }}>■</span> sent &nbsp;·&nbsp; max 100 entries
       </div>
     </div>
   );

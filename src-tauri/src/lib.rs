@@ -140,6 +140,7 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            crate::engine::net_log::install(app.handle().clone());
             // ----------------------------------------------------------------
             // Initialise engines and managed state.
             // OutputEngine creates the persistent Win32 window + libmpv context
