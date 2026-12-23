@@ -1,0 +1,67 @@
+# Unsigned Apple Silicon test build, for trying Cued on a real Mac before
+# signing is set up. It is NOT a release: nothing is attached to a GitHub
+# release; the zipped app is a workflow artifact kept for 3 days.
+#
+# Run it from the Actions tab (workflow_dispatch) or by pushing a branch named
+# `macos-test/...`. The app is ad-hoc signed, so macOS asks before opening it
+# (right-click → Open, or System Settings → Privacy & Security → Open Anyway).
+name: macOS test build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["macos-test/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: pnpm install
+
+      - name: Bundle libmpv + Homebrew deps (arm64)
+        run: |
+          brew install mpv
+          bash scripts/bundle_macos_libs.sh
+
+      - name: Build Syphon.framework (for shared outputs)
+        run: bash scripts/build_syphon.sh src-tauri/vendor/syphon
+
+      - name: Build the app (no updater artifacts, no signing identity)
+        run: pnpm tauri build --target aarch64-apple-darwin --bundles app --config src-tauri/tauri.syphon.conf.json
+
+      - name: Ad-hoc sign and zip
+        run: |
+          APP=$(ls -d src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app | head -1)
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --keepParent "$APP" Cued-macos-arm64-test.zip
+          shasum -a 256 Cued-macos-arm64-test.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Cued-macos-arm64-test
+          path: Cued-macos-arm64-test.zip
+          retention-days: 3
+          if-no-files-found: error
