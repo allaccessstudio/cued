@@ -4,3 +4,8 @@ packages:
 onlyBuiltDependencies:
   - esbuild
   - sharp
+
+# pnpm 11 reads `allowBuilds`; pnpm 10 (CI) reads `onlyBuiltDependencies`.
+allowBuilds:
+  esbuild: true
+  sharp: true
