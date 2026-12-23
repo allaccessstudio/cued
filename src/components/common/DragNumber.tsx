@@ -17,6 +17,21 @@
 
 import { useRef, useState } from "react";
 
+/** A partly typed number ("-", "", "1.", "-0.", ".") that a caller parsing on
+ *  every keystroke would turn into 0 and overwrite. */
+export function isPartialNumber(text: string): boolean {
+  return /^-?\d*\.?$/.test(text.trim()) && !/^-?\d+$/.test(text.trim());
+}
+
+/** What the field should show while focused: the user's own text, unless the
+ *  caller's value now means a different number (it clamped or rejected it). */
+export function shownWhileTyping(draft: string, value: string): string {
+  if (isPartialNumber(draft)) return draft;
+  const d = Number(draft);
+  const v = Number(value);
+  return Number.isFinite(d) && Number.isFinite(v) && d === v ? draft : value;
+}
+
 /** Pixels of travel per step. Small enough to feel direct, large enough to aim. */
 const PIXELS_PER_STEP = 4;
 /** Shift divides the step by this, for fine tuning. */
@@ -68,7 +83,14 @@ export function DragNumber({
   // a remount key still work, and dragging can still move what is displayed.
   const controlled = value !== undefined;
   const [internal, setInternal] = useState<string>(String(defaultValue ?? ""));
-  const shown = controlled ? value : internal;
+  // While the user types, keep their exact text ("-", "1.") rather than
+  // the caller's parsed-and-reformatted value, which would eat the minus.
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = controlled
+    ? draft !== null
+      ? shownWhileTyping(draft, String(value))
+      : value
+    : internal;
 
   const stepNum = Number(step) || 1;
   const minNum = min === undefined ? -Infinity : Number(min);
@@ -138,8 +160,13 @@ export function DragNumber({
         title={title}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        onChange={(e) => { if (!controlled) setInternal(e.target.value); onChange?.(e); }}
-        onBlur={onBlur}
+        onChange={(e) => {
+          if (!controlled) setInternal(e.target.value);
+          else setDraft(e.target.value);
+          onChange?.(e);
+        }}
+        onFocus={() => controlled && setDraft(null)}
+        onBlur={(e) => { setDraft(null); onBlur?.(e); }}
         onKeyDown={(e) => {
           if (e.key === "ArrowUp") { e.preventDefault(); nudge(1, e.shiftKey); }
           if (e.key === "ArrowDown") { e.preventDefault(); nudge(-1, e.shiftKey); }
