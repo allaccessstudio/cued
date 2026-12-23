@@ -957,6 +957,36 @@ pub fn set_live_rate(cue_id: String, rate: f64, state: State<'_, AppState>) -> R
     Ok(())
 }
 
+/// Change a playing Video/Image/Camera cue's scale live (QLab `scale/live`)
+/// — not saved, no undo.  A no-op when the cue isn't on the output.
+#[tauri::command]
+pub fn set_live_scale(
+    cue_id: String,
+    scale: f64,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let Some(cue) = ws.active_cue_list().and_then(|l| l.get_recursive(&id)) else {
+        return Ok(());
+    };
+    let Some(voice) = cue
+        .playing_voice_id()
+        .filter(|v| state.output_engine.is_current_voice(*v))
+    else {
+        return Ok(());
+    };
+    if let Some(mut geometry) = cue.visual_geometry() {
+        geometry.scale = if scale.is_finite() {
+            scale.clamp(0.01, 100.0)
+        } else {
+            1.0
+        };
+        state.output_engine.apply_geometry(voice, &geometry);
+    }
+    Ok(())
+}
+
 /// Change a playing visual cue's opacity live (QLab `opacity/live`) — not
 /// saved, no undo.  A no-op when the cue isn't on the output.
 #[tauri::command]

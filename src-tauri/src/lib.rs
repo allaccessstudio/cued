@@ -40,8 +40,8 @@ use commands::{
         move_cue, move_cues, move_to_top_level, preview_cue, remove_cue, remove_cue_from_group,
         remove_cues, renumber_cues, renumber_selected_cues, set_audio_file, set_audition_config,
         set_cue_template_from, set_group_mode, set_image_file, set_live_crosspoint, set_live_level,
-        set_live_opacity, set_live_rate, set_midi_file, set_playhead, set_playlist_loop,
-        set_video_file, stop_preview, toggle_output_window, ungroup, update_cue,
+        set_live_opacity, set_live_rate, set_live_scale, set_midi_file, set_playhead,
+        set_playlist_loop, set_video_file, stop_preview, toggle_output_window, ungroup, update_cue,
     },
     cue_list_cmds::{
         add_cue_list, get_cue_lists, remove_cue_list, rename_cue_list, set_active_cue_list,
@@ -579,6 +579,7 @@ pub fn run() {
             set_live_level,
             set_live_rate,
             set_live_opacity,
+            set_live_scale,
             set_live_crosspoint,
             list_video_screens,
             identify_output_screen,

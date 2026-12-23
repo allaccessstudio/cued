@@ -561,6 +561,16 @@ fn handle_message(
     }
 }
 
+/// QLab `scale {x} {y}` (or one value) → one uniform factor, 1 = 100 %.
+/// `None` for unequal axes (Cued has a single scale) or out of 0.01–100.
+fn uniform_scale(args: &[rosc::OscType]) -> Option<f64> {
+    let x = numeric_arg(args.get(..1)?)?;
+    if let Some(y) = args.get(1..2) {
+        ((numeric_arg(y)? - x).abs() < 1e-9).then_some(())?;
+    }
+    (0.01..=100.0).contains(&x).then_some(x)
+}
+
 /// `sliderLevel/live 0 {dB}` or `sliderLevel/0/live {dB}`: the main level of
 /// the playing cue, changed live only.
 fn live_main_level(action: &str, args: &[rosc::OscType]) -> Option<f64> {
@@ -651,6 +661,8 @@ fn property_write(property: &str, args: &[rosc::OscType]) -> Option<serde_json::
             let d = ms(numeric_arg(args)?).filter(|&d| d > 0)?;
             serde_json::json!({ "fade_duration_ms": d, "wait_duration_ms": d })
         }
+        // Cued scales uniformly: `scale {x} {y}` only when x == y, or one value.
+        "scale" => serde_json::json!({ "geometry.scale": uniform_scale(args)? }),
         "opacity" => {
             let o = numeric_arg(args)?;
             (0.0..=1.0).contains(&o).then_some(())?;
@@ -803,6 +815,14 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
         return OscAction::Command(serde_json::json!({
             "command": "cue_live_level", "cue_number": number, "value": db,
         }));
+    }
+    if action == "scale/live" {
+        return match uniform_scale(args) {
+            Some(v) => OscAction::Command(serde_json::json!({
+                "command": "cue_live_scale", "cue_number": number, "value": v,
+            })),
+            None => OscAction::Unmatched,
+        };
     }
     if let Some(base @ ("rate" | "opacity")) = action.strip_suffix("/live") {
         let key = if base == "rate" {
@@ -1182,6 +1202,24 @@ mod tests {
             (Some("cue_live_opacity"), Some(0.25))
         );
         assert!(r("/cue/1/opacity/live", vec![Float(2.0)]).is_null());
+        assert_eq!(
+            r("/cue/1/scale", vec![Float(1.5), Float(1.5)])["properties"]["geometry.scale"],
+            1.5
+        );
+        assert_eq!(
+            r("/cue/1/scale", vec![Float(0.5)])["properties"]["geometry.scale"],
+            0.5
+        );
+        assert!(
+            r("/cue/1/scale", vec![Float(1.5), Float(2.0)]).is_null(),
+            "non-uniform"
+        );
+        assert!(r("/cue/1/scale", vec![Float(0.0)]).is_null());
+        let ls = r("/cue/1/scale/live", vec![Int(2), Int(2)]);
+        assert_eq!(
+            (ls["command"].as_str(), ls["value"].as_f64()),
+            (Some("cue_live_scale"), Some(2.0))
+        );
         let lvl = |a: &str, args| r(a, args)["properties"]["volume_db"].clone();
         assert_eq!(lvl("/cue/1/sliderLevel", vec![Int(0), Float(-6.0)]), -6.0);
         assert_eq!(lvl("/cue/1/sliderLevel/0", vec![Float(-3.0)]), -3.0);

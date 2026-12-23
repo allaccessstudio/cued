@@ -110,6 +110,8 @@ export const setLiveRate = (cueId: CueId, rate: number) => invoke<void>("set_liv
 /** Live only (QLab `opacity/live`): a playing visual cue's opacity, not saved. */
 export const setLiveOpacity = (cueId: CueId, opacity: number) =>
   invoke<void>("set_live_opacity", { cueId, opacity });
+/** Live only (QLab `scale/live`): a playing visual cue's scale, not saved. */
+export const setLiveScale = (cueId: CueId, scale: number) => invoke<void>("set_live_scale", { cueId, scale });
 export const setLiveCrosspoint = (cueId: CueId, input: number, output: number, gainDb: number) =>
   invoke<void>("set_live_crosspoint", { cueId, input, output, gainDb });
 

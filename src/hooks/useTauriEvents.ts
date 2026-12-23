@@ -197,11 +197,13 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
                 break;
               }
               case "cue_live_rate":
-              case "cue_live_opacity": {
+              case "cue_live_opacity":
+              case "cue_live_scale": {
                 if (value == null) break;
                 const cmds = await import("../lib/commands");
                 for (const t of oscCueTargets(cue_number)) {
                   if (command === "cue_live_rate") await cmds.setLiveRate(t.id, value);
+                  else if (command === "cue_live_scale") await cmds.setLiveScale(t.id, value);
                   else await cmds.setLiveOpacity(t.id, value);
                 }
                 break;
