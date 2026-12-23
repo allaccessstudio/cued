@@ -2,7 +2,6 @@
 // All backend communication goes through this file.
 
 import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   AppPreferences,
   AudioCueData,
@@ -447,10 +446,10 @@ export const sendOscTest = (patchId: string, message: import("./types").OscMessa
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// External links (tauri-plugin-opener)
+// External links (http/https only; opened by the system browser)
 // ---------------------------------------------------------------------------
 
-export const openExternalUrl = (url: string) => openUrl(url);
+export const openExternalUrl = (url: string) => invoke<void>("open_external_url", { url });
 
 export const listNetworkInterfaces = () =>
   invoke<import("./types").NetworkInterfaceInfo[]>("list_network_interfaces");

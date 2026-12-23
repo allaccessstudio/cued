@@ -1,6 +1,6 @@
 [package]
 name = "cued"
-version = "1.5.34"
+version = "1.5.35"
 edition = "2021"
 description = "Professional, cross-platform show-control application for live events"
 authors = ["Cued contributors", "Inkue contributors (upstream)"]
@@ -91,12 +91,25 @@ raw-window-handle = "0.6"
 # GL output path to create the native window that holds the GL surface.
 # winit 0.30 uses rwh 0.6 (same as glutin 0.32 and Tauri 2.x).
 # winit itself does NOT import comctl32 v6, so the test binary is safe.
-winit = "0.30"
+# Default features minus `wayland-csd-adwaita`, which draws the Wayland title
+# text with ab_glyph → ttf-parser (unmaintained, RUSTSEC-2026-0192). The
+# `-notitle` variant keeps Wayland window decorations, just without the
+# title text; output windows are normally fullscreen and undecorated anyway.
+winit = { version = "0.30", default-features = false, features = [
+    "rwh_06",
+    "x11",
+    "wayland",
+    "wayland-dlopen",
+    "wayland-csd-adwaita-notitle",
+] }
 
 # Thin safe wrapper around OpenGL for the fade quad shader.
 glow = "0.18"
 if-addrs = "0.16.0"
-tauri-plugin-opener = "2.5.4"
+# Opening links in the browser: the `open` crate directly (see
+# commands/link_cmds.rs). tauri-plugin-opener 2.x pulled in zbus 5, whose
+# zvariant / zbus_names are unmaintained (RUSTSEC-2026-0370/0371/0372).
+open = "5.3"
 tauri-plugin-updater = "2.10.1"
 tauri-plugin-process = "2.3.1"
 socket2 = "0.6.4"
