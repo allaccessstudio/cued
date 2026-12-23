@@ -3,6 +3,15 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.37 (2026-12-23)
+
+### Added
+- OSC `/cue/{number}/scale {x} {y}` sets a Video, Image or Camera cue's
+  scale (1 = 100 %), and `/cue/{number}/scale/live {x} {y}` changes it on
+  a playing cue without editing it, using QLab's addresses. Cued scales
+  uniformly, so these apply when x and y are equal (or one value is
+  given); different x and y are ignored.
+
 ## 1.5.36 (2026-12-23)
 
 ### Fixed
