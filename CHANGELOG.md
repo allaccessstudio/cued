@@ -3,6 +3,16 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.36 (2026-12-23)
+
+### Fixed
+- Typing a negative or decimal number into a number field (level-matrix
+  cells, levels, offsets…) no longer loses the minus sign or the decimal
+  point. Fields that save as you type used to turn a half-typed "-" or "1."
+  into 0 straight away, so "-6" came out as 6. The field now keeps what
+  you type until it's a complete number, and still shows the corrected
+  value when a field clamps it (e.g. 200 in a 0–127 field).
+
 ## 1.5.35 (2026-12-23)
 
 ### Changed
