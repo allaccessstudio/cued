@@ -3,6 +3,25 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.35 (2026-12-23)
+
+### Changed
+- No unmaintained crates left: `cargo audit` is now clean, with no
+  warnings at all.
+  - Links (About box, NDI download page) open through the `open` crate
+    in a small built-in command that only accepts `http`/`https` URLs,
+    instead of tauri-plugin-opener. On Linux that plugin pulled in zbus
+    5, whose `zvariant`, `zvariant_derive` and `zbus_names` are
+    unmaintained (RUSTSEC-2026-0370/0371/0372); about 400 lines leave
+    Cargo.lock.
+  - winit no longer draws Wayland title-bar text with ab_glyph, which
+    used the unmaintained `ttf-parser` (RUSTSEC-2026-0192). Wayland
+    windows keep their decorations, without the title text; output
+    windows are normally fullscreen and undecorated anyway. X11, Windows
+    and macOS are unaffected.
+- THIRD_PARTY_NOTICES.md: the Rust crate list is regenerated from the
+  current lockfile.
+
 ## 1.5.34 (2026-12-23)
 
 ### Changed

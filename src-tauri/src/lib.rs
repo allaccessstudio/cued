@@ -19,6 +19,7 @@ pub mod state;
 pub mod sync;
 
 use crate::engine::osc_query::set_osc_selection;
+use commands::link_cmds::open_external_url;
 use std::sync::Arc;
 
 use commands::device_cmds::{object_audio_matrix, object_audio_plan, set_output_patch_speakers};
@@ -120,7 +121,6 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init());
     // Microsoft Store builds (`--features store`) are updated by the Store,
     // which forbids self-updating apps: the updater is compiled out there.
@@ -540,6 +540,7 @@ pub fn run() {
             hard_stop_cue,
             start_cue,
             set_osc_selection,
+            open_external_url,
             pause_cue,
             resume_cue,
             seek_cue,
