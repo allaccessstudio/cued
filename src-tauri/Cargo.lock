@@ -814,7 +814,7 @@ dependencies = [
 
 [[package]]
 name = "cued"
-version = "1.5.39"
+version = "1.5.40"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -841,8 +841,10 @@ dependencies = [
  "plist",
  "png",
  "raw-window-handle",
+ "reqwest",
  "ringbuf",
  "rosc",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",

@@ -3,6 +3,21 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.40 (2026-12-25)
+
+### Added
+- Check for and install updates from inside Cued: **File → Check for
+  Updates…** (and the button in About) asks GitHub for the latest release.
+  When there is a newer one, Cued shows its notes and **Install & Restart**
+  downloads the right file for this computer to Downloads, checks it against
+  the release's SHA-256 checksums, and installs it: an AppImage is replaced
+  and restarted, the Windows installer runs and Cued closes, and a .deb or
+  .rpm opens in your system's installer. macOS has no published build yet,
+  so there it links to the release page.
+- Cued checks once when it starts (production builds, 5 s after launch,
+  silently if there's no network). Turn this off in About with **Check for
+  updates when Cued starts**.
+
 ## 1.5.39 (2026-12-25)
 
 ### Added

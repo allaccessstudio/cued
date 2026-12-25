@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { CuedMark } from "../common/CuedMark";
 import { openExternalUrl } from "../../lib/commands";
-import { DISTRIBUTION_CHANNEL, RELEASES_URL, SELF_UPDATE } from "../../lib/channel";
-import { useUpdateStore } from "../../stores/updateStore";
+import { useUpdateStore, CAN_CHECK_FOR_UPDATES } from "../../stores/updateStore";
 
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const [version, setVersion] = useState("…");
@@ -11,6 +10,8 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
   const updateVersion = useUpdateStore((s) => s.version);
   const updateError = useUpdateStore((s) => s.error);
   const checkForUpdates = useUpdateStore((s) => s.checkForUpdates);
+  const autoCheck = useUpdateStore((s) => s.autoCheck);
+  const setAutoCheck = useUpdateStore((s) => s.setAutoCheck);
 
   useEffect(() => {
     void getVersion().then(setVersion).catch(() => setVersion("?"));
@@ -23,6 +24,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
       case "available":   return `Version ${updateVersion} is available.`;
       case "downloading":
       case "installing":  return "Installing update…";
+      case "opened":      return "The installer is open — finish there, then restart Cued.";
       case "error":       return `Update check failed: ${updateError}`;
       default:            return null;
     }
@@ -49,7 +51,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           <CuedMark size={28} />
           <span style={{ fontSize: 20, fontWeight: 700, color: "var(--wc-text-bright)" }}>Cued</span>
           <span style={{ fontSize: 13, color: "var(--wc-text-muted)" }}>v{version}</span>
-          {SELF_UPDATE ? (
+          {CAN_CHECK_FOR_UPDATES ? (
           <button
             onClick={() => void checkForUpdates()}
             disabled={updateStatus === "checking"}
@@ -64,19 +66,6 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           >
             Check for Updates
           </button>
-          ) : DISTRIBUTION_CHANNEL === "direct" ? (
-            <button
-              onClick={() => void openExternalUrl(RELEASES_URL)}
-              title="Opens the Releases page in your browser"
-              style={{
-                marginLeft: "auto",
-                background: "transparent", border: "1px solid var(--wc-border-strong)",
-                borderRadius: 6, color: "var(--wc-text-secondary)",
-                cursor: "pointer", fontSize: 11, padding: "4px 10px",
-              }}
-            >
-              Download Updates
-            </button>
           ) : (
             <span style={{ fontSize: 12, color: "var(--wc-text-muted)" }}>
               Updates are delivered by the Microsoft Store
@@ -84,6 +73,12 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
+        {CAN_CHECK_FOR_UPDATES && (
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--wc-text-muted)", marginBottom: 6 }}>
+            <input type="checkbox" checked={autoCheck} onChange={(e) => setAutoCheck(e.target.checked)} />
+            Check for updates when Cued starts
+          </label>
+        )}
         {updateStatusText && (
           <div
             style={{

@@ -80,6 +80,7 @@ pub mod sync_cmds;
 pub mod timecode_cmds;
 pub mod transport_cmds;
 pub mod undo_cmds;
+pub mod update_cmds;
 pub mod workspace_cmds;
 
 #[cfg(test)]

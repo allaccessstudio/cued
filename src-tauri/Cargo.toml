@@ -1,6 +1,6 @@
 [package]
 name = "cued"
-version = "1.5.39"
+version = "1.5.40"
 edition = "2021"
 description = "Professional, cross-platform show-control application for live events"
 authors = ["Cued contributors", "Inkue contributors (upstream)"]
@@ -110,6 +110,10 @@ if-addrs = "0.16.0"
 # commands/link_cmds.rs). tauri-plugin-opener 2.x pulled in zbus 5, whose
 # zvariant / zbus_names are unmaintained (RUSTSEC-2026-0370/0371/0372).
 open = "5.3"
+# GitHub release check + download for builds without the signed updater
+# (commands/update_cmds.rs). Same reqwest/rustls+ring the updater plugin uses.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tauri-plugin-updater = "2.10.1"
 tauri-plugin-process = "2.3.1"
 socket2 = "0.6.4"

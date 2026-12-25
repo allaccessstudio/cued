@@ -21,7 +21,7 @@ import { useWorkspaceStore } from "./stores/workspaceStore";
 import { addCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, newWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery } from "./lib/commands";
 import { AboutDialog } from "./components/About/AboutDialog";
 import { UpdateDialog } from "./components/Update/UpdateDialog";
-import { useUpdateStore } from "./stores/updateStore";
+import { CAN_CHECK_FOR_UPDATES, useUpdateStore } from "./stores/updateStore";
 import { CuedMark } from "./components/common/CuedMark";
 import { PreflightModal } from "./components/Preflight/PreflightModal";
 import { LogViewerModal } from "./components/Logs/LogViewerModal";
@@ -29,7 +29,6 @@ import { HealthBanner } from "./components/Health/HealthBanner";
 import type { CollectReport, ImportReport, RecoveryInfo, CueType } from "./lib/types";
 import { QlabImportDialog } from "./components/Import/QlabImportDialog";
 import { confirmScriptCues } from "./lib/scriptTrust";
-import { SELF_UPDATE } from "./lib/channel";
 import type { CueSummary } from "./lib/types";
 import { COMMAND_CUE_TYPES } from "./lib/types";
 import type { AddCueItem } from "./components/Toolbar/AddCuePalette";
@@ -470,6 +469,9 @@ function FileMenu({
     { type: "separator" },
     { type: "item", label: "Preferences",     shortcut: "Ctrl+,",          action: act(onPreferences) },
     { type: "separator" },
+    ...(CAN_CHECK_FOR_UPDATES
+      ? [{ type: "item" as const, label: "Check for Updates…", action: act(() => { onAbout(); void useUpdateStore.getState().checkForUpdates(); }) }]
+      : []),
     { type: "item", label: "About Cued",                                 action: act(onAbout) },
     { type: "separator" },
     { type: "item", label: "Quit",                                         action: handleQuit },
@@ -830,10 +832,11 @@ export default function App() {
     window.addEventListener("pointerup", onUp);
   };
 
-  // Silent update check shortly after startup (production builds only —
-  // dev builds have no signed update artifacts to compare against).
+  // Silent update check shortly after startup (production builds only, and
+  // only while "Check for updates when Cued starts" is on in About).
   useEffect(() => {
-    if (!import.meta.env.PROD || !SELF_UPDATE) return;
+    if (!import.meta.env.PROD || !CAN_CHECK_FOR_UPDATES) return;
+    if (!useUpdateStore.getState().autoCheck) return;
     const timer = window.setTimeout(() => {
       void useUpdateStore.getState().checkForUpdates({ silent: true });
     }, 5000);

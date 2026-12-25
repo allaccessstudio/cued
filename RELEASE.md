@@ -37,6 +37,16 @@ pnpm tauri signer generate -w ~/.tauri/cued.key   # keep the private key secret
 Put the printed public key in `plugins.updater.pubkey`, set
 `bundle.createUpdaterArtifacts` to `true`, add the secrets
 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and set
-`VITE_CUED_UPDATER: "on"` in the release workflow's build env. Until then the
-app's About box has a **Download Updates** button that opens the Releases page
-instead of checking a feed that doesn't exist.
+`VITE_CUED_UPDATER: "on"` in the release workflow's build env.
+
+Until then Cued updates from GitHub releases instead
+(`src-tauri/src/commands/update_cmds.rs`): it asks the GitHub API for the
+latest published release, downloads the file matching how it was installed
+(AppImage, .deb, .rpm, Windows setup .exe) to Downloads, checks it against
+the release's `SHA256SUMS.txt`, and installs it — the AppImage is swapped in
+place and restarted, the Windows installer is started and Cued quits, and
+.deb/.rpm open in the system installer. **Releases must keep publishing
+`SHA256SUMS.txt`**: without a checksum for a file Cued won't install it and
+only offers the release page. The checksum comes from the same release, so it
+catches broken or tampered downloads in transit but is not a signature — the
+signed updater above is the stronger option.
