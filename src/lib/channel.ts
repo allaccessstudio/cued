@@ -15,9 +15,9 @@ export const DISTRIBUTION_CHANNEL: DistributionChannel =
 
 /**
  * Whether Cued's own update signing key is set up for this build
- * (VITE_CUED_UPDATER=on, set by the release workflow once the key pair and
- * `createUpdaterArtifacts` are configured — see RELEASE.md). Until then the
- * update feed does not exist, so builds point people at the Releases page.
+ * (VITE_CUED_UPDATER=on, set by the release workflow when the
+ * TAURI_SIGNING_PRIVATE_KEY secret exists — see RELEASE.md). Without it the
+ * app updates from GitHub releases (stores/updateStore.ts).
  */
 export const UPDATER_CONFIGURED = import.meta.env.VITE_CUED_UPDATER === "on";
 

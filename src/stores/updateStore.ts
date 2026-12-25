@@ -69,6 +69,8 @@ interface UpdateState {
 
 let pendingSigned: Update | null = null;
 let pendingRelease: LatestRelease | null = null;
+/** Whether the last successful check came from the signed feed. */
+let usingSigned = false;
 
 export const useUpdateStore = create<UpdateState>((set, get) => ({
   status: "idle",
@@ -89,18 +91,30 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
     set({ status: "checking", error: null });
     try {
       if (SELF_UPDATE) {
-        const update = await check();
-        pendingSigned = update;
-        if (update) {
-          set({
-            status: "available", version: update.version, notes: update.body ?? null,
-            dismissed: false, canInstall: true, fileName: null, pageUrl: null,
-          });
-        } else {
-          set({ status: "up-to-date" });
+        // A release without latest.json (signing key missing that time, or
+        // a feed that failed to upload) is a 404 here: fall back to the
+        // GitHub release check below rather than failing.
+        let update: Update | null | undefined;
+        try {
+          update = await check();
+        } catch (e) {
+          console.warn("Signed update feed unavailable, checking GitHub releases:", e);
         }
-        return;
+        if (update !== undefined) {
+          pendingSigned = update;
+          usingSigned = true;
+          if (update) {
+            set({
+              status: "available", version: update.version, notes: update.body ?? null,
+              dismissed: false, canInstall: true, fileName: null, pageUrl: null,
+            });
+          } else {
+            set({ status: "up-to-date" });
+          }
+          return;
+        }
       }
+      usingSigned = false;
       const rel = await checkLatestRelease();
       pendingRelease = rel;
       if (!rel.newer) {
@@ -131,7 +145,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   downloadAndInstall: async () => {
     set({ status: "downloading", progress: null, error: null });
     try {
-      if (SELF_UPDATE) {
+      if (usingSigned) {
         if (!pendingSigned) return;
         let total: number | null = null;
         let received = 0;
