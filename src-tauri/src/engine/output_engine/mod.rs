@@ -44,8 +44,9 @@ pub use blend::BlendMode;
 pub use motion::{CurveMotion, LayerMotion, MotionParam, MotionProgram, MotionStop, PathMotion};
 use types::compose_display_props;
 pub use types::{
-    ContentRequest, CrossfadePhase, CrossfadeRequest, FitMode, LayerStyle, OutputConfig, OutputId,
-    OutputStatus, OutputTransform, ScreenInfo, TestPattern, VideoGeometry, VoiceId, MAIN_OUTPUT,
+    pan_from_translation, ContentRequest, CrossfadePhase, CrossfadeRequest, FitMode, LayerStyle,
+    OutputConfig, OutputId, OutputStatus, OutputTransform, ScreenInfo, TestPattern, VideoGeometry,
+    VoiceId, MAIN_OUTPUT,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -728,6 +729,37 @@ impl OutputEngine {
     pub fn voice_position_ms(&self, voice_id: VoiceId) -> Option<u64> {
         let slot = output::slot_for_voice(voice_id)?;
         slot::position_ms(&slot)
+    }
+
+    /// A playing visual voice's size on its output, in output pixels (after
+    /// fit and scale).  `None` when it isn't on a slot or has no frame yet.
+    pub fn voice_displayed_size(&self, voice_id: VoiceId) -> Option<(f64, f64)> {
+        let slot = output::slot_for_voice(voice_id)?;
+        slot::displayed_size(&slot)
+    }
+
+    /// The drawn picture size to convert QLab pixel offsets against: the
+    /// playing voice's real size when it's on an output, otherwise the main
+    /// output's size × `scale` (assumes the picture fills the output).
+    pub fn translation_basis(&self, voice_id: Option<VoiceId>, scale: f64) -> (f64, f64) {
+        if let Some(size) = voice_id.and_then(|v| self.voice_displayed_size(v)) {
+            return size;
+        }
+        let (w, h) = output::all_outputs()
+            .first()
+            .map(|o| {
+                (
+                    o.width.load(std::sync::atomic::Ordering::Relaxed) as f64,
+                    o.height.load(std::sync::atomic::Ordering::Relaxed) as f64,
+                )
+            })
+            .unwrap_or((1920.0, 1080.0));
+        let s = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        (w * s, h * s)
     }
 
     /// Stop the content identified by `voice_id`: fade its layer's opacity to

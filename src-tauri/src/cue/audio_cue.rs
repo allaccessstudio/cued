@@ -120,6 +120,12 @@ pub struct AudioCue {
     elapsed_before_pause: Duration,
     /// Action-elapsed time accumulated before the most recent pause.
     action_elapsed_before_pause: Duration,
+    /// Live rate ÷ saved rate after an OSC `rate/live`, so the elapsed time
+    /// (counted in saved-rate time, like `duration()`) follows the speed
+    /// change.  1.0 when not changed live.
+    live_rate_ratio: f64,
+    /// When the live ratio took effect and the elapsed time at that moment.
+    live_rate_anchor: Option<(Instant, Duration)>,
     /// `true` once the natural-end fade-out has been handed to the engine for
     /// the current play, so it fires exactly once.
     eof_fade_started: bool,
@@ -166,6 +172,8 @@ impl AudioCue {
             auto_continue_fired: false,
             elapsed_before_pause: Duration::ZERO,
             action_elapsed_before_pause: Duration::ZERO,
+            live_rate_ratio: 1.0,
+            live_rate_anchor: None,
             eof_fade_started: false,
         }
     }
@@ -370,6 +378,8 @@ impl AudioCue {
             .play_voice_routed(voice, patch_device.as_deref())?;
         self.active_voice_id = Some(voice_id);
         self.action_started_at = Some(Instant::now());
+        self.live_rate_ratio = 1.0;
+        self.live_rate_anchor = None;
         self.in_pre_wait = false;
         self.eof_fade_started = false;
 
@@ -546,6 +556,8 @@ impl Cue for AudioCue {
         self.state = CueState::Standby;
         self.started_at = None;
         self.action_started_at = None;
+        self.live_rate_ratio = 1.0;
+        self.live_rate_anchor = None;
         self.elapsed_before_pause = Duration::ZERO;
         self.action_elapsed_before_pause = Duration::ZERO;
         self.auto_continue_fired = false;
@@ -568,9 +580,13 @@ impl Cue for AudioCue {
         if let Some(t) = self.started_at.take() {
             self.elapsed_before_pause = t.elapsed();
         }
-        if let Some(t) = self.action_started_at.take() {
-            self.action_elapsed_before_pause = t.elapsed();
+        if self.action_started_at.is_some() {
+            self.action_elapsed_before_pause = self.action_elapsed();
+            self.action_started_at = None;
+            self.live_rate_ratio = 1.0;
+            self.live_rate_anchor = None;
         }
+        self.live_rate_anchor = None;
         self.state = CueState::Paused;
         Ok(())
     }
@@ -582,6 +598,9 @@ impl Cue for AudioCue {
         // Re-anchor Instants so elapsed() resumes from the frozen position.
         self.started_at = Some(Instant::now() - self.elapsed_before_pause);
         self.action_started_at = Some(Instant::now() - self.action_elapsed_before_pause);
+        if self.live_rate_ratio != 1.0 {
+            self.live_rate_anchor = Some((Instant::now(), self.action_elapsed_before_pause));
+        }
         self.state = CueState::Running;
         Ok(())
     }
@@ -608,6 +627,9 @@ impl Cue for AudioCue {
             self.elapsed_before_pause = self.pre_wait + Duration::from_millis(position_ms);
         } else {
             self.action_started_at = Some(Instant::now() - Duration::from_millis(position_ms));
+            if self.live_rate_anchor.is_some() {
+                self.live_rate_anchor = Some((Instant::now(), Duration::from_millis(position_ms)));
+            }
         }
     }
 
@@ -621,6 +643,8 @@ impl Cue for AudioCue {
         self.state = CueState::Standby;
         self.started_at = None;
         self.action_started_at = None;
+        self.live_rate_ratio = 1.0;
+        self.live_rate_anchor = None;
         self.elapsed_before_pause = Duration::ZERO;
         self.action_elapsed_before_pause = Duration::ZERO;
         self.auto_continue_fired = false;
@@ -635,6 +659,8 @@ impl Cue for AudioCue {
         self.active_voice_id = None;
         self.started_at = None;
         self.action_started_at = None;
+        self.live_rate_ratio = 1.0;
+        self.live_rate_anchor = None;
         self.elapsed_before_pause = Duration::ZERO;
         self.action_elapsed_before_pause = Duration::ZERO;
         self.in_pre_wait = false;
@@ -718,9 +744,28 @@ impl Cue for AudioCue {
         if self.state == CueState::Paused {
             return self.action_elapsed_before_pause;
         }
+        if self.action_started_at.is_none() {
+            return Duration::ZERO;
+        }
+        if let Some((t0, e0)) = self.live_rate_anchor {
+            return e0 + t0.elapsed().mul_f64(self.live_rate_ratio);
+        }
         self.action_started_at
             .map(|t| t.elapsed())
             .unwrap_or(Duration::ZERO)
+    }
+
+    fn note_live_rate(&mut self, rate: f64) {
+        let saved = if self.rate > 0.0 { self.rate } else { 1.0 };
+        let ratio = if rate.is_finite() && rate > 0.0 {
+            rate / saved
+        } else {
+            1.0
+        };
+        if self.state == CueState::Running && self.action_started_at.is_some() {
+            self.live_rate_anchor = Some((Instant::now(), self.action_elapsed()));
+        }
+        self.live_rate_ratio = ratio;
     }
 
     fn continue_mode(&self) -> ContinueMode {
@@ -998,6 +1043,31 @@ impl CueFactory for AudioCueFactory {
 #[cfg(test)]
 mod level_matrix_tests {
     use super::*;
+
+    #[test]
+    fn elapsed_follows_a_live_rate_change() {
+        let mut cue = AudioCue::new();
+        cue.state = CueState::Running;
+        cue.action_started_at = Some(Instant::now() - Duration::from_secs(2));
+        cue.note_live_rate(2.0); // twice as fast from here
+        let (_, e0) = cue.live_rate_anchor.unwrap();
+        assert!((e0.as_secs_f64() - 2.0).abs() < 0.05);
+        // One real second later, 2 s more of the cue has played.
+        cue.live_rate_anchor = Some((Instant::now() - Duration::from_secs(1), e0));
+        assert!((cue.action_elapsed().as_secs_f64() - 4.0).abs() < 0.05);
+        // Pausing freezes the scaled value; resuming keeps scaling.
+        cue.state = CueState::Running;
+        let frozen = cue.action_elapsed();
+        cue.action_elapsed_before_pause = frozen;
+        cue.state = CueState::Paused;
+        assert_eq!(cue.action_elapsed(), frozen);
+        // A new GO resets the ratio.
+        cue.live_rate_ratio = 1.0;
+        cue.live_rate_anchor = None;
+        cue.state = CueState::Running;
+        cue.action_started_at = Some(Instant::now() - Duration::from_secs(1));
+        assert!((cue.action_elapsed().as_secs_f64() - 1.0).abs() < 0.05);
+    }
 
     #[test]
     fn gangs_round_trip_and_default_to_none() {

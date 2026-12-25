@@ -416,10 +416,12 @@ struct Permissions {
 
 /// Commands that change the show file rather than run it.
 fn is_edit_command(payload: &serde_json::Value) -> bool {
-    matches!(
-        payload.get("command").and_then(|c| c.as_str()),
-        Some("cue_set_properties" | "cue_set_armed" | "cue_set_path_flag")
-    )
+    match payload.get("command").and_then(|c| c.as_str()) {
+        Some("cue_set_properties" | "cue_set_armed" | "cue_set_path_flag") => true,
+        // `translation` edits the cue; `translation/live` only runs the show.
+        Some("cue_translation") => payload.get("live").and_then(|l| l.as_bool()) != Some(true),
+        _ => false,
+    }
 }
 
 /// May this action run under `perms`?
@@ -559,6 +561,26 @@ fn handle_message(
         }
         OscAction::Unmatched => {}
     }
+}
+
+/// `translation[/x|/y][/live]` → `((x, y), live)`; a missing axis is `null`
+/// (kept as it is).
+/// The pixel offsets of a `translation` message; `None` = keep that axis.
+type TranslationXY = (Option<f64>, Option<f64>);
+
+fn translation_args(action: &str, args: &[rosc::OscType]) -> Option<(TranslationXY, bool)> {
+    let (base, live) = match action.strip_suffix("/live") {
+        Some(b) => (b, true),
+        None => (action, false),
+    };
+    let one = || numeric_arg(args.get(..1)?);
+    let xy = match base {
+        "translation" => (Some(one()?), Some(numeric_arg(args.get(1..2)?)?)),
+        "translation/x" => (Some(one()?), None),
+        "translation/y" => (None, Some(one()?)),
+        _ => return None,
+    };
+    Some((xy, live))
 }
 
 /// QLab `scale {x} {y}` (or one value) → one uniform factor, 1 = 100 %.
@@ -814,6 +836,14 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
     if let Some(db) = live_main_level(action, args) {
         return OscAction::Command(serde_json::json!({
             "command": "cue_live_level", "cue_number": number, "value": db,
+        }));
+    }
+    // QLab `translation {x} {y}` / `translation/x {n}` / `translation/y {n}`,
+    // optionally `/live`. Converted to Cued's pan by the frontend + backend.
+    if let Some((axis_args, live)) = translation_args(action, args) {
+        return OscAction::Command(serde_json::json!({
+            "command": "cue_translation", "cue_number": number,
+            "x": axis_args.0, "y": axis_args.1, "live": live,
         }));
     }
     if action == "scale/live" {
@@ -1297,6 +1327,9 @@ mod tests {
         let rename = resolve_action("/cue/1/name", &[S("x".into())]);
         let arm = resolve_action("/cue/1/armed", &[Int(0)]);
         let read = resolve_action("/cue/1/name", &[]);
+        let mv = resolve_action("/cue/1/translation", &[Int(1), Int(2)]);
+        let mv_live = resolve_action("/cue/1/translation/live", &[Int(1), Int(2)]);
+        assert!(!permitted(&mv, control_only) && permitted(&mv_live, control_only));
         let thump = resolve_action("/thump", &[]);
         assert!(permitted(&go, all) && permitted(&rename, all));
         assert!(!permitted(&go, view_only) && !permitted(&rename, view_only));

@@ -125,6 +125,20 @@ pub struct VideoGeometry {
     pub crop_bottom: f64,
 }
 
+/// QLab's `translation {x} {y}` (output pixels from the centre, y up) as
+/// Cued's `pan_x` / `pan_y` (fractions of the drawn picture, y down), given
+/// the picture's drawn size in pixels.  Clamped to ±1, Cued's pan range.
+pub fn pan_from_translation(x_px: f64, y_px: f64, drawn_w: f64, drawn_h: f64) -> (f64, f64) {
+    let f = |v: f64, size: f64| {
+        if size > 0.0 && v.is_finite() {
+            (v / size).clamp(-1.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    (f(x_px, drawn_w), f(-y_px, drawn_h))
+}
+
 impl Default for VideoGeometry {
     fn default() -> Self {
         Self {
@@ -441,6 +455,21 @@ impl ColorAdjust {
 #[cfg(test)]
 mod edge_blend_tests {
     use super::*;
+
+    #[test]
+    fn qlab_translation_becomes_a_fraction_of_the_drawn_picture() {
+        // A 1920×1080 picture: 480 px right, 270 px up.
+        assert_eq!(
+            pan_from_translation(480.0, 270.0, 1920.0, 1080.0),
+            (0.25, -0.25)
+        );
+        assert_eq!(pan_from_translation(0.0, 0.0, 1920.0, 1080.0), (0.0, 0.0));
+        assert_eq!(
+            pan_from_translation(5000.0, -5000.0, 1920.0, 1080.0),
+            (1.0, 1.0)
+        );
+        assert_eq!(pan_from_translation(10.0, 10.0, 0.0, 0.0), (0.0, 0.0));
+    }
 
     #[test]
     fn no_blend_is_identity_and_full_brightness() {

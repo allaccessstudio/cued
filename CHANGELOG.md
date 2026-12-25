@@ -3,6 +3,21 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.38 (2026-12-25)
+
+### Added
+- OSC `/cue/{number}/translation {x} {y}` (and `translation/x`,
+  `translation/y`) moves a Video, Image or Camera cue's picture, in output
+  pixels from the centre with y up, as in QLab. Add `/live` to move the
+  playing picture without editing the cue. While the cue is on the output,
+  pixels are measured against the picture as drawn; otherwise against the
+  main output's size × the cue's scale.
+
+### Fixed
+- After an OSC `rate/live` change, an Audio cue's elapsed and remaining
+  time now follow the new speed (they kept counting at the saved rate).
+- PROGRESS.md listed hotkey and wall-clock triggers as missing; both exist.
+
 ## 1.5.37 (2026-12-23)
 
 ### Added

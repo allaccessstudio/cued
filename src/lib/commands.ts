@@ -112,6 +112,10 @@ export const setLiveOpacity = (cueId: CueId, opacity: number) =>
   invoke<void>("set_live_opacity", { cueId, opacity });
 /** Live only (QLab `scale/live`): a playing visual cue's scale, not saved. */
 export const setLiveScale = (cueId: CueId, scale: number) => invoke<void>("set_live_scale", { cueId, scale });
+/** QLab `translation` in pixels: `live` moves the playing picture; otherwise
+ *  returns the [pan_x, pan_y] to save on the cue (null for non-visual cues). */
+export const cueTranslation = (cueId: CueId, x: number | null, y: number | null, live: boolean) =>
+  invoke<[number, number] | null>("cue_translation", { cueId, x, y, live });
 export const setLiveCrosspoint = (cueId: CueId, input: number, output: number, gainDb: number) =>
   invoke<void>("set_live_crosspoint", { cueId, input, output, gainDb });
 

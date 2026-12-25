@@ -33,7 +33,7 @@ use commands::{
     batch_edit_cmds::{add_targeting_cue, update_cues},
     cue_cmds::{
         add_cue, add_cue_to_group, audition_cue, clear_cue_numbers, clear_cue_template,
-        duplicate_cue, duplicate_cues, get_all_cues, get_audition_config, get_cue,
+        cue_translation, duplicate_cue, duplicate_cues, get_all_cues, get_audition_config, get_cue,
         get_media_thumbnail, get_normalize_db, get_output_window_visible, get_playhead,
         get_video_filmstrip, get_video_filmstrip_range, get_waveform_peaks, group_cues,
         identify_output_screen, list_camera_devices, list_cue_templates, list_video_screens,
@@ -580,6 +580,7 @@ pub fn run() {
             set_live_rate,
             set_live_opacity,
             set_live_scale,
+            cue_translation,
             set_live_crosspoint,
             list_video_screens,
             identify_output_screen,

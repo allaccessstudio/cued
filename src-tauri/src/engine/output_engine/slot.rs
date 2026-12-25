@@ -1645,6 +1645,28 @@ pub(super) fn position_ms(slot: &Arc<VideoSlot>) -> Option<u64> {
     (ret == 0 && secs >= 0.0).then_some((secs * 1000.0) as u64)
 }
 
+/// The video's size on the output as drawn now, in output pixels — after
+/// fit mode and scale (mpv's `osd-dimensions` less its margins).  `None`
+/// before the first frame.
+pub(super) fn displayed_size(slot: &Arc<VideoSlot>) -> Option<(f64, f64)> {
+    let get = |key: &str| -> Option<f64> {
+        let mut v: f64 = 0.0;
+        let name = cs(&format!("osd-dimensions/{key}"));
+        let ret = unsafe {
+            (slot.lib.mpv_get_property)(
+                slot.mpv_ctx.0,
+                name.as_ptr(),
+                MPV_FORMAT_DOUBLE,
+                &mut v as *mut f64 as *mut c_void,
+            )
+        };
+        (ret == 0 && v.is_finite()).then_some(v)
+    };
+    let w = get("w")? - get("ml")? - get("mr")?;
+    let h = get("h")? - get("mt")? - get("mb")?;
+    (w > 0.0 && h > 0.0).then_some((w, h))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -181,7 +181,7 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
       );
 
       unlisteners.push(
-        await listen<{ command: string; cue_number?: string; seek_mode?: string; value?: number | boolean; field?: string; properties?: Record<string, unknown> }>("osc-command", async (e) => {
+        await listen<{ command: string; cue_number?: string; seek_mode?: string; value?: number | boolean; field?: string; properties?: Record<string, unknown>; x?: number | null; y?: number | null; live?: boolean }>("osc-command", async (e) => {
           const { command, cue_number, seek_mode } = e.payload;
           const value = typeof e.payload.value === "number" ? e.payload.value : undefined;
           try {
@@ -194,6 +194,24 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
                   const data = (await cmds.getCue(t.id)) as unknown as { pan?: number };
                   await cmds.setLiveLevel(t.id, value, data.pan ?? 0);
                 }
+                break;
+              }
+              // QLab `/cue/{n}/translation[/x|/y][/live]` (pixels).
+              case "cue_translation": {
+                const cmds = await import("../lib/commands");
+                const { x = null, y = null, live = false } = e.payload;
+                let edited = false;
+                for (const t of oscCueTargets(cue_number)) {
+                  const pan = await cmds.cueTranslation(t.id, x, y, live);
+                  if (!live && pan) {
+                    const data = (await cmds.getCue(t.id)) as unknown as { geometry?: Record<string, unknown> };
+                    if (data.geometry) {
+                      await cmds.updateCue(t.id, { geometry: { ...data.geometry, pan_x: pan[0], pan_y: pan[1] } } as never);
+                      edited = true;
+                    }
+                  }
+                }
+                if (edited) await useWorkspaceStore.getState().refreshCues();
                 break;
               }
               case "cue_live_rate":
