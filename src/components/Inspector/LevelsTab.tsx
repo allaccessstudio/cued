@@ -189,8 +189,12 @@ export function LevelsTab({
         onSave={(m) => onSave({ level_matrix: m, object: null } as Partial<AudioCueData>)}
         gangs={cue.level_gangs ?? []}
         onSaveGangs={(level_gangs) => onSave({ level_gangs } as Partial<AudioCueData>)}
+        trims={cue.output_trims_db ?? EMPTY_TRIMS}
+        onSaveTrims={(output_trims_db) => onSave({ output_trims_db } as Partial<AudioCueData>)}
       />
       {isAudio && <ObjectAudioPad cue={cue as AudioCueData} onSave={onSave as (p: Partial<AudioCueData>) => void} />}
     </>
   );
 }
+
+const EMPTY_TRIMS: number[] = [];

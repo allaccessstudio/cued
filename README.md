@@ -170,7 +170,7 @@ controller can't be changed.
 | `/cue/{number}/pathLoop {0/1}` · `/cue/{number}/pathSmooth {0/1}` | A Fade cue's path Loop / Smooth |
 | `/cue/{number}/name` · `number` · `armed` · `isRunning` · `duration` … (no argument) | Read a value — answered as `/reply/...` JSON |
 | `/cue/{number}/name {text}` · `number` · `notes` · `preWait {s}` · `postWait {s}` · `continueMode {0/1/2}` · `colorName {colour}` | Edit a cue |
-| `/cue/{number}/sliderLevel 0 {dB}` · `rate` · `playCount` · `infiniteLoop` · `startTime` · `endTime` · `duration` · `opacity` · `scale` · `translation` | Edit media settings (`opacity`, `rate`, `scale`, `translation` and the main `sliderLevel` also have `/live` forms) |
+| `/cue/{number}/sliderLevel {n} {dB}` (0 = main, 1+ = output faders) · `rate` · `playCount` · `infiniteLoop` · `startTime` · `endTime` · `duration` · `opacity` · `scale` · `translation` | Edit media settings (`opacity`, `rate`, `scale`, `translation` and `sliderLevel` also have `/live` forms) |
 | `/cueLists` · `/runningCues` · `/runningOrPausedCues` · `/playhead` | Read the lists, what's running, the standby cue |
 | `/thump` · `/version` | Heartbeat / version, answered as `/reply/...` JSON |
 | `/connect {passcode}` | Same passcode handshake as QLab |

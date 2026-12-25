@@ -419,7 +419,9 @@ fn is_edit_command(payload: &serde_json::Value) -> bool {
     match payload.get("command").and_then(|c| c.as_str()) {
         Some("cue_set_properties" | "cue_set_armed" | "cue_set_path_flag") => true,
         // `translation` edits the cue; `translation/live` only runs the show.
-        Some("cue_translation") => payload.get("live").and_then(|l| l.as_bool()) != Some(true),
+        Some("cue_translation" | "cue_output_trim") => {
+            payload.get("live").and_then(|l| l.as_bool()) != Some(true)
+        }
         _ => false,
     }
 }
@@ -591,6 +593,28 @@ fn uniform_scale(args: &[rosc::OscType]) -> Option<f64> {
         ((numeric_arg(y)? - x).abs() < 1e-9).then_some(())?;
     }
     (0.01..=100.0).contains(&x).then_some(x)
+}
+
+/// `sliderLevel[/live] {n} {dB}` or `sliderLevel/{n}[/live] {dB}` with
+/// n ≥ 1 → `(column n − 1, dB, live)`.  `-inf` is −60 dB (silent).
+fn output_fader(action: &str, args: &[rosc::OscType]) -> Option<(usize, f64, bool)> {
+    use rosc::OscType;
+    let (base, live) = match action.strip_suffix("/live") {
+        Some(b) => (b, true),
+        None => (action, false),
+    };
+    let rest = base.strip_prefix("sliderLevel")?;
+    let (n, db_arg) = if rest.is_empty() {
+        (numeric_arg(args.get(..1)?)?, args.get(1)?)
+    } else {
+        (rest.strip_prefix('/')?.parse::<f64>().ok()?, args.first()?)
+    };
+    (n >= 1.0 && n.fract() == 0.0 && n <= 64.0).then_some(())?;
+    let db = match db_arg {
+        OscType::String(s) if s.eq_ignore_ascii_case("-inf") => -60.0,
+        other => numeric_arg(std::slice::from_ref(other))?,
+    };
+    Some((n as usize - 1, db.clamp(-60.0, 12.0), live))
 }
 
 /// `sliderLevel/live 0 {dB}` or `sliderLevel/0/live {dB}`: the main level of
@@ -831,6 +855,13 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
             who: number.to_string(),
             property: action.to_string(),
         };
+    }
+    // QLab output faders: `sliderLevel {n} {dB}` for n ≥ 1 (0 is the main).
+    if let Some((output, db, live)) = output_fader(action, args) {
+        return OscAction::Command(serde_json::json!({
+            "command": "cue_output_trim", "cue_number": number,
+            "output": output, "value": db, "live": live,
+        }));
     }
     // `/live` variants change only the playing instance (no undo, not saved).
     if let Some(db) = live_main_level(action, args) {
@@ -1219,7 +1250,10 @@ mod tests {
             r("/cue/1/sliderLevel/0/live", vec![Float(-2.0)])["value"],
             -2.0
         );
-        assert!(r("/cue/1/sliderLevel/live", vec![Int(2), Float(-9.0)]).is_null());
+        assert_eq!(
+            r("/cue/1/sliderLevel/live", vec![Int(2), Float(-9.0)])["output"],
+            1
+        );
         let lr = r("/cue/1/rate/live", vec![Float(0.5)]);
         assert_eq!(
             (lr["command"].as_str(), lr["value"].as_f64()),
@@ -1258,9 +1292,24 @@ mod tests {
             -10.0
         );
         assert_eq!(lvl("/cue/1/sliderLevel/0", vec![S("-inf".into())]), -120.0);
-        assert!(
-            r("/cue/1/sliderLevel", vec![Int(3), Float(-6.0)]).is_null(),
-            "only the main level"
+        let o = r("/cue/1/sliderLevel", vec![Int(3), Float(-6.0)]);
+        assert_eq!(
+            (
+                o["command"].as_str(),
+                o["output"].as_u64(),
+                o["value"].as_f64(),
+                o["live"].as_bool()
+            ),
+            (Some("cue_output_trim"), Some(2), Some(-6.0), Some(false))
+        );
+        let o = r("/cue/1/sliderLevel/2/live", vec![S("-inf".into())]);
+        assert_eq!(
+            (
+                o["output"].as_u64(),
+                o["value"].as_f64(),
+                o["live"].as_bool()
+            ),
+            (Some(1), Some(-60.0), Some(true))
         );
         assert!(r("/cue/1/level", vec![Int(1), Int(2), Float(-6.0)]).is_null());
         assert_eq!(

@@ -181,7 +181,7 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
       );
 
       unlisteners.push(
-        await listen<{ command: string; cue_number?: string; seek_mode?: string; value?: number | boolean; field?: string; properties?: Record<string, unknown>; x?: number | null; y?: number | null; live?: boolean }>("osc-command", async (e) => {
+        await listen<{ command: string; cue_number?: string; seek_mode?: string; value?: number | boolean; field?: string; properties?: Record<string, unknown>; x?: number | null; y?: number | null; live?: boolean; output?: number }>("osc-command", async (e) => {
           const { command, cue_number, seek_mode } = e.payload;
           const value = typeof e.payload.value === "number" ? e.payload.value : undefined;
           try {
@@ -194,6 +194,28 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
                   const data = (await cmds.getCue(t.id)) as unknown as { pan?: number };
                   await cmds.setLiveLevel(t.id, value, data.pan ?? 0);
                 }
+                break;
+              }
+              // QLab output faders `/cue/{n}/sliderLevel {out} {dB}` (out ≥ 1).
+              case "cue_output_trim": {
+                const out = e.payload.output;
+                if (out == null || value == null) break;
+                const cmds = await import("../lib/commands");
+                let edited = false;
+                for (const t of oscCueTargets(cue_number)) {
+                  if (e.payload.live) {
+                    await cmds.setLiveOutputTrim(t.id, out, value);
+                    continue;
+                  }
+                  const data = (await cmds.getCue(t.id)) as unknown as { level_matrix?: unknown; output_trims_db?: number[] };
+                  if (data.level_matrix === undefined) continue; // not an Audio/Video cue
+                  const trims = [...(data.output_trims_db ?? [])];
+                  while (trims.length <= out) trims.push(0);
+                  trims[out] = value;
+                  await cmds.updateCue(t.id, { output_trims_db: trims } as never);
+                  edited = true;
+                }
+                if (edited) await useWorkspaceStore.getState().refreshCues();
                 break;
               }
               // QLab `/cue/{n}/translation[/x|/y][/live]` (pixels).
