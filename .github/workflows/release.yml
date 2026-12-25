@@ -32,18 +32,17 @@ name: Release
 #    Without these secrets the build still succeeds but the .app won't be notarized
 #    and Gatekeeper will block it.
 #
-# 3. Tauri updater signing (OPTIONAL for Cued until set up — see RELEASE.md):
-#    `bundle.createUpdaterArtifacts` is off and the pubkey in tauri.conf.json is
-#    still upstream Inkue's. Generate Cued's own key pair
-#    (`pnpm tauri signer generate`), put the public key in tauri.conf.json,
-#    turn createUpdaterArtifacts on, then:
-#    Set these repository secrets (Settings → Secrets → Actions):
-#      TAURI_SIGNING_PRIVATE_KEY          contents of ~/.tauri/cued.key
-#      TAURI_SIGNING_PRIVATE_KEY_PASSWORD key password (this key has none — set "")
-#    tauri-action then signs the update bundles and generates latest.json in the
-#    release automatically. The app polls
-#    https://github.com/allaccessstudio/cued/releases/latest/download/latest.json —
-#    updates go live the moment the draft release is published.
+# 3. Tauri updater signing (signed in-app updates — see RELEASE.md):
+#    The public key is in tauri.conf.json. Set these repository secrets
+#    (Settings → Secrets → Actions):
+#      TAURI_SIGNING_PRIVATE_KEY          contents of cued-updater.key
+#      TAURI_SIGNING_PRIVATE_KEY_PASSWORD its password
+#    When TAURI_SIGNING_PRIVATE_KEY is set, the build turns on
+#    `bundle.createUpdaterArtifacts` and VITE_CUED_UPDATER=on, tauri-action
+#    signs the bundles and adds latest.json, and publish requires latest.json.
+#    Without it, releases build exactly as before (unsigned; the app updates
+#    from GitHub releases with SHA256SUMS instead). The app polls
+#    https://github.com/allaccessstudio/cued/releases/latest/download/latest.json
 #
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -86,6 +85,7 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       release: ${{ steps.plan.outputs.release }}
       mac: ${{ steps.plan.outputs.mac }}
+      updater: ${{ steps.plan.outputs.updater }}
       matrix: ${{ steps.plan.outputs.matrix }}
       publish_only: ${{ steps.plan.outputs.publish_only }}
     steps:
@@ -97,12 +97,14 @@ jobs:
           PUBLISH_ONLY: ${{ inputs.publish_only }}
           # Secrets can't be used in `if:` — expose whether macOS signing is set up.
           HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+          HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           set -euo pipefail
           # macOS is built only when it can be signed: an unsigned build is
           # never attached, and waiting for a scarce macOS runner would hold
           # up the Windows and Linux release for nothing.
           echo "mac=$HAS_APPLE_SIGNING" >> "$GITHUB_OUTPUT"
+          echo "updater=$HAS_UPDATER_KEY" >> "$GITHUB_OUTPUT"
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
           import json, os
           m = [
@@ -189,6 +191,8 @@ jobs:
     env:
       # Secrets cannot be used in `if:` — expose whether macOS signing is set up.
       HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+      # Signed in-app updates once the updater key is a secret (header #3).
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
 
     steps:
       - uses: actions/checkout@v7
@@ -353,6 +357,21 @@ jobs:
           }
           "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
 
+      - name: Turn on signed updates (updater key is set)
+        if: env.HAS_UPDATER_KEY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=$(command -v python3 || command -v python)
+          "$py" - <<'PY'
+          import json
+          p = "src-tauri/tauri.conf.json"
+          conf = json.load(open(p, encoding="utf-8"))
+          conf["bundle"]["createUpdaterArtifacts"] = True
+          json.dump(conf, open(p, "w", encoding="utf-8"), indent=2)
+          PY
+          echo "VITE_CUED_UPDATER=on" >> "$GITHUB_ENV"
+
       # ── Build + publish ───────────────────────────────────────────────────────
       - name: Build and publish release (macOS signed + notarized)
         if: matrix.platform == 'macos-latest' && env.HAS_APPLE_SIGNING == 'true'
@@ -383,8 +402,8 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Updater artifact signing (header comment #3) — only used once
-          # createUpdaterArtifacts is turned back on.
+          # Updater artifact signing (header comment #3) — used when the
+          # "Turn on signed updates" step ran.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
@@ -563,6 +582,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.plan.outputs.tag }}
           MAC: ${{ needs.plan.outputs.mac }}
+          UPDATER: ${{ needs.plan.outputs.updater }}
         run: |
           set -euo pipefail
           v="${TAG#v}"
@@ -572,6 +592,10 @@ jobs:
           expected=("Cued_${v}_x64-setup.exe" "Cued_${v}_x64_en-US.msi" "Cued_${v}_amd64.deb"
                     "Cued_${v}_amd64.AppImage" "Cued-${v}-1.x86_64.rpm" SHA256SUMS.txt THIRD_PARTY_SOURCES.txt)
           if [ "$MAC" = true ]; then expected+=("Cued_${v}_universal.dmg"); fi
+          # Signed updates: the feed and a signature for each installer.
+          if [ "$UPDATER" = true ]; then
+            expected+=(latest.json "Cued_${v}_x64-setup.exe.sig" "Cued_${v}_amd64.AppImage.sig")
+          fi
           for f in "${expected[@]}"; do
             grep -qxF "$f" <<<"$assets" || { echo "::error::missing $f"; missing=1; }
           done

@@ -27,19 +27,24 @@ they are no longer a gate, so do them on the published build and fix forward.
 
 ## Self-update key (direct-download builds)
 
-The updater public key in `tauri.conf.json` is still **upstream Inkue's**, so
-no Cued release can currently be installed through the in-app updater (by
-design: nobody but the key holder can sign updates). To enable it:
+Cued's own updater public key is in `tauri.conf.json` (`plugins.updater.pubkey`).
+The private key and its password are kept off the repository; to sign
+releases, add them as the repository secrets `TAURI_SIGNING_PRIVATE_KEY`
+(the whole key file) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. When that
+secret exists the release workflow turns on `bundle.createUpdaterArtifacts`
+and `VITE_CUED_UPDATER=on` for the build, tauri-action signs the bundles and
+uploads `latest.json`, and publishing waits until `latest.json` and the
+signatures are attached. **Losing the private key means installed copies can
+no longer be updated through the signed feed** — keep it backed up. To rotate
+it, generate a new pair with `pnpm tauri signer generate`, ship a release
+that carries the new public key (signed with the old key), then switch the
+secrets.
 
-```bash
-pnpm tauri signer generate -w ~/.tauri/cued.key   # keep the private key secret
-```
-Put the printed public key in `plugins.updater.pubkey`, set
-`bundle.createUpdaterArtifacts` to `true`, add the secrets
-`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and set
-`VITE_CUED_UPDATER: "on"` in the release workflow's build env.
+A signed build checks `latest.json` first and falls back to the GitHub
+release check below when the feed is missing or has no entry for how it was
+installed (for example a `.deb` or `.rpm`).
 
-Until then Cued updates from GitHub releases instead
+Builds without the key (and the fallback above) update from GitHub releases
 (`src-tauri/src/commands/update_cmds.rs`): it asks the GitHub API for the
 latest published release, downloads the file matching how it was installed
 (AppImage, .deb, .rpm, Windows setup .exe) to Downloads, checks it against
