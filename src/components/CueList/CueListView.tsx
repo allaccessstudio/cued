@@ -13,6 +13,10 @@ import { CueTypeIcon } from "../icons/CueTypeIcon";
 import { useEffect, useRef, useState, useMemo, useCallback, Fragment } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { useViewPrefsStore } from "../../stores/viewPrefsStore";
+import { relatedCues } from "../../lib/cueOperations";
+
+const EMPTY_SET: Set<string> = new Set();
 import { CueRow } from "./CueRow";
 import { CueContextMenu, type CueContextMenuState } from "./CueContextMenu";
 import { basenameNoExt, cueTypeForPath, isMediaPath, setFileForCue } from "./cueCatalog";
@@ -270,6 +274,11 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
   const anchorCueIdRef = useRef<string | null>(null);
   const selectionEndRef = useRef<string | null>(null);
   const selectedCueSet = useMemo(() => new Set(selectedCueIds), [selectedCueIds]);
+  const highlightRelated = useViewPrefsStore((s) => s.highlightRelated);
+  const relatedSet = useMemo(
+    () => (highlightRelated && selectedCueIds.length > 0 ? relatedCues(cues, selectedCueIds) : EMPTY_SET),
+    [highlightRelated, cues, selectedCueIds],
+  );
 
   useEffect(() => { saveColumnConfig(colConfig); }, [colConfig]);
 
@@ -1179,6 +1188,7 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
               isGroupExpanded={expandedGroupIds.has(cue.id)}
               onToggleExpand={handleRowToggleExpand}
               isSelected={selectedCueSet.has(cue.id)}
+              isRelated={relatedSet.has(cue.id)}
               isAtPlayhead={playheadCueId === cue.id || innerPlayheadIds.has(cue.id)}
               isPlaylistNext={playlistNextIds.has(cue.id)}
               isDragOver={dragOverCueId === cue.id}

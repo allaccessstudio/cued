@@ -2,6 +2,8 @@
 // Set up once at the App level.
 
 import { useEffect } from "react";
+import { useOverrideStore } from "../stores/overrideStore";
+import type { OverrideState } from "../lib/types";
 import { listen } from "@tauri-apps/api/event";
 import { useWorkspaceStore } from "../stores/workspaceStore";
 import { useTransportStore } from "../stores/transportStore";
@@ -147,6 +149,12 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
         await listen("preferences-applied", async () => {
           await loadDisplayPrefs();
           await loadGeneralPrefs();
+        })
+      );
+
+      unlisteners.push(
+        await listen<OverrideState[]>("overrides-changed", (e) => {
+          useOverrideStore.getState().apply(e.payload);
         })
       );
 

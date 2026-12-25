@@ -378,6 +378,10 @@ fn listen(
             if callback_shutdown.load(Ordering::Relaxed) {
                 return;
             }
+            // MIDI input overridden off: ignore everything (triggers, MSC, MMC).
+            if !super::overrides::enabled(super::overrides::Channel::MidiIn) {
+                return;
+            }
             // Channel-voice messages, plus MMC SysEx when MMC transport is on;
             // everything else is noise here.
             let Some(&status) = message.first() else {

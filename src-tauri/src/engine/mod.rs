@@ -35,6 +35,7 @@ pub mod osc_patch;
 pub mod osc_query;
 pub mod osc_server;
 pub mod output_engine;
+pub mod overrides;
 pub mod pjlink;
 pub mod ring_command;
 pub mod sample_store;

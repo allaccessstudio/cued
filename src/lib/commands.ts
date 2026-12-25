@@ -53,6 +53,8 @@ import type {
   SyncConfig,
   SyncStatus,
   LatestRelease,
+  OverrideChannel,
+  OverrideState,
 } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -466,6 +468,11 @@ export const sendOscTest = (patchId: string, message: import("./types").OscMessa
 // ---------------------------------------------------------------------------
 
 export const openExternalUrl = (url: string) => invoke<void>("open_external_url", { url });
+
+// ── Override Controls ──
+export const getOverrides = () => invoke<OverrideState[]>("get_overrides");
+export const setOverride = (channel: OverrideChannel, enabled: boolean) =>
+  invoke<void>("set_override", { channel, enabled });
 
 // ── Updates from GitHub releases (builds without the signed updater) ──
 export const checkLatestRelease = () => invoke<LatestRelease>("check_latest_release");

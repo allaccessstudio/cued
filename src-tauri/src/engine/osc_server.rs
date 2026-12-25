@@ -441,6 +441,10 @@ fn handle_packet(
     perms: Permissions,
     replies: &mut Vec<Vec<u8>>,
 ) {
+    // OSC input overridden off: drop the packet, reply to nothing.
+    if !super::overrides::enabled(super::overrides::Channel::OscIn) {
+        return;
+    }
     match packet {
         rosc::OscPacket::Message(msg) => handle_message(msg, app_handle, perms, replies),
         rosc::OscPacket::Bundle(bundle) => {

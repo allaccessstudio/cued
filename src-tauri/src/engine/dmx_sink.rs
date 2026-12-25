@@ -214,6 +214,11 @@ impl DmxSink {
 
     /// Encode and transmit one universe frame.
     pub fn send(&self, sequence: u8, dmx: &[u8; DMX_UNIVERSE_SIZE]) -> Result<()> {
+        // Light output overridden off: nothing goes on the wire, so the rig
+        // holds (or the console takes over) until it is switched back on.
+        if !super::overrides::enabled(super::overrides::Channel::LightOut) {
+            return Ok(());
+        }
         let packet = match self.protocol {
             OutputProtocol::Sacn => encode_sacn(
                 &self.cid,
