@@ -4,6 +4,7 @@
 import { create } from "zustand";
 
 const KEY = "cued.view.highlightRelated";
+const LAYOUT_KEY = "cued.view.layout";
 
 function read(): boolean {
   try {
@@ -13,10 +14,23 @@ function read(): boolean {
   }
 }
 
+/** Main-window layout: "modern" (Standby sidebar, the default) or "classic" (Standby across the top). */
+export type Layout = "modern" | "classic";
+
+function readLayout(): Layout {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === "classic" ? "classic" : "modern";
+  } catch {
+    return "modern";
+  }
+}
+
 interface ViewPrefs {
   /** QLab's Tools → "Highlight related cues". */
   highlightRelated: boolean;
   setHighlightRelated: (on: boolean) => void;
+  layout: Layout;
+  setLayout: (layout: Layout) => void;
 }
 
 export const useViewPrefsStore = create<ViewPrefs>((set) => ({
@@ -28,5 +42,14 @@ export const useViewPrefsStore = create<ViewPrefs>((set) => ({
       /* storage unavailable: lasts this session */
     }
     set({ highlightRelated: on });
+  },
+  layout: readLayout(),
+  setLayout: (layout) => {
+    try {
+      localStorage.setItem(LAYOUT_KEY, layout);
+    } catch {
+      /* storage unavailable: lasts this session */
+    }
+    set({ layout });
   },
 }));

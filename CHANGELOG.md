@@ -3,6 +3,26 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.46 (2026-12-26)
+
+### Changed — a modern main window
+- **Standby sidebar:** GO, the cue standing by (with its notes, editable in
+  place), Stop all / Pause all, the active cues as cards with time left and a
+  progress bar (click the bar to seek, the square to stop), then the OSC /
+  Lighting / Mixer buttons and the meters — all down the left, in Edit and
+  Show Mode.
+- The add-cue toolbar has its own row under the header; the header gains a
+  wall clock and a **Panic** button (a fade like Esc; press twice quickly to
+  cut instantly).
+- New default dark palette: layered blue-black panels, the GO green as the
+  one strong accent, and blue for selection so "selected" never reads as
+  "standing by". The standby row is tinted green with an edge.
+- Cue types show as tinted pills in the list; cell text is centred against
+  them.
+- The previous dark theme is still there as **Graphite** (Preferences →
+  Display), and **View → Classic Layout** brings back the Standby panel
+  across the top.
+
 ## 1.5.45 (2026-12-26)
 
 ### Added

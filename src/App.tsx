@@ -30,6 +30,7 @@ import { OverridesBanner, OverridesPanel } from "./components/Overrides/Override
 import { useOverrideStore } from "./stores/overrideStore";
 import { RecordBanner } from "./components/CueList/RecordBanner";
 import { useViewPrefsStore } from "./stores/viewPrefsStore";
+import { PanicButton, WallClock } from "./components/Header/HeaderClock";
 import type { CollectReport, ImportReport, RecoveryInfo, CueType } from "./lib/types";
 import { QlabImportDialog } from "./components/Import/QlabImportDialog";
 import { confirmScriptCues } from "./lib/scriptTrust";
@@ -1181,6 +1182,8 @@ export default function App() {
   }, [refreshCues]);
 
   const highlightRelated = useViewPrefsStore((s) => s.highlightRelated);
+  const layout = useViewPrefsStore((s) => s.layout);
+  const setLayout = useViewPrefsStore((s) => s.setLayout);
   const setHighlightRelated = useViewPrefsStore((s) => s.setHighlightRelated);
   const overridePanelOpen = useOverrideStore((s) => s.panelOpen);
   const setOverridePanelOpen = useOverrideStore((s) => s.setPanelOpen);
@@ -1571,6 +1574,7 @@ export default function App() {
             { label: "Inspector",      checked: inspectorOpen,         onClick: () => setInspectorOpen((v) => !v) },
             { label: "Inspector on the Right", checked: inspectorDock === "right", onClick: () => setInspectorDock((d) => (d === "right" ? "bottom" : "right")) },
             { label: "Output Surface", checked: outputSurfaceVisible,  onClick: () => void handleToggleSurface() },
+            { label: "Classic Layout", checked: layout === "classic", onClick: () => setLayout(layout === "classic" ? "modern" : "classic") },
             { label: "Highlight Related Cues", checked: highlightRelated, onClick: () => setHighlightRelated(!highlightRelated) },
             { label: "Override Controls", checked: overridePanelOpen, onClick: () => setOverridePanelOpen(!overridePanelOpen) },
           ]}
@@ -1614,6 +1618,12 @@ export default function App() {
           )}
         </div>
 
+        {layout === "modern" && (
+          <>
+            <WallClock />
+            <PanicButton onDone={handleRefresh} />
+          </>
+        )}
         <SyncPill />
       </header>
 
@@ -1623,21 +1633,33 @@ export default function App() {
       <RecordBanner onRefresh={handleRefresh} />
       <OverridesPanel />
 
-      {/* Standby: GO + the cue standing by — always visible, Show Mode included */}
-      <TransportBar
-        onRefresh={handleRefresh}
-        toolbar={showMode ? null : <CueToolbar items={addCueItems} onDragStart={(t, e) => dispatchCueDrag(t, e)} />}
-      />
+      {layout === "classic" ? (
+        /* Standby: GO + the cue standing by — always visible, Show Mode included */
+        <TransportBar
+          onRefresh={handleRefresh}
+          toolbar={showMode ? null : <CueToolbar items={addCueItems} onDragStart={(t, e) => dispatchCueDrag(t, e)} />}
+        />
+      ) : (
+        !showMode && (
+          <div className="cued-toolbar-row">
+            <CueToolbar items={addCueItems} onDragStart={(t, e) => dispatchCueDrag(t, e)} />
+          </div>
+        )
+      )}
+
+      {/* Modern layout: the Standby sidebar (GO, standby, active cues) on the left */}
+      <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
+      {layout === "modern" && <TransportBar onRefresh={handleRefresh} layout="sidebar" />}
 
       {/* Main area — the inspector docks under the list (default) or at the right */}
-      <div style={{ display: "flex", flexDirection: inspectorDock === "bottom" ? "column" : "row", flex: 1, overflow: "hidden" }}>
+      <div style={{ display: "flex", flexDirection: inspectorDock === "bottom" ? "column" : "row", flex: 1, minWidth: 0, overflow: "hidden" }}>
         {showMode ? (
           <ShowModeView onRefresh={handleRefresh} />
         ) : (
           <>
             <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
               {showCueListTabs && <CueListTabs onRefresh={handleRefresh} />}
-              {showActiveCues && <ActiveCuesView />}
+              {showActiveCues && layout === "classic" && <ActiveCuesView />}
 
               {searchQuery.trim() ? (
                 <SearchResults
@@ -1753,6 +1775,7 @@ export default function App() {
             )}
           </>
         )}
+      </div>
       </div>
 
       <Footer

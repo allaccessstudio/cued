@@ -124,6 +124,57 @@ function ActiveCueRow({ cue }: { cue: CueSummary }) {
   );
 }
 
+/** Accent per cue type for the card edge (the cue's own colour wins). */
+const TYPE_ACCENT: Record<string, string> = {
+  audio: "#3b82f6", mic: "#3b82f6", video: "#a855f7", camera: "#a855f7", image: "#a855f7",
+  text: "#a855f7", light: "#eab308", fade: "#f97316", group: "#14b8a6",
+};
+
+/** One running / paused cue as a card: name, time left, progress. Sidebar layout. */
+export function ActiveCueCard({ cue }: { cue: CueSummary }) {
+  const timing = useTimingStore((s) => s.timings[cue.id]);
+  const isPaused = cue.state === "paused";
+  const own = COLOR_SWATCHES[cue.color];
+  const edge = own && own !== "transparent" ? own : TYPE_ACCENT[cue.cue_type] ?? "var(--wc-accent)";
+  const timeline = cueTimeline(cue);
+  const elapsed = timing?.action_elapsed_ms ?? 0;
+  const remaining = timing?.remaining_ms ?? (cue.duration_ms != null ? Math.max(0, cue.duration_ms - elapsed) : null);
+  return (
+    <div className="cued-active-card" data-paused={isPaused || undefined} style={{ borderLeftColor: edge }}>
+      <div className="cued-active-card-head">
+        <CueTypeIcon type={cue.cue_type} size={13} />
+        <span className="name" title={cue.name}>
+          {cue.number ? <span className="num">{cue.number}</span> : null}
+          {cue.name || "(untitled)"}
+        </span>
+        <span className="time">
+          {isPaused ? "Paused " : ""}
+          {remaining !== null ? `−${formatClock(remaining)}` : elapsed > 0 ? `+${formatClock(elapsed)}` : ""}
+        </span>
+        <button className="stop" onClick={() => stopCue(cue.id).catch(console.error)} title="Stop" aria-label={`Stop ${cue.name || "cue"}`}>
+          <span aria-hidden />
+        </button>
+      </div>
+      <div className="cued-active-card-track">
+        {timeline !== null && (
+          <ActiveCueProgress
+            cueId={cue.id}
+            timeline={timeline}
+            positionMs={timelinePosition(timeline, elapsed)}
+            seekable={cue.seekable}
+            color={isPaused ? "#fb923c" : "#22c55e"}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Running and paused cues, depth-first. */
+export function activeCuesOf(cues: CueSummary[]): CueSummary[] {
+  return flattenActive(cues);
+}
+
 export function ActiveCuesView() {
   const cues = useWorkspaceStore((s) => s.cues);
   const activeCues = flattenActive(cues);
