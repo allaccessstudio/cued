@@ -338,7 +338,17 @@ fn tick(
 
                         // Fire every cue whose trigger sits in (last_triggered_frame, abs_frame].
                         let crossed = cl.tc_triggers_crossed(abs_frame);
-                        if crossed.is_empty() {
+                        // Timecode input overridden off: the position still
+                        // tracks (no burst of cues when it comes back on),
+                        // but nothing fires.
+                        if crossed.is_empty()
+                            || !crate::engine::overrides::enabled(
+                                crate::engine::overrides::Channel::TimecodeIn,
+                            )
+                        {
+                            if !crossed.is_empty() {
+                                cl.tc_last_triggered_frame = abs_frame;
+                            }
                             continue;
                         }
                         cl.tc_last_triggered_frame = abs_frame;

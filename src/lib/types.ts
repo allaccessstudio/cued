@@ -1319,3 +1319,14 @@ export interface LatestRelease {
   page_url: string;
   asset: UpdateAsset | null;
 }
+
+/** A kind of show-control traffic Override Controls can switch off. */
+export type OverrideChannel =
+  | "midi_in" | "osc_in" | "timecode_in"
+  | "midi_out" | "network_out" | "light_out" | "timecode_out";
+
+/** One override switch: `enabled` false = that traffic is blocked. */
+export interface OverrideState {
+  channel: OverrideChannel;
+  enabled: boolean;
+}

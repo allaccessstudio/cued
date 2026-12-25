@@ -79,6 +79,8 @@ interface Props {
   gridStyle: React.CSSProperties;
   visibleDefs: ColumnDef[];
   isSelected: boolean;
+  /** Related to the selection (targets it or is its target) — Highlight Related Cues. */
+  isRelated?: boolean;
   isAtPlayhead: boolean;
   /** This cue is the child a running Playlist group plays next. */
   isPlaylistNext?: boolean;
@@ -119,6 +121,7 @@ function CueRowImpl({
   visibleDefs,
   rowHeight = 26,
   isSelected,
+  isRelated = false,
   isAtPlayhead,
   isPlaylistNext = false,
   isDragOver,
@@ -238,6 +241,8 @@ function CueRowImpl({
       : isDragOver ? "1px solid var(--wc-accent)" : "1px solid var(--wc-border)",
     boxShadow: isGroupDropTarget
       ? "inset 0 0 0 2px #22d3ee"
+      : isRelated && !isSelected
+      ? "inset 4px 0 0 var(--wc-accent), inset 0 0 0 1px var(--wc-accent)"
       : isDragOver
       ? "inset 0 0 0 1px var(--wc-accent)"
       : "none",

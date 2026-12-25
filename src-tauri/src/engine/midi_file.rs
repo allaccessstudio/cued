@@ -369,8 +369,23 @@ trait MidiSink {
     fn send(&mut self, data: &[u8]) -> Result<(), String>;
 }
 
+/// Note-off (or note-on with velocity 0), sustain/all-sound-off/all-notes-off.
+fn is_release(data: &[u8]) -> bool {
+    match data {
+        [s, _, v, ..] if s & 0xF0 == 0x90 => *v == 0,
+        [s, ..] if s & 0xF0 == 0x80 => true,
+        [s, cc, ..] if s & 0xF0 == 0xB0 => matches!(cc, 64 | 120 | 123),
+        _ => false,
+    }
+}
+
 impl MidiSink for midir::MidiOutputConnection {
     fn send(&mut self, data: &[u8]) -> Result<(), String> {
+        // MIDI output overridden off: nothing new is sent, but releases still
+        // are, so a note held when the override goes on doesn't hang.
+        if !super::overrides::enabled(super::overrides::Channel::MidiOut) && !is_release(data) {
+            return Ok(());
+        }
         midir::MidiOutputConnection::send(self, data).map_err(|e| e.to_string())
     }
 }
@@ -1113,6 +1128,17 @@ mod tests {
     struct RecordingSink {
         clock: Arc<ManualClock>,
         log: SentLog,
+    }
+
+    #[test]
+    fn releases_pass_a_midi_output_override() {
+        assert!(is_release(&[0x80, 60, 0]));
+        assert!(is_release(&[0x93, 60, 0]));
+        assert!(!is_release(&[0x93, 60, 100]));
+        assert!(is_release(&[0xB0, 123, 0]));
+        assert!(is_release(&[0xB2, 64, 0]));
+        assert!(!is_release(&[0xB0, 7, 100]));
+        assert!(!is_release(&[0xC0, 5]));
     }
 
     impl MidiSink for RecordingSink {

@@ -297,6 +297,10 @@ pub fn send_midi_messages(messages: &[MidiMessage]) {
             return;
         }
     };
+    if !crate::engine::overrides::enabled(crate::engine::overrides::Channel::MidiOut) {
+        log::warn!("MIDI Cue: not sent — MIDI output is overridden off");
+        return;
+    }
     for msg in messages {
         let ports = midi_out.ports();
         let port = ports

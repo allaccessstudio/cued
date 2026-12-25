@@ -26,6 +26,9 @@ import { CuedMark } from "./components/common/CuedMark";
 import { PreflightModal } from "./components/Preflight/PreflightModal";
 import { LogViewerModal } from "./components/Logs/LogViewerModal";
 import { HealthBanner } from "./components/Health/HealthBanner";
+import { OverridesBanner, OverridesPanel } from "./components/Overrides/OverridesPanel";
+import { useOverrideStore } from "./stores/overrideStore";
+import { useViewPrefsStore } from "./stores/viewPrefsStore";
 import type { CollectReport, ImportReport, RecoveryInfo, CueType } from "./lib/types";
 import { QlabImportDialog } from "./components/Import/QlabImportDialog";
 import { confirmScriptCues } from "./lib/scriptTrust";
@@ -1176,6 +1179,12 @@ export default function App() {
     await refreshCues();
   }, [refreshCues]);
 
+  const highlightRelated = useViewPrefsStore((s) => s.highlightRelated);
+  const setHighlightRelated = useViewPrefsStore((s) => s.setHighlightRelated);
+  const overridePanelOpen = useOverrideStore((s) => s.panelOpen);
+  const setOverridePanelOpen = useOverrideStore((s) => s.setPanelOpen);
+  useEffect(() => { void useOverrideStore.getState().load(); }, []);
+
   useKeyboardShortcuts(
     handleRefresh,
     () => void openPreferencesWindow(),
@@ -1561,6 +1570,8 @@ export default function App() {
             { label: "Inspector",      checked: inspectorOpen,         onClick: () => setInspectorOpen((v) => !v) },
             { label: "Inspector on the Right", checked: inspectorDock === "right", onClick: () => setInspectorDock((d) => (d === "right" ? "bottom" : "right")) },
             { label: "Output Surface", checked: outputSurfaceVisible,  onClick: () => void handleToggleSurface() },
+            { label: "Highlight Related Cues", checked: highlightRelated, onClick: () => setHighlightRelated(!highlightRelated) },
+            { label: "Override Controls", checked: overridePanelOpen, onClick: () => setOverridePanelOpen(!overridePanelOpen) },
           ]}
         />
         <ActionMenu onDone={handleRefresh} />
@@ -1607,6 +1618,8 @@ export default function App() {
 
       {/* Runtime health banner (device/network faults) */}
       <HealthBanner />
+      <OverridesBanner />
+      <OverridesPanel />
 
       {/* Standby: GO + the cue standing by — always visible, Show Mode included */}
       <TransportBar

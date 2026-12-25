@@ -3,6 +3,26 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.44 (2026-12-26)
+
+### Added
+- **View → Override Controls** (QLab's Override Controls window): switch
+  off MIDI input, OSC input, timecode input, MIDI output, Network output,
+  Light output or Timecode output without editing a cue — for a desk that's
+  misbehaving, or to stop Cued driving the lights during a focus. Every
+  switch is back on when Cued starts, and a banner names whatever is off,
+  with a button back to the panel.
+  - Light output off sends no DMX, so the rig holds its last look.
+  - Timecode input off still follows the clock, so nothing fires in a burst
+    when it comes back on.
+  - MIDI output off still sends note-offs and all-notes-off, so a note
+    can't hang.
+  - LTC output off sends silence, so receivers drop lock instead of
+    chasing a stale time.
+- **View → Highlight Related Cues** (QLab's Tools menu): with a cue
+  selected, the cues it acts on and the Fade / Stop / Devamp cues that act on
+  it are outlined.
+
 ## 1.5.43 (2026-12-26)
 
 ### Added (QLab 5 General settings and Tools menu)

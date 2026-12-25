@@ -86,7 +86,9 @@ fn run_fade(target: String, msg: OscMessage, control: Arc<FadeControl>) {
         let t = fade.progress(elapsed.as_millis() as u64);
         let mut m = msg.clone();
         m.args = super::osc_types::fade_args(&msg.args, &fade.end_args, t);
-        if !control.paused.load(Ordering::SeqCst) || t == 0.0 {
+        let allowed =
+            crate::engine::overrides::enabled(crate::engine::overrides::Channel::NetworkOut);
+        if allowed && (!control.paused.load(Ordering::SeqCst) || t == 0.0) {
             if let Ok(bytes) = m.to_bytes() {
                 // The log gets the fade's first and last values, not every frame.
                 if socket.send_to(&bytes, &target).is_ok() && (t == 0.0 || t >= 1.0) {
@@ -189,7 +191,15 @@ impl Cue for OscCue {
         context.emit(CueEvent::ActionStarted { cue_id: self.id });
         let control = Arc::new(FadeControl::default());
 
-        for msg in &self.messages {
+        let network_out =
+            crate::engine::overrides::enabled(crate::engine::overrides::Channel::NetworkOut);
+        if !network_out {
+            log::warn!(
+                "Network Cue {}: not sent — Network output is overridden off",
+                self.id
+            );
+        }
+        for msg in self.messages.iter().filter(|_| network_out) {
             if let Some(patch) = context.resolve_osc_patch(msg.patch_id) {
                 if msg.kind == super::osc_types::NetMessageKind::Osc && msg.fade.is_some() {
                     let (target, m, c) = (

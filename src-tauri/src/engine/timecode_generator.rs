@@ -174,7 +174,9 @@ fn mtc_gen_thread(start: TcPosition, port_name: Option<String>, stop: Arc<Atomic
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            let _ = conn.send(&[0xF1, qf_data]);
+            if super::overrides::enabled(super::overrides::Channel::TimecodeOut) {
+                let _ = conn.send(&[0xF1, qf_data]);
+            }
 
             qf_idx = (qf_idx + 1) % 8;
             tick += qf_dur;
@@ -245,6 +247,11 @@ fn ltc_gen_thread(
         }
         while prod.occupied_len() < target_occupied && prod.vacant_len() >= spf {
             enc.next_frame(&mut frame_buf);
+            // Timecode output overridden off: keep the clock running but send
+            // silence, so receivers lose lock instead of chasing stale time.
+            if !super::overrides::enabled(super::overrides::Channel::TimecodeOut) {
+                frame_buf.fill(0.0);
+            }
             for &s in &frame_buf {
                 let _ = prod.try_push(s);
             }

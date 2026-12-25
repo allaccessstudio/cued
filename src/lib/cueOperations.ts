@@ -174,6 +174,23 @@ export function targetsOfSelection(cues: CueSummary[], selected: CueId[]): CueId
   return all.filter((c) => wanted.has(c.id)).map((c) => c.id);
 }
 
+/**
+ * QLab's "Highlight related cues": the cues the selection acts on, plus the
+ * cues that act on anything selected (a Fade or Stop aimed at it), not
+ * counting the selection itself.
+ */
+export function relatedCues(cues: CueSummary[], selected: CueId[]): Set<CueId> {
+  const sel = new Set(selected);
+  const related = new Set<CueId>();
+  for (const c of flattenCues(cues)) {
+    const targets = c.target_ids ?? [];
+    if (sel.has(c.id)) targets.forEach((t) => related.add(t));
+    if (targets.some((t) => sel.has(t))) related.add(c.id);
+  }
+  sel.forEach((id) => related.delete(id));
+  return related;
+}
+
 /** Select the targets of the selected cues (QLab's "Jump to selected cues' targets"). */
 export function jumpToSelectionTargets(): boolean {
   const { cues, selectedCueIds, setSelectedCueIds, setSelectedCueId } = useWorkspaceStore.getState();

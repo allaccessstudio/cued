@@ -20,6 +20,7 @@ pub mod sync;
 
 use crate::engine::osc_query::set_osc_selection;
 use commands::link_cmds::open_external_url;
+use commands::override_cmds::{get_overrides, set_override};
 use commands::update_cmds::{check_latest_release, download_update, install_update};
 use std::sync::Arc;
 
@@ -545,6 +546,8 @@ pub fn run() {
             set_osc_selection,
             open_external_url,
             check_latest_release,
+            get_overrides,
+            set_override,
             download_update,
             install_update,
             pause_cue,
