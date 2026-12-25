@@ -5,6 +5,7 @@
 //! [`types::CueType`], and register the factory in
 //! [`registry::CueRegistry`] at startup.
 
+pub mod action_queue;
 pub mod audio_cue;
 pub mod camera_cue;
 pub mod context;

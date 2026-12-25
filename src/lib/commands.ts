@@ -469,6 +469,12 @@ export const sendOscTest = (patchId: string, message: import("./types").OscMessa
 
 export const openExternalUrl = (url: string) => invoke<void>("open_external_url", { url });
 
+// ── Record Cue Sequence ──
+export const startSequenceRecording = () => invoke<void>("start_sequence_recording");
+/** keep=true adds the replay Group and returns its id; false cancels. */
+export const stopSequenceRecording = (keep: boolean) =>
+  invoke<CueId | null>("stop_sequence_recording", { keep });
+
 // ── Override Controls ──
 export const getOverrides = () => invoke<OverrideState[]>("get_overrides");
 export const setOverride = (channel: OverrideChannel, enabled: boolean) =>

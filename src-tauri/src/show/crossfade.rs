@@ -28,7 +28,10 @@ use super::cue_list::CueList;
 /// cues it started (a crossfade's incoming cue), for the caller to report as
 /// triggered.
 pub fn on_fade_go(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId) -> Vec<CueId> {
-    let Some(spec) = cue_list.get(&fade_id).and_then(|c| c.fade_specification()) else {
+    let Some(spec) = cue_list
+        .get_recursive(&fade_id)
+        .and_then(|c| c.fade_specification())
+    else {
         return Vec::new();
     };
     match spec.crossfade_into.filter(|&into| into != fade_id) {
@@ -37,7 +40,7 @@ pub fn on_fade_go(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId) -> V
             Vec::new()
         }
         Some(incoming_cue) => {
-            if let Some(fade) = cue_list.get_mut(&fade_id) {
+            if let Some(fade) = cue_list.get_mut_recursive(&fade_id) {
                 fade.set_crossfade(FadeCrossfade::Pending {
                     incoming_cue,
                     incoming_started: false,
@@ -51,12 +54,19 @@ pub fn on_fade_go(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId) -> V
 /// Push every running Fade Cue whose crossfade is still being set up one step
 /// further.  Returns the cues started on the way.
 pub fn advance_pending(cue_list: &mut CueList, ctx: &CueContext) -> Vec<CueId> {
-    let pending: Vec<CueId> = cue_list
-        .cues
-        .iter()
-        .filter(|c| c.is_running() && c.pending_crossfade().is_some())
-        .map(|c| c.id())
-        .collect();
+    // Fades inside Groups crossfade too, so look through the whole tree.
+    fn collect(cues: &[Box<dyn crate::cue::traits::Cue>], out: &mut Vec<CueId>) {
+        for c in cues {
+            if c.is_running() && c.pending_crossfade().is_some() {
+                out.push(c.id());
+            }
+            if let Some(children) = c.child_cues() {
+                collect(children, out);
+            }
+        }
+    }
+    let mut pending: Vec<CueId> = Vec::new();
+    collect(&cue_list.cues, &mut pending);
     pending
         .into_iter()
         .flat_map(|fade_id| advance(cue_list, ctx, fade_id))
@@ -66,7 +76,7 @@ pub fn advance_pending(cue_list: &mut CueList, ctx: &CueContext) -> Vec<CueId> {
 /// One step of setting up a crossfade: start the incoming cue, wait for its
 /// picture, link the dissolve — or give up and fade the plain way.
 fn advance(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId) -> Vec<CueId> {
-    let Some(fade) = cue_list.get(&fade_id) else {
+    let Some(fade) = cue_list.get_recursive(&fade_id) else {
         return Vec::new();
     };
     // The Fade's own pre-wait comes first.
@@ -99,7 +109,7 @@ fn advance(cue_list: &mut CueList, ctx: &CueContext, fade_id: CueId) -> Vec<CueI
                 return give_up(cue_list, ctx, fade_id, &spec);
             }
             started.push(incoming_cue);
-            if let Some(fade) = cue_list.get_mut(&fade_id) {
+            if let Some(fade) = cue_list.get_mut_recursive(&fade_id) {
                 fade.set_crossfade(FadeCrossfade::Pending {
                     incoming_cue,
                     incoming_started: true,
@@ -180,7 +190,7 @@ fn link(
     let mut not_plain = dissolved.clone();
     not_plain.push(incoming_cue);
     set_plain_fade(cue_list, ctx, fade_id, spec, &not_plain);
-    if let Some(fade) = cue_list.get_mut(&fade_id) {
+    if let Some(fade) = cue_list.get_mut_recursive(&fade_id) {
         fade.set_crossfade(FadeCrossfade::Linked(CrossfadeLinked {
             incoming_cue,
             incoming_voice,
@@ -202,7 +212,7 @@ fn give_up(
 ) -> Vec<CueId> {
     let incoming: Vec<CueId> = spec.crossfade_into.into_iter().collect();
     set_plain_fade(cue_list, ctx, fade_id, spec, &incoming);
-    if let Some(fade) = cue_list.get_mut(&fade_id) {
+    if let Some(fade) = cue_list.get_mut_recursive(&fade_id) {
         fade.set_crossfade(FadeCrossfade::None);
     }
     Vec::new()
@@ -242,7 +252,7 @@ fn set_plain_fade(
         .map(|alpha| 1.0 - alpha as f32 / 255.0)
         .unwrap_or_else(|| spec.target_gain_linear.clamp(0.0, 1.0));
 
-    if let Some(fade) = cue_list.get_mut(&fade_id) {
+    if let Some(fade) = cue_list.get_mut_recursive(&fade_id) {
         fade.set_fade_voices(audio, visual, visual_target_opacity);
     }
 }

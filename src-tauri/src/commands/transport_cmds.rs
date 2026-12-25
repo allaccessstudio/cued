@@ -125,6 +125,66 @@ fn cue_label(number: &str, name: &str) -> String {
 /// loading it is skipped (with a `transport-notice` event explaining why) so
 /// the command always returns instantly.
 /// Video Cues stream directly from disk and are never skipped.
+/// Record Cue Sequence: start recording GOs.
+#[tauri::command]
+pub fn start_sequence_recording(app_handle: tauri::AppHandle) {
+    crate::show::recorder::start();
+    log::info!("Record Cue Sequence: recording");
+    let _ = app_handle.emit(
+        "sequence-recording",
+        serde_json::json!({ "recording": true, "count": 0 }),
+    );
+}
+
+/// Record Cue Sequence: stop. With `keep`, add a Group that replays the
+/// recorded GOs to the end of the active cue list and return its id.
+#[tauri::command]
+pub fn stop_sequence_recording(
+    keep: bool,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<Option<String>, String> {
+    let group = crate::show::recorder::stop(keep);
+    let _ = app_handle.emit(
+        "sequence-recording",
+        serde_json::json!({ "recording": false, "count": null }),
+    );
+    use crate::cue::traits::Cue;
+    let Some(mut group) = group else {
+        return Ok(None);
+    };
+    super::undo_cmds::push_current_snapshot(&state)?;
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let list = ws.active_cue_list_mut().ok_or("No active cue list")?;
+    group.set_number(list.new_cue_number());
+    let id = group.id();
+    list.push(Box::new(group));
+    ws.mark_modified();
+    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    log::info!("Record Cue Sequence: added group {id}");
+    Ok(Some(id.to_string()))
+}
+
+/// Record Cue Sequence: note a GO that fired `fired` and tell the UI.
+pub(crate) fn note_recorded_go(
+    fired: crate::cue::types::CueId,
+    cue_list: &crate::show::cue_list::CueList,
+    app_handle: &tauri::AppHandle,
+) {
+    use crate::show::recorder;
+    if !recorder::is_recording() {
+        return;
+    }
+    let number = cue_list
+        .get_recursive(&fired)
+        .and_then(|c| c.number().map(str::to_string));
+    recorder::note_go(fired, number);
+    let _ = app_handle.emit(
+        "sequence-recording",
+        serde_json::json!({ "recording": true, "count": recorder::count() }),
+    );
+}
+
 #[tauri::command]
 pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
     // A backup following its main runs the main's GOs, not its own.
@@ -203,6 +263,7 @@ pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<()
 
     let result = transport.go(cue_list).map_err(|e| e.to_string())?;
     if let Some(&fired) = result.triggered.first() {
+        note_recorded_go(fired, cue_list, &app_handle);
         crate::sync::publish(crate::sync::protocol::TransportEvent::GoCue {
             list_id: cue_list.id,
             cue_id: fired,

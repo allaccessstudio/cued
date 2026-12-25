@@ -99,6 +99,13 @@ Apple's `NSKeyedArchiver`. Keep the trademark disclaimer in About.
   top-level completion detector does not descend into groups; a Group reaps its own
   finished children in `tick()`, and the event loop reaps group children whose *voice*
   completed (`reap_voice_completed_children`). Leaf audio cues never self-complete.
+- **Acting cues work anywhere, through the action queue.** Fade, Stop, Devamp
+  and Command cues (Start, Goto…) act on other cues, which needs the cue list.
+  Their `go()` (or `tick()`, once a Pre-Wait has elapsed — `acts_later()`)
+  queues them in `cue::action_queue`; the transport acts at once for the cue a
+  GO lands on (`Transport::run_actions`, then `forget`), and the event loop
+  drains the rest each tick — those a Group started. Never execute these
+  specs only in `Transport::go`: that was why they did nothing inside Groups.
 - **State changes outside the normal completion flow must still notify the UI.** The
   frontend only updates a cue's state from `cue-state-changed`; any code that
   stops/resets cues out-of-band (e.g. Fade "Stop at End") must emit it (+ a

@@ -423,6 +423,7 @@ impl Cue for FadeCue {
     }
 
     fn go(&mut self, _context: &CueContext) -> Result<()> {
+        super::action_queue::push(self.id);
         self.auto_continue_fired = false;
         self.elapsed_before_pause = Duration::ZERO;
         self.action_elapsed_before_pause = Duration::ZERO;

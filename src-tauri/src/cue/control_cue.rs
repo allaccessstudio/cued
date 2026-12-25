@@ -213,11 +213,33 @@ impl Cue for ControlCue {
     }
 
     fn go(&mut self, _context: &CueContext) -> Result<()> {
-        // The action itself is executed by the transport, which owns the cue
-        // list and the playhead; the cue completes as soon as it has been read.
-        self.state = CueState::Completed;
+        // The action itself is carried out by the show layer, which owns the
+        // cue list (see `action_queue`). With a Pre-Wait the cue runs until it
+        // has elapsed, then acts in `tick`.
         self.started_at = Some(Instant::now());
+        if self.pre_wait.is_zero() {
+            super::action_queue::push(self.id);
+            self.state = CueState::Completed;
+        } else {
+            self.state = CueState::Running;
+        }
         Ok(())
+    }
+
+    fn tick(&mut self, _context: &CueContext) -> Result<()> {
+        let due = self.state == CueState::Running
+            && self
+                .started_at
+                .is_some_and(|t| t.elapsed() >= self.pre_wait);
+        if due {
+            super::action_queue::push(self.id);
+            self.state = CueState::Completed;
+        }
+        Ok(())
+    }
+
+    fn acts_later(&self) -> bool {
+        self.state == CueState::Running
     }
 
     fn stop(&mut self, _context: &CueContext) -> Result<()> {

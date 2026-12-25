@@ -3,6 +3,7 @@
 
 import { useEffect } from "react";
 import { useOverrideStore } from "../stores/overrideStore";
+import { useRecordStore } from "../stores/recordStore";
 import type { OverrideState } from "../lib/types";
 import { listen } from "@tauri-apps/api/event";
 import { useWorkspaceStore } from "../stores/workspaceStore";
@@ -152,6 +153,11 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
         })
       );
 
+      unlisteners.push(
+        await listen<{ recording: boolean; count: number | null }>("sequence-recording", (e) => {
+          useRecordStore.getState().apply(e.payload.recording, e.payload.count);
+        })
+      );
       unlisteners.push(
         await listen<OverrideState[]>("overrides-changed", (e) => {
           useOverrideStore.getState().apply(e.payload);

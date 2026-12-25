@@ -2,6 +2,9 @@
 // rather than on the current selection (those live in the Edit menu).
 
 import { useState } from "react";
+import { useRecordStore } from "../../stores/recordStore";
+import { finishRecording } from "./RecordBanner";
+import { startSequenceRecording } from "../../lib/commands";
 
 import {
   clearAllCueNumbers,
@@ -20,6 +23,7 @@ export function ActionMenu({ onDone }: { onDone: () => void }) {
   const [renumberOpen, setRenumberOpen] = useState(false);
   const selectionCount = useWorkspaceStore((s) => s.selectedCueIds.length);
   const hasSelection = useWorkspaceStore((s) => s.selectedCueId !== null);
+  const recording = useRecordStore((s) => s.recording);
   const hasTargets = useWorkspaceStore(
     (s) => targetsOfSelection(s.cues, s.selectedCueIds).length > 0,
   );
@@ -34,6 +38,9 @@ export function ActionMenu({ onDone }: { onDone: () => void }) {
     { type: "separator" },
     { type: "item", label: "Set Playhead to Selected", disabled: !hasSelection,
       onClick: () => void movePlayheadToSelection(onDone) },
+    recording
+      ? { type: "item", label: "Finish Recording Cue Sequence", onClick: () => { void finishRecording(true, onDone); } }
+      : { type: "item", label: "Record Cue Sequence", onClick: () => { void startSequenceRecording().catch(console.error); onDone(); } },
     { type: "item", label: "Jump to Selected Cues' Targets", disabled: !hasTargets,
       onClick: () => { jumpToSelectionTargets(); onDone(); } },
   ];
