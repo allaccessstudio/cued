@@ -227,6 +227,36 @@ pub struct GeneralPreferences {
     /// is then an explicit action (Action → Renumber All Cues).
     #[serde(default)]
     pub auto_renumber_on_reorder: bool,
+
+    /// QLab's "Require a key up before re-arming GO": holding the GO key
+    /// fires one GO, not one per key repeat.
+    #[serde(default = "default_true")]
+    pub go_requires_key_up: bool,
+
+    /// Cue number to start when the workspace opens (empty/None = none).
+    #[serde(default)]
+    pub start_cue_on_open: Option<String>,
+
+    /// Cue number to start just before the workspace closes.
+    #[serde(default)]
+    pub start_cue_on_close: Option<String>,
+
+    /// Give new cues a number (QLab's "Auto-number new cues").
+    #[serde(default = "default_true")]
+    pub auto_number_new_cues: bool,
+
+    /// Step from the highest cue number when auto-numbering new cues.
+    #[serde(default = "GeneralPreferences::default_auto_number_increment")]
+    pub auto_number_increment: f64,
+
+    /// QLab's "Lock playhead to selection": clicking a cue moves the
+    /// Playhead to it (on, as Cued always did). Off: clicking only selects.
+    #[serde(default = "default_true")]
+    pub lock_playhead_to_selection: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl GeneralPreferences {
@@ -235,6 +265,9 @@ impl GeneralPreferences {
     }
     fn default_auto_scroll_to_playhead() -> bool {
         true
+    }
+    fn default_auto_number_increment() -> f64 {
+        1.0
     }
 }
 
@@ -246,6 +279,12 @@ impl Default for GeneralPreferences {
             auto_scroll_to_playhead: Self::default_auto_scroll_to_playhead(),
             cue_row_height: CueRowHeight::default(),
             auto_renumber_on_reorder: false,
+            go_requires_key_up: true,
+            start_cue_on_open: None,
+            start_cue_on_close: None,
+            auto_number_new_cues: true,
+            auto_number_increment: Self::default_auto_number_increment(),
+            lock_playhead_to_selection: true,
         }
     }
 }

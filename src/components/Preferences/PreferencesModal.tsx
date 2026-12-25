@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { jsonEqual } from "../../lib/structuralShare";
 import type { AppPreferences, AudioPreferences, CueColorStyle, DeviceInfo, DisplayPreferences, GeneralPreferences, MachineAudioConfig, OscReceiveConfig, ScreenInfo, TimerPosition, VideoOutputInfo } from "../../lib/types";
@@ -419,6 +419,53 @@ function GeneralContent({ prefs, onChange }: {
           />
           <span style={{ fontSize: 11, color: "var(--wc-text-faint)" }}>ms (0 = disabled)</span>
         </Row>
+        <Row label="Require Key Up Before Next GO">
+          <input
+            type="checkbox"
+            checked={prefs.go_requires_key_up ?? true}
+            onChange={(e) => onChange({ ...prefs, go_requires_key_up: e.target.checked })}
+            style={{ accentColor: "var(--wc-accent)", width: 14, height: 14 }}
+          />
+          <span style={{ fontSize: 11, color: "var(--wc-text-faint)" }}>
+            Holding the space bar fires one GO.
+          </span>
+        </Row>
+        <Row label="Lock Playhead to Selection">
+          <input
+            type="checkbox"
+            checked={prefs.lock_playhead_to_selection ?? true}
+            onChange={(e) => onChange({ ...prefs, lock_playhead_to_selection: e.target.checked })}
+            style={{ accentColor: "var(--wc-accent)", width: 14, height: 14 }}
+          />
+          <span style={{ fontSize: 11, color: "var(--wc-text-faint)" }}>
+            Clicking a cue moves the Playhead to it. Turn off to look at and edit cues without moving it.
+          </span>
+        </Row>
+      </Section>
+      <Section title="Workspace">
+        <Row label="When Workspace Opens, Start Cue">
+          <input
+            type="text"
+            placeholder="Cue number"
+            aria-label="Cue to start when the workspace opens"
+            style={{ ...inputStyle, width: 90 }}
+            value={prefs.start_cue_on_open ?? ""}
+            onChange={(e) => onChange({ ...prefs, start_cue_on_open: e.target.value.trim() === "" ? null : e.target.value })}
+          />
+        </Row>
+        <Row label="Before Workspace Closes, Start Cue">
+          <input
+            type="text"
+            placeholder="Cue number"
+            aria-label="Cue to start before the workspace closes"
+            style={{ ...inputStyle, width: 90 }}
+            value={prefs.start_cue_on_close ?? ""}
+            onChange={(e) => onChange({ ...prefs, start_cue_on_close: e.target.value.trim() === "" ? null : e.target.value })}
+          />
+          <span style={{ fontSize: 11, color: "var(--wc-text-faint)" }}>
+            For example a cue that sends lights or a desk to a safe state.
+          </span>
+        </Row>
       </Section>
       <Section title="Cue List">
         <Row label="Confirm Before Delete">
@@ -435,6 +482,25 @@ function GeneralContent({ prefs, onChange }: {
             checked={prefs.auto_scroll_to_playhead}
             onChange={(e) => onChange({ ...prefs, auto_scroll_to_playhead: e.target.checked })}
             style={{ accentColor: "var(--wc-accent)", width: 14, height: 14 }}
+          />
+        </Row>
+        <Row label="Auto-Number New Cues">
+          <input
+            type="checkbox"
+            checked={prefs.auto_number_new_cues ?? true}
+            onChange={(e) => onChange({ ...prefs, auto_number_new_cues: e.target.checked })}
+            style={{ accentColor: "var(--wc-accent)", width: 14, height: 14 }}
+          />
+          <span style={{ fontSize: 11, color: "var(--wc-text-faint)" }}>with increment</span>
+          <DragNumber min={0.01} max={1000} step={0.5}
+            aria-label="Auto-number increment"
+            disabled={!(prefs.auto_number_new_cues ?? true)}
+            style={{ ...inputStyle, width: 70 }}
+            value={prefs.auto_number_increment ?? 1}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v) && v > 0) onChange({ ...prefs, auto_number_increment: v });
+            }}
           />
         </Row>
         <Row label="Auto-Renumber on Reorder">
@@ -1130,6 +1196,14 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
   }, []);
 
   useEffect(() => { loadInitial(); }, [loadInitial]);
+
+  // Preferences belong to the workspace. When another show is opened (or a
+  // new one started) reload them, so this window never shows — or Applies —
+  // the previous show's settings. Unapplied edits belonged to that show too.
+  useEffect(() => {
+    const un = listen("workspace-replaced", () => loadInitial()).catch(() => () => {});
+    return () => { void un.then((u) => u()); };
+  }, [loadInitial]);
 
   // In standalone mode: apply theme preview to this window's document as the
   // user changes the theme selector so the preferences panel itself repaints.

@@ -1087,6 +1087,18 @@ export interface GeneralPreferences {
   /** When true, reordering cues rewrites all numbers to position; when false
    * (default), numbers are stable and resequencing is an explicit action. */
   auto_renumber_on_reorder: boolean;
+  /** Holding the GO key fires one GO, not one per key repeat (QLab: "Require a key up before re-arming GO"). */
+  go_requires_key_up: boolean;
+  /** Cue number started when the workspace opens; null/empty = none. */
+  start_cue_on_open: string | null;
+  /** Cue number started just before the workspace closes; null/empty = none. */
+  start_cue_on_close: string | null;
+  /** Number new cues automatically (QLab: "Auto-number new cues"). */
+  auto_number_new_cues: boolean;
+  /** Step from the highest cue number for a new cue. */
+  auto_number_increment: number;
+  /** Clicking a cue moves the Playhead to it (QLab: "Lock playhead to selection"); on by default. */
+  lock_playhead_to_selection: boolean;
 }
 
 export const DEFAULT_GENERAL_PREFS: GeneralPreferences = {
@@ -1095,6 +1107,12 @@ export const DEFAULT_GENERAL_PREFS: GeneralPreferences = {
   auto_scroll_to_playhead: true,
   cue_row_height: "normal",
   auto_renumber_on_reorder: false,
+  go_requires_key_up: true,
+  start_cue_on_open: null,
+  start_cue_on_close: null,
+  auto_number_new_cues: true,
+  auto_number_increment: 1,
+  lock_playhead_to_selection: true,
 };
 
 export type TimerPosition = "center" | "top_left" | "top_right" | "bottom_left" | "bottom_right";

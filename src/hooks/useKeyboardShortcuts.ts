@@ -114,6 +114,8 @@ export function useKeyboardShortcuts(
         case " ": {
           // Space → GO (with double-GO protection)
           e.preventDefault();
+          // A held key auto-repeats; with "Require key up" only the first press GOes.
+          if (e.repeat && (generalPrefs.go_requires_key_up ?? true)) break;
           const now = Date.now();
           const protection = generalPrefs.double_go_protection_ms;
           if (protection > 0 && now - lastGoRef.current < protection) break;

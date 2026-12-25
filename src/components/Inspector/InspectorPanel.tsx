@@ -134,6 +134,15 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCue?.id, reloadToken]);
 
+  // Renumbering or clearing numbers from the Action menu changes a cue's
+  // number behind the Inspector's back: take the list's number so the
+  // Inspector never shows — or saves back — the old one. (Only the number:
+  // a full re-fetch would steal focus from the field being typed in.)
+  const listNumber = selectedCue?.number ?? null;
+  useEffect(() => {
+    setCueData((d) => (d && (d.number ?? null) !== listNumber ? { ...d, number: listNumber } : d));
+  }, [listNumber]);
+
   if (!selectedCue || !cueData) {
     return (
       <div

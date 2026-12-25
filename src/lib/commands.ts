@@ -98,6 +98,12 @@ export const renumberCues = () =>
 /** Resequence only `ids`, in list order, from `start` stepping by `increment`. */
 export const renumberSelectedCues = (ids: CueId[], start: number, increment: number) =>
   invoke<void>("renumber_selected_cues", { ids, start, increment });
+/** Clear the numbers of just these cues (QLab's "Delete numbers of selected cues"). */
+export const clearSelectedCueNumbers = (ids: CueId[]) =>
+  invoke<void>("clear_selected_cue_numbers", { ids });
+/** The cue General preferences start when the workspace opens / before it closes. */
+export const workspaceHookCue = (open: boolean) =>
+  invoke<CueId | null>("workspace_hook_cue", { open });
 export const clearCueNumbers = () =>
   invoke<void>("clear_cue_numbers");
 

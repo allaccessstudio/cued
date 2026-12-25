@@ -150,6 +150,15 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
         })
       );
 
+      // Preferences live in the workspace: another show opened (or a new one
+      // started) brings its own — GO protection, row height, display, etc.
+      unlisteners.push(
+        await listen("workspace-replaced", async () => {
+          await loadDisplayPrefs();
+          await loadGeneralPrefs();
+        })
+      );
+
       unlisteners.push(
         await listen<OutputKeyEvent>("output-keydown", (e) => {
           // Keys pressed while the output window has focus — replay them into

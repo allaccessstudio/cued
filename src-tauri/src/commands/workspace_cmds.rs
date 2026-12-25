@@ -62,6 +62,7 @@ pub fn new_workspace(
     // Starting clean — retire any load-skip banner from the previous show.
     crate::health::clear("workspace-load-skips");
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    let _ = app_handle.emit("workspace-replaced", serde_json::json!({}));
     Ok(())
 }
 
@@ -173,6 +174,9 @@ pub(crate) fn install_workspace(
     }
 
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    // A different show is now loaded: windows holding its settings (the
+    // Preferences window) must reload rather than apply the old show's.
+    let _ = app_handle.emit("workspace-replaced", serde_json::json!({}));
 
     // Background media preload. A show can hold dozens of audio cues (a 58-cue
     // QLab import melted the machine): spawning one decode thread per cue was a

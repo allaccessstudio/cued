@@ -188,6 +188,10 @@ pub struct CueList {
     /// numbers untouched; when `true`, they resequence via [`renumber_all`].
     /// Kept in sync by the workspace whenever preferences load or change.
     pub auto_renumber: bool,
+    /// Runtime mirror of the "Auto-number new cues" preference (not
+    /// persisted): the step a new cue's number takes from the highest
+    /// top-level number, or `None` to leave new cues unnumbered.
+    pub new_cue_increment: Option<f64>,
     /// Auto-Continue / Auto-Follow GOs waiting out a cue's post-wait after
     /// the cue itself has finished (runtime, not persisted): cue → when the
     /// list should GO. Kept on the list so Stop All and stopping the cue
@@ -226,6 +230,7 @@ impl CueList {
             wallclock_last_checked: None,
             pending_continues: HashMap::new(),
             auto_renumber: false,
+            new_cue_increment: Some(1.0),
         }
     }
 
@@ -434,6 +439,63 @@ impl CueList {
             .max()
             .unwrap_or(0);
         (max + 1).to_string()
+    }
+
+    /// The number a newly created cue gets (QLab's "Auto-number new cues with
+    /// increment"): the highest numeric top-level number plus the increment,
+    /// stepped on until it is free; `None` when auto-numbering is off.
+    pub fn new_cue_number(&self) -> Option<String> {
+        let step = self
+            .new_cue_increment
+            .filter(|s| s.is_finite() && *s > 0.0)?;
+        let max = self
+            .cues
+            .iter()
+            .filter_map(|c| c.number().and_then(|n| n.trim().parse::<f64>().ok()))
+            .filter(|n| n.is_finite())
+            .fold(0.0_f64, f64::max);
+        let mut next = max + step;
+        // Round away float noise (0.1 + 0.2) to the precision shown.
+        let mut number = format_cue_number((next * 1e6).round() / 1e6);
+        let mut guard = 0;
+        while number_in_use(&self.cues, &number) && guard < 10_000 {
+            next += step;
+            number = format_cue_number((next * 1e6).round() / 1e6);
+            guard += 1;
+        }
+        Some(number)
+    }
+
+    /// Clear the numbers of just the cues in `ids`, anywhere in the list
+    /// (QLab's "Delete numbers of selected cues").
+    pub fn clear_numbers_of(&mut self, ids: &[CueId]) {
+        fn walk(cues: &mut [Box<dyn Cue>], ids: &[CueId]) {
+            for cue in cues.iter_mut() {
+                if ids.contains(&cue.id()) {
+                    cue.set_number(None);
+                }
+                if let Some(children) = cue.child_cues_mut() {
+                    walk(children, ids);
+                }
+            }
+        }
+        walk(&mut self.cues, ids);
+    }
+
+    /// The first cue (depth-first, display order) whose number is `number`.
+    pub fn find_by_number(&self, number: &str) -> Option<&dyn Cue> {
+        fn walk<'a>(cues: &'a [Box<dyn Cue>], number: &str) -> Option<&'a dyn Cue> {
+            for cue in cues {
+                if cue.number() == Some(number) {
+                    return Some(cue.as_ref());
+                }
+                if let Some(found) = cue.child_cues().and_then(|c| walk(c, number)) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        walk(&self.cues, number.trim())
     }
 
     /// Make `cue`'s number unique in this list before it is inserted — QLab
@@ -1086,6 +1148,7 @@ impl CueList {
             wallclock_last_checked: None,
             pending_continues: HashMap::new(),
             auto_renumber: false,
+            new_cue_increment: Some(1.0),
         })
     }
 }
@@ -1233,6 +1296,39 @@ mod tests {
             vec![Some("1".into()), Some("1.5".into()), Some("2".into())],
             "a whole number must read as \"2\", never \"2.0\"",
         );
+    }
+
+    #[test]
+    fn new_cues_step_from_the_highest_number_by_the_increment() {
+        let mut list = CueList::new("Main");
+        assert_eq!(list.new_cue_number().as_deref(), Some("1"));
+        list.push(numbered_memo(Some("10")));
+        list.push(numbered_memo(Some("2.5")));
+        list.push(numbered_memo(Some("Intro")));
+        assert_eq!(list.new_cue_number().as_deref(), Some("11"));
+        list.new_cue_increment = Some(0.1);
+        assert_eq!(list.new_cue_number().as_deref(), Some("10.1"));
+        list.new_cue_increment = Some(10.0);
+        list.push(numbered_memo(Some("20")));
+        assert_eq!(list.new_cue_number().as_deref(), Some("30"));
+        list.new_cue_increment = None;
+        assert_eq!(list.new_cue_number(), None, "auto-number off");
+    }
+
+    #[test]
+    fn numbers_of_selected_cues_are_cleared_and_found() {
+        let mut list = CueList::new("Main");
+        list.push(numbered_memo(Some("1")));
+        list.push(numbered_memo(Some("2")));
+        list.push(numbered_memo(Some("3")));
+        let two = list.cues[1].id();
+        assert_eq!(list.find_by_number(" 2 ").map(|c| c.id()), Some(two));
+        list.clear_numbers_of(&[two]);
+        assert_eq!(
+            numbers(&list),
+            vec![Some("1".into()), None, Some("3".into())]
+        );
+        assert!(list.find_by_number("2").is_none());
     }
 
     #[test]

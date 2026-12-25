@@ -191,7 +191,7 @@ fn contains_cue(cue: &dyn Cue, id: &Uuid) -> bool {
 /// auto-renumber is off, resequenced by the list otherwise.
 fn insert_new_cue(cue_list: &mut CueList, mut cue: Box<dyn Cue>, position: usize) {
     if !cue_list.auto_renumber {
-        cue.set_number(Some(cue_list.next_available_number()));
+        cue.set_number(cue_list.new_cue_number());
     }
     if position >= cue_list.cues.len() {
         cue_list.push(cue);

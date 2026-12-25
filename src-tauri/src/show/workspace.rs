@@ -482,9 +482,27 @@ impl Workspace {
     /// the preference; structural mutations then read the already-synced flag.
     pub fn sync_auto_renumber(&mut self) {
         let auto = self.preferences.general.auto_renumber_on_reorder;
+        let g = &self.preferences.general;
+        let increment = g.auto_number_new_cues.then_some(g.auto_number_increment);
         for cl in &mut self.cue_lists {
             cl.auto_renumber = auto;
+            cl.new_cue_increment = increment;
         }
+    }
+
+    /// The cue to start when this workspace opens (`open = true`) or before
+    /// it closes, by cue number, searched in every cue list in order.
+    pub fn hook_cue(&self, open: bool) -> Option<crate::cue::types::CueId> {
+        let g = &self.preferences.general;
+        let number = if open {
+            &g.start_cue_on_open
+        } else {
+            &g.start_cue_on_close
+        };
+        let number = number.as_deref().map(str::trim).filter(|n| !n.is_empty())?;
+        self.cue_lists
+            .iter()
+            .find_map(|l| l.find_by_number(number).map(|c| c.id()))
     }
 
     /// The active cue list, identified by `active_cue_list_id`.
@@ -965,6 +983,33 @@ impl Workspace {
 
 #[cfg(test)]
 mod template_tests {
+    #[test]
+    fn open_and_close_cues_are_found_by_number_in_any_list() {
+        use crate::cue::traits::Cue;
+        let memo = |n: &str| {
+            let mut m = crate::cue::memo_cue::MemoCue::new();
+            m.set_number(Some(n.to_string()));
+            Box::new(m) as Box<dyn Cue>
+        };
+        let mut ws = Workspace::new("Show");
+        ws.cue_lists[0].push(memo("1"));
+        let mut second = crate::show::cue_list::CueList::new("Pre-show");
+        second.push(memo("90"));
+        let ninety = second.cues[0].id();
+        ws.cue_lists.push(second);
+        assert_eq!(ws.hook_cue(true), None, "unset");
+        ws.preferences.general.start_cue_on_open = Some(" 90 ".into());
+        ws.preferences.general.start_cue_on_close = Some("".into());
+        assert_eq!(ws.hook_cue(true), Some(ninety));
+        assert_eq!(ws.hook_cue(false), None, "blank is unset");
+        ws.preferences.general.start_cue_on_close = Some("404".into());
+        assert_eq!(ws.hook_cue(false), None, "no such cue");
+        // Older workspaces without the new settings load with QLab's defaults.
+        let g: crate::preferences::GeneralPreferences = serde_json::from_str("{}").unwrap();
+        assert!(g.go_requires_key_up && g.auto_number_new_cues && g.lock_playhead_to_selection);
+        assert_eq!(g.auto_number_increment, 1.0);
+    }
+
     #[test]
     fn workspace_dates_written_by_older_versions_still_load() {
         // chrono (up to 1.5.33) wrote RFC 3339 with `Z`, nanoseconds when

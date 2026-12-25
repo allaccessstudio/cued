@@ -18,7 +18,7 @@ import { TransportBar } from "./components/Transport/TransportBar";
 import { useTauriEvents } from "./hooks/useTauriEvents";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useWorkspaceStore } from "./stores/workspaceStore";
-import { addCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, newWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery } from "./lib/commands";
+import { addCue, goCue, workspaceHookCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, newWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery } from "./lib/commands";
 import { AboutDialog } from "./components/About/AboutDialog";
 import { UpdateDialog } from "./components/Update/UpdateDialog";
 import { CAN_CHECK_FOR_UPDATES, useUpdateStore } from "./stores/updateStore";
@@ -760,6 +760,22 @@ function findCueRecursive(cues: CueSummary[], id: string | null): CueSummary | u
  *  Uses the Web Animations API so it needs no React state or re-render and
  *  plays in the button's own accent color (via the brightness boost). */
 
+/**
+ * Start the cue General preferences name for when the workspace opens
+ * (`open`) or before it closes. Closing waits briefly so a cue that sends
+ * OSC / MIDI / DMX (desk to safe state) gets its messages out first.
+ */
+async function runWorkspaceHookCue(open: boolean): Promise<void> {
+  try {
+    const id = await workspaceHookCue(open);
+    if (!id) return;
+    await goCue(id);
+    if (!open) await new Promise((r) => setTimeout(r, 500));
+  } catch (e) {
+    console.error(open ? "Start-on-open cue failed:" : "Before-close cue failed:", e);
+  }
+}
+
 export default function App() {
   const { refreshCues, refreshWorkspaceInfo, refreshValidation, refreshHealth, brokenCueIds, loadGeneralPrefs, loadDisplayPrefs, displayPrefs, workspaceInfo, selectedCueId, selectedCueIds, cues, cueLists, activeCueListId } =
     useWorkspaceStore();
@@ -977,16 +993,21 @@ export default function App() {
     await confirmScriptCues(path);
     setRecentFiles(pushRecentFile(path));
     setSearchQuery("");
+    // General → "When workspace opens, start cue".
+    await runWorkspaceHookCue(true);
   }, []);
 
   /** Run `action` now, or — if the current workspace has unsaved edits —
    *  prompt to save/discard/cancel first. `action` replaces or discards the
    *  current show, so it must never run silently past unsaved work. */
   const guardUnsaved = useCallback((action: () => void) => {
+    // General → "Before workspace closes, start cue" runs once the close is
+    // certain (after any save prompt), just before the show is replaced.
+    const closeThen = () => void runWorkspaceHookCue(false).then(action);
     if (useWorkspaceStore.getState().workspaceInfo?.is_modified) {
-      setPendingUnsavedAction(() => action);
+      setPendingUnsavedAction(() => closeThen);
     } else {
-      action();
+      closeThen();
     }
   }, []);
 
@@ -1106,12 +1127,18 @@ export default function App() {
 
     win.onCloseRequested((event) => {
       const isModified = useWorkspaceStore.getState().workspaceInfo?.is_modified;
+      const hasCloseCue = !!useWorkspaceStore.getState().generalPrefs.start_cue_on_close?.trim();
+      // destroy() force-closes without re-triggering onCloseRequested.
+      const closeNow = () =>
+        void runWorkspaceHookCue(false).finally(() => void getCurrentWindow().destroy());
       if (isModified) {
         event.preventDefault();
-        // destroy() force-closes without re-triggering onCloseRequested.
-        setPendingUnsavedAction(() => () => void getCurrentWindow().destroy());
+        setPendingUnsavedAction(() => closeNow);
+      } else if (hasCloseCue) {
+        event.preventDefault();
+        closeNow();
       }
-      // Not modified → close proceeds normally.
+      // Not modified and no close cue → close proceeds normally.
     }).then((u) => { unlisten = u; });
 
     return () => unlisten?.();
