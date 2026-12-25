@@ -9,11 +9,16 @@ import { OscMonitor } from "../Osc/OscMonitor";
 import { LightingPanel } from "../Lighting/LightingPanel";
 import { TcStatusIndicator } from "../Timecode/TcStatusIndicator";
 import { reportTransportError } from "../../stores/noticeStore";
+import { ActiveCueCard, activeCuesOf } from "../ActiveCues/ActiveCuesView";
 
 interface Props {
   onRefresh: () => void;
-  /** Second masthead row (the cue toolbar); hidden in Show Mode. */
+  /** Second masthead row (the cue toolbar); hidden in Show Mode. Top layout only. */
   toolbar?: React.ReactNode;
+  /** "top": the classic masthead across the window. "sidebar": the modern
+   *  layout's left column — GO, the standby card, Stop / Pause, the active
+   *  cues as cards, then monitors and meters. */
+  layout?: "top" | "sidebar";
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +207,7 @@ function VolumeRow({
 
 const OSC_ACTIVITY_MS = 300;
 
-export function TransportBar({ onRefresh, toolbar }: Props) {
+export function TransportBar({ onRefresh, toolbar, layout = "top" }: Props) {
   const { cues, playheadCueId } = useWorkspaceStore();
   const nextCue = playheadCueId ? flattenCues(cues).find((c) => c.id === playheadCueId) : undefined;
   const { masterPeakL, masterPeakR, oscActivityAt } = useTransportStore();
@@ -320,6 +325,119 @@ export function TransportBar({ onRefresh, toolbar }: Props) {
     }
     onRefresh();
   };
+
+  const goClick = async () => { await go().catch((e) => reportTransportError("GO", e)); onRefresh(); };
+  const stopClick = async () => { await stopAll().catch((e) => reportTransportError("Stop all", e)); onRefresh(); };
+  const stopDrag = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    document.dispatchEvent(
+      new CustomEvent("cued:cue-drag-start", {
+        detail: { cueType: "stop", startX: e.clientX, startY: e.clientY },
+      }),
+    );
+  };
+  const pauseLabel = hasRunning ? "Pause all" : hasPaused ? "Resume all" : "Pause all";
+  const monitors = (
+    <div style={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
+      <TcStatusIndicator />
+      <button
+        className="cued-quick"
+        aria-pressed={oscMonitorOpen}
+        title="OSC monitor — the light flashes when a message arrives"
+        onClick={() => setOscMonitorOpen((v) => !v)}
+      >
+        <span
+          className="dot"
+          aria-hidden
+          style={{ background: oscActive ? "#4ade80" : "var(--wc-border-strong)", transition: "background 0.1s" }}
+        />
+        OSC
+      </button>
+      <button
+        className="cued-quick"
+        aria-pressed={lightingOpen}
+        title="Lighting: DMX levels over sACN / Art-Net"
+        onClick={() => setLightingOpen((v) => !v)}
+      >
+        Lighting
+      </button>
+      <button
+        className="cued-quick"
+        title="Mixer: a fader and meter for each output patch (opens a window)"
+        onClick={() => void openMixerWindow().catch(console.error)}
+      >
+        Mixer
+      </button>
+    </div>
+  );
+  const meters = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+      <TickRow />
+      <MeterRow label="L" fillPct={meterL.fill} holdPct={meterL.hold} />
+      <MeterRow label="R" fillPct={meterR.fill} holdPct={meterR.hold} />
+      <VolumeRow valueDb={volumeDb} onChange={handleVolumeChange} />
+    </div>
+  );
+
+  if (layout === "sidebar") {
+    const active = activeCuesOf(cues);
+    return (
+      <aside className="cued-sidebar" aria-label="Standby">
+        <button className="cued-go cued-go-big" onClick={goClick} title="GO (Space)">
+          GO
+          <span className="hint">Space</span>
+        </button>
+
+        <section className="cued-card">
+          <div className="cued-card-label">Next in standby</div>
+          {nextCue ? (
+            <>
+              <div className="cued-sidebar-standby" title={nextCue.name}>
+                {nextCue.number ? <span className="num">{nextCue.number}</span> : null}
+                <span className="name">{nextCue.name || "Untitled cue"}</span>
+              </div>
+              <StandbyNotes cueId={nextCue.id} notes={nextCue.notes ?? ""} onSaved={onRefresh} />
+            </>
+          ) : (
+            <div className="cued-sidebar-standby">
+              <span className="name faint">{cues.length === 0 ? "Add a cue to get started" : "End of the cue list"}</span>
+            </div>
+          )}
+        </section>
+
+        <div className="cued-sidebar-actions">
+          <button className="cued-stop" onMouseDown={stopDrag} onClick={stopClick}
+            title="Stop all (Escape) — drag into the list to insert a Stop cue">
+            Stop all
+          </button>
+          <button className="cued-pause" onClick={handlePauseToggle} disabled={pauseDisabled}
+            title="Pause all running cues / resume all paused cues">
+            {pauseLabel}
+          </button>
+        </div>
+
+        <section className="cued-sidebar-active">
+          <div className="cued-card-label">
+            Active cues <span className="count">{active.length}</span>
+          </div>
+          <div className="cued-sidebar-active-list">
+            {active.length === 0 ? (
+              <div className="cued-sidebar-empty">Nothing running</div>
+            ) : (
+              active.map((c) => <ActiveCueCard key={c.id} cue={c} />)
+            )}
+          </div>
+        </section>
+
+        <div className="cued-sidebar-foot">
+          {monitors}
+          {meters}
+        </div>
+        {oscMonitorOpen && <OscMonitor onClose={() => setOscMonitorOpen(false)} />}
+        {lightingOpen && <LightingPanel onClose={() => setLightingOpen(false)} />}
+      </aside>
+    );
+  }
 
   // Standby panel (top of the workspace): GO, the cue it will fire with its
   // notes, what is running, then Stop / Pause, the monitors and the meters.

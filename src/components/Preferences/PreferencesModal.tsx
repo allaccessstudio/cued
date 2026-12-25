@@ -895,7 +895,8 @@ function PersonalizationContent({
             value={theme.theme}
             onChange={(e) => onThemeChange({ ...theme, theme: e.target.value as typeof theme.theme })}
           >
-            <option value="dark">Dark</option>
+            <option value="dark">Dark (Modern)</option>
+            <option value="graphite">Graphite</option>
             <option value="navy">Navy</option>
             <option value="light">Light (Warm Cream)</option>
             <option value="system">System (follow OS)</option>

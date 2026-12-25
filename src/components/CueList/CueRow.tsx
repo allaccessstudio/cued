@@ -216,9 +216,10 @@ function CueRowImpl({
 
   let bg = fullRowTint ?? "transparent";
   if (isDragOver)      bg = "var(--wc-bg-drag-over)";
-  else if (isSelected) bg = "var(--wc-accent-dim)";
+  else if (isSelected) bg = "var(--wc-select-bg, var(--wc-accent-dim))";
   else if (isRunning)  bg = "var(--wc-bg-running)";
   else if (isPaused)   bg = "var(--wc-bg-paused)";
+  else if (isAtPlayhead && !fullRowTint) bg = "var(--wc-standby-bg, transparent)";
 
   // Solid background for sticky-right cells (must be opaque to cover scrolled content).
   const stickyBg = isRunning  ? "var(--wc-bg-running)"
@@ -243,6 +244,10 @@ function CueRowImpl({
       ? "inset 0 0 0 2px #22d3ee"
       : isRelated && !isSelected
       ? "inset 4px 0 0 var(--wc-accent), inset 0 0 0 1px var(--wc-accent)"
+      : isSelected
+      ? "inset 3px 0 0 var(--wc-select-edge, transparent)"
+      : isAtPlayhead && !isRunning
+      ? "inset 3px 0 0 var(--wc-accent)"
       : isDragOver
       ? "inset 0 0 0 1px var(--wc-accent)"
       : "none",
@@ -406,7 +411,12 @@ function CueRowImpl({
       case "type":
         return (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%" }} title={cue.cue_type.replace("_", " ")}>
-            <CueTypeIcon type={cue.cue_type} color={isDisabled ? "var(--wc-text-faint)" : CUE_TYPE_COLORS[cue.cue_type]} />
+            <span
+              className="cued-type-pill"
+              style={{ background: isDisabled ? "transparent" : hexToRgba(CUE_TYPE_COLORS[cue.cue_type] ?? "#888888", 0.18) }}
+            >
+              <CueTypeIcon type={cue.cue_type} color={isDisabled ? "var(--wc-text-faint)" : CUE_TYPE_COLORS[cue.cue_type]} />
+            </span>
           </div>
         );
 
@@ -512,6 +522,7 @@ function CueRowImpl({
       {visibleDefs.map((col) => (
         <div
           key={col.id}
+          className="cued-cell"
           style={col.stickyRight ? {
             position: "sticky",
             right: 0,

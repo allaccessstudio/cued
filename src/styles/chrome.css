@@ -2,7 +2,7 @@
    Uses the theme tokens from index.html; adds alert colors per theme so
    warnings stay readable on the light theme too. */
 
-:root, :root[data-theme="dark"], :root[data-theme="navy"] {
+:root, :root[data-theme="dark"], :root[data-theme="graphite"], :root[data-theme="navy"] {
   --wc-warn-bg: rgba(251, 191, 36, 0.10);
   --wc-warn-fg: #fcd34d;
   --wc-error-bg: rgba(239, 68, 68, 0.12);
@@ -200,7 +200,7 @@ button.cued-standby-notes:hover { border-color: var(--wc-border-strong); }
 .cued-inspector-columns .cued-media-thumb img { max-height: 110px !important; }
 
 /* Native controls (scrollbars, date/number inputs) follow the theme. */
-:root, :root[data-theme="dark"], :root[data-theme="navy"] { color-scheme: dark; }
+:root, :root[data-theme="dark"], :root[data-theme="graphite"], :root[data-theme="navy"] { color-scheme: dark; }
 :root[data-theme="light"] { color-scheme: light; }
 
 /* ── Masthead toolbar (row 2 of the standby panel) ───────────────────── */
@@ -281,3 +281,125 @@ button.cued-standby-notes:hover { border-color: var(--wc-border-strong); }
 .cued-audition-error { background: color-mix(in srgb, #ef4444 18%, transparent); border-color: color-mix(in srgb, #ef4444 50%, transparent); white-space: normal; }
 @keyframes cued-audition-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .cued-audition-dot { animation: none; } }
+
+/* ── Modern layout ─────────────────────────────────────────────────────
+   Standby sidebar on the left (GO, the cue standing by, Stop / Pause, the
+   active cues as cards, monitors and meters), the add-cue toolbar as its own
+   row under the header, a wall clock and Panic in the header. */
+.cued-toolbar-row {
+  flex-shrink: 0; background: var(--wc-bg-surface); border-bottom: 1px solid var(--wc-border);
+}
+.cued-toolbar-row .cued-toolbar { padding: 6px 12px; }
+
+.cued-clock {
+  font-family: var(--wc-font-mono, monospace); font-size: 13px; font-variant-numeric: tabular-nums;
+  color: var(--wc-text-secondary); background: var(--wc-bg-app);
+  border: 1px solid var(--wc-border); border-radius: 6px; padding: 4px 9px; flex-shrink: 0;
+}
+.cued-panic {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  height: 28px; padding: 0 12px; border-radius: 6px; cursor: pointer;
+  font: inherit; font-size: 12px; font-weight: 600;
+  background: rgba(239, 68, 68, 0.14); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35);
+}
+.cued-panic:hover { background: #dc2626; color: #fff; border-color: #dc2626; }
+.cued-panic kbd {
+  font: inherit; font-size: 10px; opacity: 0.8;
+  border: 1px solid currentColor; border-radius: 4px; padding: 0 4px;
+}
+.cued-panic:focus-visible { outline: 2px solid var(--wc-accent); outline-offset: 2px; }
+:root[data-theme="light"] .cued-panic { color: #b91c1c; }
+
+.cued-sidebar {
+  width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px;
+  padding: 14px; overflow: hidden;
+  background: var(--wc-bg-surface); border-right: 1px solid var(--wc-border);
+}
+.cued-go-big {
+  width: 100%; min-height: 92px; border-radius: 12px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-size: 30px; font-weight: 800; letter-spacing: 0.08em;
+  background: var(--wc-accent); color: var(--wc-accent-fg);
+  box-shadow: 0 4px 20px rgba(34, 197, 94, 0.25);
+  transition: transform 0.08s ease, background 0.15s ease;
+}
+.cued-go-big:hover { background: var(--wc-accent-hover); }
+.cued-go-big:active { transform: scale(0.985); }
+.cued-go-big .hint { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; opacity: 0.75; }
+@media (prefers-reduced-motion: reduce) { .cued-go-big { transition: none; } .cued-go-big:active { transform: none; } }
+
+.cued-card {
+  background: var(--wc-bg-elevated, var(--wc-bg-hover)); border: 1px solid var(--wc-border);
+  border-radius: var(--wc-radius, 8px); padding: 12px; flex-shrink: 0; min-width: 0;
+}
+.cued-card-label {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 600; color: var(--wc-text-muted); margin-bottom: 6px;
+}
+.cued-card-label .count {
+  font-size: 10px; font-weight: 700; line-height: 15px; padding: 0 6px; border-radius: 8px;
+  background: var(--wc-bg-hover); color: var(--wc-text-secondary);
+}
+.cued-sidebar-standby { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-bottom: 2px; }
+.cued-sidebar-standby .num {
+  font-family: var(--wc-font-mono, monospace); font-size: 14px; font-weight: 600;
+  color: var(--wc-text-secondary); flex-shrink: 0;
+}
+.cued-sidebar-standby .name {
+  font-size: 17px; font-weight: 600; color: var(--wc-text-bright); line-height: 1.25;
+  overflow: hidden; text-overflow: ellipsis; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.cued-sidebar-standby .name.faint { color: var(--wc-text-muted); font-weight: 400; font-size: 14px; }
+.cued-card .cued-standby-notes { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; line-height: 1.4; font-size: 12.5px; }
+.cued-card .cued-standby-notes-edit { width: 100%; max-width: none; margin-left: 0; }
+
+.cued-sidebar-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex-shrink: 0; }
+.cued-sidebar-actions .cued-stop, .cued-sidebar-actions .cued-pause { width: 100%; }
+
+.cued-sidebar-active { flex: 1; min-height: 60px; display: flex; flex-direction: column; overflow: hidden; }
+.cued-sidebar-active-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
+.cued-sidebar-empty { font-size: 12px; color: var(--wc-text-faint); padding: 6px 2px; }
+.cued-active-card {
+  position: relative; background: var(--wc-bg-app); border-radius: 5px;
+  border-left: 3px solid var(--wc-accent); padding: 7px 8px 9px 9px; font-size: 12px; flex-shrink: 0;
+}
+.cued-active-card[data-paused] { background: var(--wc-bg-paused); }
+.cued-active-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cued-active-card-head .name {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--wc-text); font-weight: 500;
+}
+.cued-active-card-head .name .num { font-family: var(--wc-font-mono, monospace); color: var(--wc-text-secondary); margin-right: 6px; font-weight: 400; }
+.cued-active-card-head .time {
+  flex-shrink: 0; font-family: var(--wc-font-mono, monospace); font-size: 11.5px;
+  color: var(--wc-text-secondary); font-variant-numeric: tabular-nums;
+}
+.cued-active-card[data-paused] .time { color: #fb923c; }
+.cued-active-card-head .stop {
+  flex-shrink: 0; width: 18px; height: 18px; display: grid; place-items: center; padding: 0;
+  border-radius: 4px; cursor: pointer; position: relative; z-index: 3;
+  background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35);
+}
+.cued-active-card-head .stop span { width: 6px; height: 6px; border-radius: 1px; background: #ef4444; }
+.cued-active-card-track {
+  position: absolute; left: 9px; right: 8px; bottom: 3px; height: 4px;
+  border-radius: 2px; background: var(--wc-bg-elevated, var(--wc-bg-hover));
+}
+
+.cued-sidebar-foot {
+  flex-shrink: 0; display: flex; flex-direction: column; gap: 8px;
+  padding-top: 10px; border-top: 1px solid var(--wc-border);
+}
+.cued-sidebar-foot > div:last-child { transform-origin: left; }
+@media (max-width: 900px) { .cued-sidebar { width: 240px; } }
+
+/* Cue list rows (modern palette): the type icon sits in a tinted pill, the
+   standby row is tinted green with an edge, and selection is blue. */
+.cued-type-pill {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px;
+}
+/* Every cell centres its content vertically, so text lines up with the type
+   pill whatever the row height. */
+.cued-cell { display: flex; align-items: center; }
+.cued-cell > * { flex: 1 1 auto; min-width: 0; }
