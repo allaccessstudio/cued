@@ -40,6 +40,7 @@ export function BasicsTab({
         <Grid2>
           <MiniField label="Cue #">
             <input
+              key={cue.number ?? ""}
               style={inputStyle}
               defaultValue={cue.number ?? ""}
               onBlur={(e) => onSave({ number: e.target.value || null })}

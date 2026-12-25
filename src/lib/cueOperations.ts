@@ -16,6 +16,7 @@ import { planBatch } from "./batchEdit";
 import {
   addTargetingCue,
   clearCueNumbers,
+  clearSelectedCueNumbers,
   copyCue,
   duplicateCue,
   getCue,
@@ -33,6 +34,8 @@ import {
   updateCues,
 } from "./commands";
 import { useWorkspaceStore } from "../stores/workspaceStore";
+import { flattenCues } from "./cueTree";
+import type { CueId, CueSummary } from "./types";
 
 type Refresh = () => void;
 
@@ -149,6 +152,36 @@ export async function renumberSelection(start: number, increment: number, onRefr
   if (selectedCueIds.length === 0) return;
   await renumberSelectedCues(selectedCueIds, start, increment).catch(console.error);
   onRefresh();
+}
+
+/** QLab's "Delete numbers of selected cues". */
+export async function clearSelectionNumbers(onRefresh: Refresh) {
+  const { selectedCueIds } = useWorkspaceStore.getState();
+  if (selectedCueIds.length === 0) return;
+  await clearSelectedCueNumbers(selectedCueIds).catch(console.error);
+  onRefresh();
+}
+
+/**
+ * The cues the selected Fade / Stop / Devamp / Start-type cues act on, in
+ * list order — what QLab's "Jump to selected cues' targets" selects.
+ */
+export function targetsOfSelection(cues: CueSummary[], selected: CueId[]): CueId[] {
+  const all = flattenCues(cues);
+  const wanted = new Set(
+    all.filter((c) => selected.includes(c.id)).flatMap((c) => c.target_ids ?? []),
+  );
+  return all.filter((c) => wanted.has(c.id)).map((c) => c.id);
+}
+
+/** Select the targets of the selected cues (QLab's "Jump to selected cues' targets"). */
+export function jumpToSelectionTargets(): boolean {
+  const { cues, selectedCueIds, setSelectedCueIds, setSelectedCueId } = useWorkspaceStore.getState();
+  const targets = targetsOfSelection(cues, selectedCueIds);
+  if (targets.length === 0) return false;
+  setSelectedCueIds(targets);
+  setSelectedCueId(targets[0]);
+  return true;
 }
 
 export async function clearAllCueNumbers(onRefresh: Refresh) {

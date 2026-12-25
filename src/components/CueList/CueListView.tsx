@@ -998,8 +998,12 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
         setSelectedCueIds([id]);
         // Park the Playhead on this exact cue (backend routes a child of a
         // Sequential group to its ancestor group). Optimistically reflect it.
-        setPlayheadCueId(parentGroupId ?? id);
-        setPlayhead(id).catch(console.error);
+        // General → "Lock Playhead to Selection" off: clicking only selects,
+        // so cues can be looked at and edited without moving the Playhead.
+        if (useWorkspaceStore.getState().generalPrefs.lock_playhead_to_selection ?? true) {
+          setPlayheadCueId(parentGroupId ?? id);
+          setPlayhead(id).catch(console.error);
+        }
         anchorCueIdRef.current = id;
         selectionEndRef.current = id;
       }

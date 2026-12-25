@@ -3,6 +3,33 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.43 (2026-12-26)
+
+### Added (QLab 5 General settings and Tools menu)
+- **Preferences → General**, saved with the workspace like QLab's:
+  - **Require Key Up Before Next GO** (on): holding the space bar fires one
+    GO instead of one per key repeat.
+  - **When Workspace Opens, Start Cue** / **Before Workspace Closes, Start
+    Cue**: a cue number, searched in every cue list. The close cue runs when
+    you open another workspace, start a new one or quit, after any save
+    prompt, with half a second for its OSC / MIDI / DMX to go out.
+  - **Auto-Number New Cues with increment** (on, 1): a new cue takes the
+    highest number plus the increment (10 → 20, 1 → 1.1 with 0.1); off
+    leaves new cues unnumbered.
+  - **Lock Playhead to Selection** (on, as before): turn it off to click and
+    edit cues without moving the Playhead.
+- **Action → Delete Numbers of Selected Cues** and **Action → Jump to
+  Selected Cues' Targets** (selects what the selected Fade / Stop / Devamp
+  cues act on).
+
+### Fixed
+- The Preferences window and the main window kept the previous workspace's
+  settings after you opened another workspace or started a new one, so
+  Apply could write the old show's settings into the new one. They now
+  reload whenever the workspace changes.
+- The Inspector kept showing a cue's old number after Renumber or Clear
+  Numbers from the Action menu (and could save it back).
+
 ## 1.5.42 (2026-12-25)
 
 ### Changed

@@ -319,7 +319,7 @@ pub fn add_cue(
     // With auto-renumber off, push/insert won't number the new cue — assign the
     // next free number so it isn't blank (auto-renumber on: the resequence does it).
     if !cue_list.auto_renumber {
-        cue.set_number(Some(cue_list.next_available_number()));
+        cue.set_number(cue_list.new_cue_number());
     }
 
     if position < 0 || position as usize >= cue_list.cues.len() {
@@ -489,6 +489,41 @@ pub fn clear_cue_numbers(
     cue_list.clear_all_numbers();
     let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
     Ok(())
+}
+
+/// Clear the numbers of the given cues only (QLab's "Delete numbers of
+/// selected cues").
+#[tauri::command]
+pub fn clear_selected_cue_numbers(
+    ids: Vec<String>,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<(), String> {
+    let parsed: Vec<Uuid> = ids
+        .iter()
+        .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
+        .collect::<Result<_, _>>()?;
+    if parsed.is_empty() {
+        return Ok(());
+    }
+    super::undo_cmds::push_current_snapshot(&state)?;
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    ws.mark_modified();
+    let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
+    cue_list.clear_numbers_of(&parsed);
+    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    Ok(())
+}
+
+/// The cue to start when the workspace opens (`open`) or before it closes,
+/// from General preferences — `None` when unset or no cue has that number.
+#[tauri::command]
+pub fn workspace_hook_cue(
+    open: bool,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    Ok(ws.hook_cue(open).map(|id| id.to_string()))
 }
 
 /// Duplicate a cue (creates a copy with a new ID, inserted immediately after).

@@ -37,6 +37,8 @@ pub fn add_cue_list(
     let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
     let mut new_list = CueList::new(&name);
     new_list.auto_renumber = ws.preferences.general.auto_renumber_on_reorder;
+    let g = &ws.preferences.general;
+    new_list.new_cue_increment = g.auto_number_new_cues.then_some(g.auto_number_increment);
     let new_id = new_list.id;
     ws.cue_lists.push(new_list);
     ws.active_cue_list_id = new_id;

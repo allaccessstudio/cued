@@ -52,7 +52,7 @@ pub async fn import_powerpoint(
     let n = built.len();
     for mut cue in built {
         if !list.auto_renumber {
-            cue.set_number(Some(list.next_available_number()));
+            cue.set_number(list.new_cue_number());
         }
         list.push(cue);
     }
