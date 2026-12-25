@@ -3,6 +3,14 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.42 (2026-12-25)
+
+### Changed
+- First release signed with Cued's updater key: from this version, Cued
+  installs updates through the signed updater and checks each download's
+  signature before installing (falling back to the GitHub checksum update
+  where the signed feed doesn't cover how Cued was installed).
+
 ## 1.5.41 (2026-12-25)
 
 ### Changed
