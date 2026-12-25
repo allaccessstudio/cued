@@ -3,6 +3,23 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.45 (2026-12-26)
+
+### Added
+- **Action → Record Cue Sequence** (QLab's Tools menu): run the show with GO
+  — from the GO button, the keyboard, OSC, MIDI or a hotkey — and Cued notes
+  each GO's cue and timing. **Finish** (in the red banner, or the Action menu)
+  adds a Group of Start Cues with Pre-Waits matching your timing, so one GO
+  replays the sequence; **Cancel** throws it away. Cues your GOs chained by
+  Auto-Continue / Auto-Follow chain again on replay.
+
+### Fixed
+- Stop, Devamp, Fade and Command cues (Start, Pause, Resume, Load, Reset,
+  Goto, Arm, Disarm, Target) did nothing inside a Group — they only acted
+  when a GO landed on them directly. They now act wherever they are started.
+- Stop, Devamp and Command cues ignored their Pre-Wait and acted at once.
+  They now wait it out (showing as running), as Fade cues already did.
+
 ## 1.5.44 (2026-12-26)
 
 ### Added

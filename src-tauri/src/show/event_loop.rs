@@ -903,6 +903,9 @@ fn tick(
             );
             let mut transport = Transport::new(context);
             if let Ok(result) = transport.go(cl) {
+                if let Some(&fired) = result.triggered.first() {
+                    crate::commands::transport_cmds::note_recorded_go(fired, cl, handle);
+                }
                 all_go_triggered.extend(result.triggered);
                 all_go_stopped.extend(result.stopped);
             }
@@ -942,6 +945,37 @@ fn tick(
                 all_go_stopped.extend(result.stopped);
             }
         }
+    }
+
+    // 9c. Acting cues (Fade, Stop, Devamp, Start, Goto…) that a Group started
+    //     — at once or after a Pre-Wait — queued themselves in their go();
+    //     carry out what they do to other cues here, with the list in hand.
+    for acting_id in crate::cue::action_queue::take_all() {
+        let Some(cl) = ws
+            .cue_lists
+            .iter_mut()
+            .find(|cl| cl.get_recursive(&acting_id).is_some())
+        else {
+            continue;
+        };
+        let context = make_context(
+            audio_engine,
+            output_engine,
+            dmx_engine,
+            stop_fade_ms,
+            ws_patches.clone(),
+            ws_default_patch,
+            ws_osc_patches.clone(),
+            ws_fixtures.clone(),
+            ws_fixture_groups.clone(),
+            ws_input_patches.clone(),
+            ws_buffer_size,
+        );
+        let mut transport = Transport::new(context);
+        let outcome = transport.run_actions(cl, acting_id);
+        all_go_triggered.extend(outcome.commanded);
+        all_go_triggered.extend(outcome.crossfade_started);
+        all_go_stopped.extend(outcome.stopped);
     }
 
     // Capture final playhead for the GO event (active list only, matching QLab).

@@ -19,6 +19,17 @@ use super::cue_list::CueList;
 /// chain (e.g. Goto routing back into itself) spinning forever.
 const MAX_CHAIN_STEPS: u32 = 1000;
 
+/// What `Transport::run_actions` did, for the UI to refresh.
+#[derive(Debug, Default)]
+pub struct ActionOutcome {
+    /// Cues a Stop Cue stopped.
+    pub stopped: Vec<CueId>,
+    /// Cues a Command cue acted on.
+    pub commanded: Vec<CueId>,
+    /// Cues a crossfading Fade Cue started.
+    pub crossfade_started: Vec<CueId>,
+}
+
 /// Result returned by [`Transport::go`].
 pub struct GoResult {
     /// IDs of all cues triggered by this GO (including chained Auto-Continue /
@@ -42,6 +53,159 @@ impl Transport {
     // -----------------------------------------------------------------------
     // GO
     // -----------------------------------------------------------------------
+
+    /// Carry out what an acting cue does to other cues — a Fade Cue taking
+    /// its targets' voices (or starting a crossfade), Devamp, Stop and the
+    /// Command cues (Start, Pause, Resume, Load, Reset, Goto, Arm, Disarm,
+    /// Target). `cue_id` may be anywhere in the list, inside a Group too.
+    /// Called by GO for the cue it fires, and by the event loop for acting
+    /// cues a Group started (see `cue::action_queue`).
+    pub fn run_actions(&mut self, cue_list: &mut CueList, cue_id: CueId) -> ActionOutcome {
+        let mut stopped: Vec<CueId> = Vec::new();
+        // Fade Cues: hand them their targets' voices — and start the cue a
+        // crossfade dissolves into, which the UI must see as triggered.
+        let crossfade_started = if cue_list
+            .get_recursive(&cue_id)
+            .is_some_and(|c| c.fade_specification().is_some())
+        {
+            super::crossfade::on_fade_go(cue_list, &self.context, cue_id)
+        } else {
+            Vec::new()
+        };
+
+        // Devamp Cues: release the current slice loop on every target voice.
+        // The engines act at the next slice boundary, so ordering with
+        // Auto-Follow below is not timing-sensitive.
+        let devamp_spec = cue_list
+            .get_recursive(&cue_id)
+            .and_then(|c| c.devamp_specification());
+        if let Some((stop_at_end, target_ids)) = devamp_spec {
+            for target_id in &target_ids {
+                let Some(target) = cue_list.get_recursive(target_id) else {
+                    continue;
+                };
+                if target.is_visual() {
+                    // Video: devamp the mpv slice plan and the paired audio
+                    // voice together so picture and sound release in step.
+                    let Some(voice) = target.playing_voice_id() else {
+                        continue;
+                    };
+                    self.context.output_engine.devamp_voice(voice, stop_at_end);
+                    if let Some(aid) = self.context.output_engine.video_audio_voice(voice) {
+                        let _ = self.context.audio_engine.devamp_voice(aid, stop_at_end);
+                    }
+                } else {
+                    // Audio / Group — devamp every audio voice the target owns.
+                    for vid in target.all_voice_ids() {
+                        let _ = self.context.audio_engine.devamp_voice(vid, stop_at_end);
+                    }
+                }
+            }
+        }
+
+        // Execute the stop action declared by Stop Cues **before** evaluating
+        // Auto-Follow, so the chained cue is not immediately killed.
+        let stop_spec = cue_list
+            .get_recursive(&cue_id)
+            .and_then(|c| c.stop_specification());
+        if let Some((hard, target_ids)) = stop_spec {
+            let ids_to_stop: Vec<CueId> = if target_ids.is_empty() {
+                // Empty = stop all running/paused cues (except the Stop Cue itself).
+                cue_list
+                    .cues
+                    .iter()
+                    .filter(|c| (c.is_running() || c.is_paused()) && c.id() != cue_id)
+                    .map(|c| c.id())
+                    .collect()
+            } else {
+                target_ids
+                    .iter()
+                    .copied()
+                    .filter(|&tid| tid != cue_id)
+                    .collect()
+            };
+            for id in &ids_to_stop {
+                if let Some(c) = cue_list.get_mut_recursive(id) {
+                    if hard {
+                        let _ = c.hard_stop(&self.context);
+                    } else {
+                        let _ = c.stop(&self.context);
+                    }
+                }
+            }
+            stopped.extend(ids_to_stop);
+        }
+
+        // Command cues (Start, Pause, Resume, Load, Reset, Goto, Arm, Disarm)
+        // act on other cues, so the transport — which owns the cue list and the
+        // playhead — carries them out. Like the stop action above, this runs
+        // before Auto-Follow is evaluated.
+        let control_spec = cue_list
+            .get_recursive(&cue_id)
+            .and_then(|c| c.control_specification());
+        let mut commanded: Vec<CueId> = Vec::new();
+        // A Target cue's new target is read up front: the loop below holds
+        // the target cue mutably, so the commanding cue can't be read there.
+        let retarget = cue_list
+            .get_recursive(&cue_id)
+            .and_then(|c| c.retarget_specification());
+        if let Some((action, target_ids)) = control_spec {
+            // Never let a Command cue address itself: a Start targeting itself
+            // would recurse, and the rest are meaningless on an instant cue.
+            for target_id in target_ids.iter().copied().filter(|&t| t != cue_id) {
+                if action == ControlAction::Goto {
+                    // The Playhead is a position in *this* list, so a nested
+                    // cue cannot hold it.
+                    if cue_list.index_of(&target_id).is_some() {
+                        cue_list.playhead_cue_id = Some(target_id);
+                    }
+                    continue;
+                }
+                let Some(target) = cue_list.get_mut_recursive(&target_id) else {
+                    continue;
+                };
+                match action {
+                    ControlAction::Start => {
+                        let _ = target.go(&self.context);
+                    }
+                    ControlAction::Pause => {
+                        let _ = target.pause(&self.context);
+                    }
+                    ControlAction::Resume => {
+                        let _ = target.resume(&self.context);
+                    }
+                    ControlAction::Load => {
+                        // `preload` is the cue's own business: audio brings up
+                        // a paused voice, visual cues decode without putting
+                        // anything on the output.
+                        let _ = target.preload(&self.context);
+                    }
+                    ControlAction::Reset => {
+                        let _ = target.hard_stop(&self.context);
+                        let _ = target.reset();
+                    }
+                    ControlAction::Arm => target.set_disabled(false),
+                    ControlAction::Disarm => target.set_disabled(true),
+                    ControlAction::Target => {
+                        let (ids, numbers) = retarget.clone().unwrap_or_default();
+                        // A cue with no cue target (Audio, Video, …) cannot
+                        // be retargeted; leave it untouched.
+                        if !target.set_cue_targets(ids, numbers) {
+                            log::warn!("Target cue: {target_id} has no cue target to change");
+                            continue;
+                        }
+                    }
+                    ControlAction::Goto => unreachable!("handled above"),
+                }
+                commanded.push(target_id);
+            }
+        }
+        ActionOutcome {
+            stopped,
+            commanded,
+            crossfade_started,
+        }
+    }
 
     /// Trigger the cue at the Playhead.
     ///
@@ -134,140 +298,21 @@ impl Transport {
                 cue.go(&self.context)?;
             }
 
-            // Fade Cues: hand them their targets' voices — and start the cue a
-            // crossfade dissolves into, which the UI must see as triggered.
-            let crossfade_started = if cue_list
-                .get(&cue_id)
-                .is_some_and(|c| c.fade_specification().is_some())
-            {
-                super::crossfade::on_fade_go(cue_list, &self.context, cue_id)
+            // Fade / Devamp / Stop / Command cues act on other cues: carry
+            // that out now (before Auto-Follow is evaluated).
+            let acts_later = cue_list
+                .get_recursive(&cue_id)
+                .is_some_and(|c| c.acts_later());
+            let outcome = if acts_later {
+                ActionOutcome::default() // its Pre-Wait first; the event loop acts
             } else {
-                Vec::new()
+                let o = self.run_actions(cue_list, cue_id);
+                crate::cue::action_queue::forget(cue_id);
+                o
             };
-
-            // Devamp Cues: release the current slice loop on every target voice.
-            // The engines act at the next slice boundary, so ordering with
-            // Auto-Follow below is not timing-sensitive.
-            let devamp_spec = cue_list.get(&cue_id).and_then(|c| c.devamp_specification());
-            if let Some((stop_at_end, target_ids)) = devamp_spec {
-                for target_id in &target_ids {
-                    let Some(target) = cue_list.get_recursive(target_id) else {
-                        continue;
-                    };
-                    if target.is_visual() {
-                        // Video: devamp the mpv slice plan and the paired audio
-                        // voice together so picture and sound release in step.
-                        let Some(voice) = target.playing_voice_id() else {
-                            continue;
-                        };
-                        self.context.output_engine.devamp_voice(voice, stop_at_end);
-                        if let Some(aid) = self.context.output_engine.video_audio_voice(voice) {
-                            let _ = self.context.audio_engine.devamp_voice(aid, stop_at_end);
-                        }
-                    } else {
-                        // Audio / Group — devamp every audio voice the target owns.
-                        for vid in target.all_voice_ids() {
-                            let _ = self.context.audio_engine.devamp_voice(vid, stop_at_end);
-                        }
-                    }
-                }
-            }
-
-            // Execute the stop action declared by Stop Cues **before** evaluating
-            // Auto-Follow, so the chained cue is not immediately killed.
-            let stop_spec = cue_list.get(&cue_id).and_then(|c| c.stop_specification());
-            if let Some((hard, target_ids)) = stop_spec {
-                let ids_to_stop: Vec<CueId> = if target_ids.is_empty() {
-                    // Empty = stop all running/paused cues (except the Stop Cue itself).
-                    cue_list
-                        .cues
-                        .iter()
-                        .filter(|c| (c.is_running() || c.is_paused()) && c.id() != cue_id)
-                        .map(|c| c.id())
-                        .collect()
-                } else {
-                    target_ids
-                        .iter()
-                        .copied()
-                        .filter(|&tid| tid != cue_id)
-                        .collect()
-                };
-                for id in &ids_to_stop {
-                    if let Some(c) = cue_list.get_mut(id) {
-                        if hard {
-                            let _ = c.hard_stop(&self.context);
-                        } else {
-                            let _ = c.stop(&self.context);
-                        }
-                    }
-                }
-                stopped.extend(ids_to_stop);
-            }
-
-            // Command cues (Start, Pause, Resume, Load, Reset, Goto, Arm, Disarm)
-            // act on other cues, so the transport — which owns the cue list and the
-            // playhead — carries them out. Like the stop action above, this runs
-            // before Auto-Follow is evaluated.
-            let control_spec = cue_list
-                .get(&cue_id)
-                .and_then(|c| c.control_specification());
-            let mut commanded: Vec<CueId> = Vec::new();
-            // A Target cue's new target is read up front: the loop below holds
-            // the target cue mutably, so the commanding cue can't be read there.
-            let retarget = cue_list
-                .get(&cue_id)
-                .and_then(|c| c.retarget_specification());
-            if let Some((action, target_ids)) = control_spec {
-                // Never let a Command cue address itself: a Start targeting itself
-                // would recurse, and the rest are meaningless on an instant cue.
-                for target_id in target_ids.iter().copied().filter(|&t| t != cue_id) {
-                    if action == ControlAction::Goto {
-                        // The Playhead is a position in *this* list, so a nested
-                        // cue cannot hold it.
-                        if cue_list.index_of(&target_id).is_some() {
-                            cue_list.playhead_cue_id = Some(target_id);
-                        }
-                        continue;
-                    }
-                    let Some(target) = cue_list.get_mut_recursive(&target_id) else {
-                        continue;
-                    };
-                    match action {
-                        ControlAction::Start => {
-                            let _ = target.go(&self.context);
-                        }
-                        ControlAction::Pause => {
-                            let _ = target.pause(&self.context);
-                        }
-                        ControlAction::Resume => {
-                            let _ = target.resume(&self.context);
-                        }
-                        ControlAction::Load => {
-                            // `preload` is the cue's own business: audio brings up
-                            // a paused voice, visual cues decode without putting
-                            // anything on the output.
-                            let _ = target.preload(&self.context);
-                        }
-                        ControlAction::Reset => {
-                            let _ = target.hard_stop(&self.context);
-                            let _ = target.reset();
-                        }
-                        ControlAction::Arm => target.set_disabled(false),
-                        ControlAction::Disarm => target.set_disabled(true),
-                        ControlAction::Target => {
-                            let (ids, numbers) = retarget.clone().unwrap_or_default();
-                            // A cue with no cue target (Audio, Video, …) cannot
-                            // be retargeted; leave it untouched.
-                            if !target.set_cue_targets(ids, numbers) {
-                                log::warn!("Target cue: {target_id} has no cue target to change");
-                                continue;
-                            }
-                        }
-                        ControlAction::Goto => unreachable!("handled above"),
-                    }
-                    commanded.push(target_id);
-                }
-            }
+            let crossfade_started = outcome.crossfade_started;
+            let commanded = outcome.commanded;
+            stopped.extend(outcome.stopped);
 
             // Read continue-mode metadata after go() (state may have changed for
             // instant cues that complete synchronously).

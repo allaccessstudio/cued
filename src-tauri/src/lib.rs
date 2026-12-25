@@ -103,7 +103,8 @@ use commands::{
     },
     transport_cmds::{
         go, go_cue, hard_stop_all, hard_stop_cue, load_cue_to_time, pause_cue, resume_cue,
-        seek_cue, set_master_volume, start_cue, stop_all, stop_cue,
+        seek_cue, set_master_volume, start_cue, start_sequence_recording, stop_all, stop_cue,
+        stop_sequence_recording,
     },
     undo_cmds::{can_redo, can_undo, copy_cue, paste_cue, redo, undo},
     workspace_cmds::{
@@ -546,6 +547,8 @@ pub fn run() {
             set_osc_selection,
             open_external_url,
             check_latest_release,
+            start_sequence_recording,
+            stop_sequence_recording,
             get_overrides,
             set_override,
             download_update,

@@ -209,6 +209,13 @@ pub trait Cue: Send {
     /// The default implementation is a no-op.  Audio cues override this to
     /// handle the pre-wait phase: once `pre_wait` has elapsed the audio
     /// action starts without `go()` having to block on a timer.
+    /// True while an acting cue (Stop, Devamp, Command) is counting down its
+    /// Pre-Wait: the transport must not carry out its action yet — the cue
+    /// queues itself (`action_queue`) when the Pre-Wait has elapsed.
+    fn acts_later(&self) -> bool {
+        false
+    }
+
     fn tick(&mut self, _context: &CueContext) -> Result<()> {
         Ok(())
     }

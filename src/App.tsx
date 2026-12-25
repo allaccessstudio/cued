@@ -28,6 +28,7 @@ import { LogViewerModal } from "./components/Logs/LogViewerModal";
 import { HealthBanner } from "./components/Health/HealthBanner";
 import { OverridesBanner, OverridesPanel } from "./components/Overrides/OverridesPanel";
 import { useOverrideStore } from "./stores/overrideStore";
+import { RecordBanner } from "./components/CueList/RecordBanner";
 import { useViewPrefsStore } from "./stores/viewPrefsStore";
 import type { CollectReport, ImportReport, RecoveryInfo, CueType } from "./lib/types";
 import { QlabImportDialog } from "./components/Import/QlabImportDialog";
@@ -1619,6 +1620,7 @@ export default function App() {
       {/* Runtime health banner (device/network faults) */}
       <HealthBanner />
       <OverridesBanner />
+      <RecordBanner onRefresh={handleRefresh} />
       <OverridesPanel />
 
       {/* Standby: GO + the cue standing by — always visible, Show Mode included */}
