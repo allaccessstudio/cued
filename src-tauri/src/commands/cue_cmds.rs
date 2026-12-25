@@ -1037,6 +1037,65 @@ pub fn cue_translation(
     Ok(Some([px, py]))
 }
 
+/// QLab `sliderLevel/{n}/live`: a playing cue's output trim for matrix
+/// column `output`, live only (not saved).  Needs a level matrix.
+#[tauri::command]
+pub fn set_live_output_trim(
+    cue_id: String,
+    output: usize,
+    gain_db: f64,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let Some(cue) = ws.active_cue_list().and_then(|l| l.get_recursive(&id)) else {
+        return Ok(());
+    };
+    let Some(params) = cue.live_audio_params() else {
+        return Ok(());
+    };
+    let json = cue.serialize();
+    let Some(spec) = json
+        .get("level_matrix")
+        .and_then(|m| serde_json::from_value::<Vec<Vec<f64>>>(m.clone()).ok())
+    else {
+        return Ok(()); // no matrix, nothing to trim
+    };
+    let mut trims: Vec<f64> = json
+        .get("output_trims_db")
+        .and_then(|t| serde_json::from_value(t.clone()).ok())
+        .unwrap_or_default();
+    if output >= 64 {
+        return Ok(());
+    }
+    if trims.len() <= output {
+        trims.resize(output + 1, 0.0);
+    }
+    trims[output] = if gain_db.is_finite() {
+        gain_db.clamp(-60.0, 12.0)
+    } else {
+        0.0
+    };
+    let patch_channels: Vec<u16> = cue
+        .output_patch_id()
+        .or(ws.default_output_patch_id)
+        .and_then(|pid| ws.output_patches.iter().find(|p| p.id == pid))
+        .map(|p| p.channels.clone())
+        .unwrap_or_default();
+    let matrix = crate::cue::audio_cue::build_level_matrix(
+        &crate::cue::audio_cue::trimmed_matrix_spec(&spec, &trims),
+        &patch_channels,
+    );
+    let voice = state
+        .output_engine
+        .video_audio_voice(params.voice_id)
+        .unwrap_or(params.voice_id);
+    state
+        .audio_engine
+        .set_voice_level_matrix(voice, matrix.as_ref())
+        .map_err(|e| e.to_string())
+}
+
 /// Change a playing visual cue's opacity live (QLab `opacity/live`) — not
 /// saved, no undo.  A no-op when the cue isn't on the output.
 #[tauri::command]
@@ -1103,6 +1162,15 @@ pub fn set_live_crosspoint(
         .get(output as usize)
         .map(|&c| c as u8)
         .unwrap_or(output);
+    // The column's output trim (QLab output fader) applies on top, as at GO.
+    let trims: Vec<f64> = cue
+        .serialize()
+        .get("output_trims_db")
+        .and_then(|t| serde_json::from_value(t.clone()).ok())
+        .unwrap_or_default();
+    let mut row = vec![0.0; output as usize + 1];
+    row[output as usize] = gain_db;
+    let trimmed = crate::cue::audio_cue::trimmed_matrix_spec(&[row], &trims);
 
     let voice = state
         .output_engine
@@ -1114,7 +1182,7 @@ pub fn set_live_crosspoint(
             voice,
             input,
             device,
-            crate::cue::types::db_to_linear(gain_db) as f32,
+            crate::cue::types::db_to_linear(trimmed[0][output as usize]) as f32,
         )
         .map_err(|e| e.to_string())
 }

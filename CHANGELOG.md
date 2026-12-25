@@ -3,6 +3,17 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.39 (2026-12-25)
+
+### Added
+- Output faders for Audio and Video cues: a new **Out** row under the Level
+  Matrix sets a level for each patch output, added to every crosspoint in
+  that column (−60 dB crosspoints stay silent; results cap at +12 dB).
+  Saved with the cue and applied at GO and live while the cue plays.
+- OSC `/cue/{number}/sliderLevel {n} {dB}` (and `sliderLevel/{n}`) for
+  n ≥ 1 sets output fader n, as in QLab; `-inf` is silent. Add `/live` to
+  change only the playing cue. These need the cue to use a Level Matrix.
+
 ## 1.5.38 (2026-12-25)
 
 ### Added

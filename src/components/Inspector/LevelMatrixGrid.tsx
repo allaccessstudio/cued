@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from "react";
 
-import { setLiveCrosspoint } from "../../lib/commands";
+import { setLiveCrosspoint, setLiveOutputTrim } from "../../lib/commands";
 import type { CueId } from "../../lib/types";
 import { DragNumber } from "../common/DragNumber";
 import { SILENT_DB, applyGangedEdit, gangOf, setGang } from "../../lib/gangs";
@@ -23,6 +23,8 @@ export function LevelMatrixGrid({
   gangs = [],
   onSave,
   onSaveGangs,
+  trims = [],
+  onSaveTrims,
 }: {
   cueId: CueId;
   matrix: number[][] | null;
@@ -34,6 +36,9 @@ export function LevelMatrixGrid({
   /** Gang letter per column (QLab gangs). */
   gangs?: string[];
   onSaveGangs?: (gangs: string[]) => void;
+  /** Per-output trim in dB (QLab output faders), added to each column. */
+  trims?: number[];
+  onSaveTrims?: (trims: number[]) => void;
 }) {
   // Always show at least a stereo pair, so a workspace with no patch defined
   // yet still gets a usable grid.
@@ -45,6 +50,15 @@ export function LevelMatrixGrid({
   }, [cueId, matrix, columns]);
 
   const enabled = matrix !== null;
+  const [trimDraft, setTrimDraft] = useState<number[]>(trims);
+  useEffect(() => setTrimDraft(trims), [cueId, trims]);
+  const editTrim = (output: number, db: number) => {
+    if (!Number.isFinite(db)) return;
+    const next = Array.from({ length: Math.max(columns, trimDraft.length) }, (_, c) => trimDraft[c] ?? 0);
+    next[output] = db;
+    setTrimDraft(next);
+    void setLiveOutputTrim(cueId, output, db).catch(console.error);
+  };
 
   const editCell = (input: number, output: number, db: number) => {
     const { matrix: next, changed } = applyGangedEdit(draft, gangs, input, output, db);
@@ -154,13 +168,43 @@ export function LevelMatrixGrid({
                   ))}
                 </tr>
               ))}
+              {onSaveTrims && (
+                <tr>
+                  <td style={{ ...cellStyle, color: "var(--wc-text-faint)" }} title="Output fader: added to every crosspoint in the column">
+                    Out
+                  </td>
+                  {Array.from({ length: columns }, (_, c) => {
+                    const t = trimDraft[c] ?? 0;
+                    return (
+                      <td key={c} style={cellStyle}>
+                        <DragNumber
+                          aria-label={`Output ${c + 1} level`}
+                          step="1"
+                          min={SILENT_DB}
+                          max="12"
+                          value={t}
+                          onChange={(e) => editTrim(c, parseFloat(e.target.value))}
+                          onBlur={() => onSaveTrims(trimDraft)}
+                          title={`Output ${c + 1} fader: ${t} dB`}
+                          style={{
+                            width: 46, background: "var(--wc-bg-app)",
+                            border: "1px solid var(--wc-border-strong)", borderRadius: 3,
+                            color: t === 0 ? "var(--wc-text-faint)" : "var(--wc-accent)",
+                            fontSize: 11, padding: "2px 3px", textAlign: "center",
+                          }}
+                        />
+                      </td>
+                    );
+                  })}
+                </tr>
+              )}
             </tbody>
           </table>
           <div style={{ fontSize: 11, color: "var(--wc-text-faint)", marginTop: 6 }}>
             Columns are the outputs of <strong>{patchName}</strong> — hover one
             to see the device channel it lands on. {SILENT_DB} dB = silent.
             Values apply as you type; the cue’s Volume still scales the whole
-            matrix. Columns with the same Gang letter move together.
+            matrix. Columns with the same Gang letter move together, and the Out row is each output’s fader.
           </div>
         </div>
       )}

@@ -304,6 +304,8 @@ export interface AudioCueData extends CueSummary {
   level_matrix?: number[][] | null;
   /** Gang letter per matrix column ("" = none). */
   level_gangs?: string[];
+  /** Per-output trim in dB per matrix column (QLab output faders). */
+  output_trims_db?: number[];
   /** Object audio position; the level matrix is computed from it. */
   object?: { x: number; y: number; spread: number; width: number } | null;
   fade_in_ms: number | null;
@@ -415,6 +417,8 @@ export interface VideoCueData extends CueSummary {
   level_matrix?: number[][] | null;
   /** Gang letter per matrix column ("" = none). */
   level_gangs?: string[];
+  /** Per-output trim in dB per matrix column (QLab output faders). */
+  output_trims_db?: number[];
   /** Audio track fade-in. */
   fade_in_ms: number | null;
   fade_in_curve: FadeCurve | null;

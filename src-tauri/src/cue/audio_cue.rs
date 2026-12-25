@@ -90,6 +90,10 @@ pub struct AudioCue {
     /// crosspoint moves the others in its row with the same letter by the
     /// same amount (QLab's gangs). Editor-only: playback ignores it.
     pub level_gangs: Vec<String>,
+    /// Per-output trim in dB, one per matrix column (QLab's output faders,
+    /// `sliderLevel {n}`); added to every live crosspoint in that column.
+    /// Empty = all 0 dB.  Only applies while the cue has a level matrix.
+    pub output_trims_db: Vec<f64>,
     /// Object audio: where the sound sits on the speaker plan. The level
     /// matrix is computed from it (see `engine::object_audio`); kept so the
     /// Inspector can show and move the object.
@@ -159,6 +163,7 @@ impl AudioCue {
             slices: crate::cue::types::SliceList::default(),
             level_matrix: None,
             level_gangs: Vec::new(),
+            output_trims_db: Vec::new(),
             object: None,
             inserts: Vec::new(),
             is_disabled: false,
@@ -361,7 +366,12 @@ impl AudioCue {
         // Crosspoint levels, resolved against the patch that was just applied
         // so a matrix column addresses the patch's channel, not a raw device
         // one.  Written before submission — the RT callback only reads it.
-        if let Some(spec) = &self.level_matrix {
+        if let Some(spec) = self
+            .level_matrix
+            .as_ref()
+            .map(|m| crate::cue::audio_cue::trimmed_matrix_spec(m, &self.output_trims_db))
+        {
+            let spec = &spec;
             let patch_channels: Vec<u16> = context
                 .resolve_patch(self.output_patch_id)
                 .map(|p| p.channels.clone())
@@ -419,6 +429,31 @@ impl Default for AudioCue {
 ///
 /// Returns `None` when nothing would be routed — the voice then stays on the
 /// original pan path rather than being silently muted by an empty matrix.
+/// A level matrix with per-output trims applied: `trims[c]` dB added to
+/// every crosspoint of column `c`.  Silent crosspoints (−60 dB or below)
+/// stay silent; results are capped at +12 dB like the matrix editor.
+pub(crate) fn trimmed_matrix_spec(spec: &[Vec<f64>], trims: &[f64]) -> Vec<Vec<f64>> {
+    spec.iter()
+        .map(|row| {
+            row.iter()
+                .enumerate()
+                .map(|(c, &db)| {
+                    let t = trims
+                        .get(c)
+                        .copied()
+                        .filter(|t| t.is_finite())
+                        .unwrap_or(0.0);
+                    if db <= -60.0 || t == 0.0 {
+                        db
+                    } else {
+                        (db + t).clamp(-60.0, 12.0)
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
 pub(crate) fn build_level_matrix(spec: &[Vec<f64>], patch_channels: &[u16]) -> Option<LevelMatrix> {
     // "Configured or not" is a property of the *spec*, not of the padded array
     // below — an empty spec means the cue has no matrix at all.
@@ -879,7 +914,10 @@ impl Cue for AudioCue {
             voice_id,
             gain: crate::cue::types::db_to_linear(self.volume_db) as f32,
             pan: self.pan,
-            level_matrix: self.level_matrix.clone(),
+            level_matrix: self
+                .level_matrix
+                .as_ref()
+                .map(|m| crate::cue::audio_cue::trimmed_matrix_spec(m, &self.output_trims_db)),
         })
     }
 
@@ -910,6 +948,7 @@ impl Cue for AudioCue {
             "slices": self.slices,
             "level_matrix": self.level_matrix,
             "level_gangs": self.level_gangs,
+            "output_trims_db": self.output_trims_db,
             "object": self.object,
             "inserts": self.inserts,
             "is_disabled": self.is_disabled,
@@ -1014,6 +1053,9 @@ impl CueFactory for AudioCueFactory {
         }
         // Absent (every workspace written before matrices existed) stays None,
         // which is the untouched pan path.
+        if let Some(t) = value.get("output_trims_db") {
+            cue.output_trims_db = serde_json::from_value(t.clone()).unwrap_or_default();
+        }
         if let Some(g) = value.get("level_gangs") {
             cue.level_gangs = serde_json::from_value(g.clone()).unwrap_or_default();
         }
@@ -1067,6 +1109,26 @@ mod level_matrix_tests {
         cue.state = CueState::Running;
         cue.action_started_at = Some(Instant::now() - Duration::from_secs(1));
         assert!((cue.action_elapsed().as_secs_f64() - 1.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn output_trims_shift_their_column_and_keep_silence() {
+        let spec = vec![vec![0.0, -6.0, -60.0], vec![-3.0, 0.0, 0.0]];
+        let t = trimmed_matrix_spec(&spec, &[-10.0, 0.0, 20.0]);
+        assert_eq!(t, vec![vec![-10.0, -6.0, -60.0], vec![-13.0, 0.0, 12.0]]);
+        assert_eq!(
+            trimmed_matrix_spec(&spec, &[]),
+            spec,
+            "no trims = unchanged"
+        );
+        // Saved with the cue, and what playback uses.
+        let mut cue = AudioCue::new();
+        cue.level_matrix = Some(spec.clone());
+        cue.output_trims_db = vec![-10.0];
+        let v = cue.serialize();
+        assert_eq!(v["output_trims_db"], serde_json::json!([-10.0]));
+        let back = AudioCueFactory.from_json(v).unwrap().serialize();
+        assert_eq!(back["output_trims_db"], serde_json::json!([-10.0]));
     }
 
     #[test]

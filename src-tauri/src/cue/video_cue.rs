@@ -122,6 +122,10 @@ pub struct VideoCue {
     /// crosspoint moves the others in its row with the same letter by the
     /// same amount (QLab's gangs). Editor-only: playback ignores it.
     pub level_gangs: Vec<String>,
+    /// Per-output trim in dB, one per matrix column (QLab's output faders,
+    /// `sliderLevel {n}`); added to every live crosspoint in that column.
+    /// Empty = all 0 dB.  Only applies while the cue has a level matrix.
+    pub output_trims_db: Vec<f64>,
     /// Set while `preload()` builds the content request, so it asks the output
     /// engine for a dark, held load instead of a normal one.
     preloading: bool,
@@ -176,6 +180,7 @@ impl VideoCue {
             eof_audio_fade_started: false,
             level_matrix: None,
             level_gangs: Vec::new(),
+            output_trims_db: Vec::new(),
             preloading: false,
             preloaded: false,
         }
@@ -402,7 +407,12 @@ impl VideoCue {
             patch_device = Some(patch.device_id.clone());
         }
 
-        if let Some(spec) = &self.level_matrix {
+        if let Some(spec) = self
+            .level_matrix
+            .as_ref()
+            .map(|m| crate::cue::audio_cue::trimmed_matrix_spec(m, &self.output_trims_db))
+        {
+            let spec = &spec;
             let patch_channels: Vec<u16> = context
                 .resolve_patch(self.output_patch_id)
                 .map(|p| p.channels.clone())
@@ -936,7 +946,10 @@ impl Cue for VideoCue {
             voice_id,
             gain: db_to_linear(self.volume_db) as f32,
             pan: 0.0,
-            level_matrix: self.level_matrix.clone(),
+            level_matrix: self
+                .level_matrix
+                .as_ref()
+                .map(|m| crate::cue::audio_cue::trimmed_matrix_spec(m, &self.output_trims_db)),
         })
     }
 
@@ -1002,6 +1015,7 @@ impl Cue for VideoCue {
             "slices": self.slices,
             "level_matrix": self.level_matrix,
             "level_gangs": self.level_gangs,
+            "output_trims_db": self.output_trims_db,
             "is_disabled": self.is_disabled,
             "cached_duration_ms": self.cached_duration.map(|d| d.as_millis() as u64),
         })
@@ -1126,6 +1140,9 @@ impl CueFactory for VideoCueFactory {
             if let Ok(style) = serde_json::from_value::<LayerStyle>(ls.clone()) {
                 cue.layer_style = style;
             }
+        }
+        if let Some(t) = value.get("output_trims_db") {
+            cue.output_trims_db = serde_json::from_value(t.clone()).unwrap_or_default();
         }
         if let Some(g) = value.get("level_gangs") {
             cue.level_gangs = serde_json::from_value(g.clone()).unwrap_or_default();

@@ -116,6 +116,9 @@ export const setLiveScale = (cueId: CueId, scale: number) => invoke<void>("set_l
  *  returns the [pan_x, pan_y] to save on the cue (null for non-visual cues). */
 export const cueTranslation = (cueId: CueId, x: number | null, y: number | null, live: boolean) =>
   invoke<[number, number] | null>("cue_translation", { cueId, x, y, live });
+/** Live only (QLab `sliderLevel/{n}/live`): a playing cue's output trim. */
+export const setLiveOutputTrim = (cueId: CueId, output: number, gainDb: number) =>
+  invoke<void>("set_live_output_trim", { cueId, output, gainDb });
 export const setLiveCrosspoint = (cueId: CueId, input: number, output: number, gainDb: number) =>
   invoke<void>("set_live_crosspoint", { cueId, input, output, gainDb });
 
