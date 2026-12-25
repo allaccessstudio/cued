@@ -941,8 +941,11 @@ pub fn set_live_level(
 #[tauri::command]
 pub fn set_live_rate(cue_id: String, rate: f64, state: State<'_, AppState>) -> Result<(), String> {
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
-    let Some(cue) = ws.active_cue_list().and_then(|l| l.get_recursive(&id)) else {
+    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let Some(cue) = ws
+        .active_cue_list_mut()
+        .and_then(|l| l.get_mut_recursive(&id))
+    else {
         return Ok(());
     };
     if cue.cue_type() != crate::cue::types::CueType::Audio {
@@ -953,6 +956,7 @@ pub fn set_live_rate(cue_id: String, rate: f64, state: State<'_, AppState>) -> R
             .audio_engine
             .set_voice_rate(params.voice_id, rate as f32)
             .map_err(|e| e.to_string())?;
+        cue.note_live_rate(rate);
     }
     Ok(())
 }
@@ -985,6 +989,52 @@ pub fn set_live_scale(
         state.output_engine.apply_geometry(voice, &geometry);
     }
     Ok(())
+}
+
+/// QLab `translation {x} {y}` (pixels from the centre, y up) for a
+/// Video/Image/Camera cue.  `live`: move the playing picture without
+/// editing the cue.  Otherwise return the `[pan_x, pan_y]` to save (the
+/// frontend writes it, so it is undoable).  `None` for a non-visual cue.
+#[tauri::command]
+pub fn cue_translation(
+    cue_id: String,
+    x: Option<f64>,
+    y: Option<f64>,
+    live: bool,
+    state: State<'_, AppState>,
+) -> Result<Option<[f64; 2]>, String> {
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let Some(cue) = ws.active_cue_list().and_then(|l| l.get_recursive(&id)) else {
+        return Ok(None);
+    };
+    let Some(mut geometry) = cue.visual_geometry() else {
+        return Ok(None);
+    };
+    let voice = cue
+        .playing_voice_id()
+        .filter(|v| state.output_engine.is_current_voice(*v));
+    let (w, h) = state.output_engine.translation_basis(voice, geometry.scale);
+    let (px, py) = crate::engine::output_engine::pan_from_translation(
+        x.unwrap_or(0.0),
+        y.unwrap_or(0.0),
+        w,
+        h,
+    );
+    // A missing axis (`translation/x` alone) keeps its current pan.
+    let (px, py) = (
+        if x.is_some() { px } else { geometry.pan_x },
+        if y.is_some() { py } else { geometry.pan_y },
+    );
+    if live {
+        if let Some(v) = voice {
+            geometry.pan_x = px;
+            geometry.pan_y = py;
+            state.output_engine.apply_geometry(v, &geometry);
+        }
+        return Ok(None);
+    }
+    Ok(Some([px, py]))
 }
 
 /// Change a playing visual cue's opacity live (QLab `opacity/live`) — not

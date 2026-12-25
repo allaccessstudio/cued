@@ -143,6 +143,10 @@ pub trait Cue: Send {
         None
     }
 
+    /// The playing cue's rate was changed live (OSC `rate/live`): update
+    /// elapsed-time bookkeeping.  No-op for cues without a rate.
+    fn note_live_rate(&mut self, _rate: f64) {}
+
     /// Network and OSC cues: `(patch id, what is sent)` per message, for the
     /// Target column.  Empty for every other cue type.
     fn net_targets(&self) -> Vec<(uuid::Uuid, String)> {
