@@ -1,6 +1,7 @@
 // Update dialog — shown when a new version is available (startup check or
 // manual check from the About dialog).
 
+import { openExternalUrl } from "../../lib/commands";
 import { useUpdateStore } from "../../stores/updateStore";
 
 /** Render `**bold**` spans of a markdown line as JSX (no dependency). */
@@ -17,8 +18,27 @@ function inlineBold(text: string): React.ReactNode {
  * separators).  The notes come from the GitHub release body via latest.json;
  * a full markdown library is overkill for this one read-only box.
  */
+/**
+ * Notes as plain readable lines: links keep their text, `code` loses its
+ * backticks, quotes lose ">", and tables (the release's download list,
+ * which is no use inside the app) are left out.
+ */
+export function cleanNotes(notes: string): string[] {
+  return notes
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((line) => !/^\s*\|/.test(line))
+    .map((line) =>
+      line
+        .replace(/^\s*>\s?/, "")
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/`([^`]*)`/g, "$1"),
+    )
+    .filter((line, i, all) => !(line.trim() === "" && (all[i - 1] ?? "").trim() === ""));
+}
+
 function ReleaseNotes({ notes }: { notes: string }) {
-  const lines = notes.replace(/\r\n/g, "\n").split("\n");
+  const lines = cleanNotes(notes);
   return (
     <>
       {lines.map((line, i) => {
@@ -61,13 +81,15 @@ function ReleaseNotes({ notes }: { notes: string }) {
 }
 
 export function UpdateDialog() {
-  const { status, version, notes, progress, error, dismissed, downloadAndInstall, dismiss } =
-    useUpdateStore();
+  const {
+    status, version, notes, progress, error, dismissed, pageUrl, fileName, canInstall,
+    downloadAndInstall, dismiss,
+  } = useUpdateStore();
 
   const visible =
     !dismissed &&
     (status === "available" || status === "downloading" || status === "installing" ||
-      (status === "error" && version !== null));
+      status === "opened" || (status === "error" && version !== null));
   if (!visible) return null;
 
   const busy = status === "downloading" || status === "installing";
@@ -75,7 +97,7 @@ export function UpdateDialog() {
   return (
     <div
       style={{
-        position: "fixed", inset: 0, zIndex: 99998,
+        position: "fixed", inset: 0, zIndex: 100000, // above About, which can open it
         background: "rgba(0,0,0,0.6)",
         display: "flex", alignItems: "center", justifyContent: "center",
       }}
@@ -93,7 +115,13 @@ export function UpdateDialog() {
           Update available — Cued v{version}
         </div>
         <div style={{ fontSize: 12, color: "var(--wc-text-muted)", marginBottom: 16 }}>
-          The update is downloaded and installed in place; Cued restarts when it is done.
+          {status === "opened"
+            ? `${fileName ?? "The update"} is in your Downloads folder and your system's installer is open. Save your workspace, finish installing there, then restart Cued.`
+            : !canInstall
+              ? "There's no verified download for this computer in this release. Open the release page to download it yourself."
+              : fileName
+                ? `Cued downloads ${fileName} to your Downloads folder, checks it against the release's checksum and installs it. Save your workspace first: Cued closes or restarts to finish.`
+                : "The update is downloaded and installed in place; Cued restarts when it is done."}
         </div>
 
         {notes && (
@@ -141,6 +169,18 @@ export function UpdateDialog() {
         )}
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          {pageUrl && (
+            <button
+              onClick={() => void openExternalUrl(pageUrl)}
+              style={{
+                marginRight: "auto", background: "transparent", border: "none",
+                color: "var(--wc-text-secondary)", cursor: "pointer", fontSize: 12,
+                textDecoration: "underline", padding: "6px 0",
+              }}
+            >
+              View release
+            </button>
+          )}
           <button
             onClick={dismiss}
             disabled={busy}
@@ -150,8 +190,9 @@ export function UpdateDialog() {
               fontSize: 13, padding: "6px 16px", opacity: busy ? 0.5 : 1,
             }}
           >
-            Later
+            {status === "opened" ? "Close" : "Later"}
           </button>
+          {canInstall && status !== "opened" && (
           <button
             onClick={() => void downloadAndInstall()}
             disabled={busy}
@@ -163,6 +204,7 @@ export function UpdateDialog() {
           >
             {status === "error" ? "Retry" : "Install & Restart"}
           </button>
+          )}
         </div>
       </div>
     </div>

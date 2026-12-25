@@ -1,14 +1,23 @@
-// Auto-update state — wraps tauri-plugin-updater.
+// Update state — one store so the startup check, File → Check for Updates,
+// the About dialog and the update dialog all share the same state machine:
+//   idle → checking → available → downloading → installing (→ restart)
+//                   ↘ up-to-date / error                   ↘ opened
 //
-// One store so the startup check, the About dialog button and the update
-// dialog all share the same state machine:
-//   idle → checking → available → downloading → ready-to-relaunch
-//                   ↘ up-to-date / error
+// Two ways to update, picked at build time (lib/channel.ts):
+//   signed — tauri-plugin-updater with Cued's own signing key (SELF_UPDATE).
+//   github — builds without that key ask GitHub for the latest release,
+//            download the file for this computer to Downloads, check it
+//            against the release's SHA256SUMS.txt and install it
+//            (commands/update_cmds.rs).
+// Microsoft Store builds do neither: the Store updates them.
 
 import { create } from "zustand";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { SELF_UPDATE } from "../lib/channel";
+import { listen } from "@tauri-apps/api/event";
+import { DISTRIBUTION_CHANNEL, SELF_UPDATE } from "../lib/channel";
+import { checkLatestRelease, downloadUpdate, installUpdate } from "../lib/commands";
+import type { LatestRelease } from "../lib/types";
 
 export type UpdateStatus =
   | "idle"
@@ -17,7 +26,22 @@ export type UpdateStatus =
   | "available"
   | "downloading"
   | "installing"
+  /** The system installer was opened (.deb / .rpm / .dmg); Cued keeps running. */
+  | "opened"
   | "error";
+
+/** Whether this build can look for updates at all. */
+export const CAN_CHECK_FOR_UPDATES = DISTRIBUTION_CHANNEL === "direct";
+
+const AUTO_CHECK_KEY = "cued.update.autoCheck";
+
+function readAutoCheck(): boolean {
+  try {
+    return localStorage.getItem(AUTO_CHECK_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
 
 interface UpdateState {
   status: UpdateStatus;
@@ -28,13 +52,23 @@ interface UpdateState {
   error: string | null;
   /** True once the user dismissed the dialog for this session. */
   dismissed: boolean;
+  /** The release page, for "View release" and manual downloads. */
+  pageUrl: string | null;
+  /** File that will be installed (github mode), shown in the dialog. */
+  fileName: string | null;
+  /** False when there is no verified download for this computer. */
+  canInstall: boolean;
+  /** Check automatically when Cued starts. */
+  autoCheck: boolean;
 
   checkForUpdates: (opts?: { silent?: boolean }) => Promise<void>;
   downloadAndInstall: () => Promise<void>;
   dismiss: () => void;
+  setAutoCheck: (on: boolean) => void;
 }
 
-let pendingUpdate: Update | null = null;
+let pendingSigned: Update | null = null;
+let pendingRelease: LatestRelease | null = null;
 
 export const useUpdateStore = create<UpdateState>((set, get) => ({
   status: "idle",
@@ -43,27 +77,45 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   progress: null,
   error: null,
   dismissed: false,
+  pageUrl: null,
+  fileName: null,
+  canInstall: false,
+  autoCheck: readAutoCheck(),
 
   checkForUpdates: async ({ silent = false } = {}) => {
-    // Store builds are updated by the Store; the updater is compiled out.
-    if (!SELF_UPDATE) return;
+    if (!CAN_CHECK_FOR_UPDATES) return;
     const { status } = get();
     if (status === "checking" || status === "downloading" || status === "installing") return;
     set({ status: "checking", error: null });
     try {
-      const update = await check();
-      if (update) {
-        pendingUpdate = update;
-        set({
-          status: "available",
-          version: update.version,
-          notes: update.body ?? null,
-          dismissed: false,
-        });
-      } else {
-        pendingUpdate = null;
-        set({ status: "up-to-date" });
+      if (SELF_UPDATE) {
+        const update = await check();
+        pendingSigned = update;
+        if (update) {
+          set({
+            status: "available", version: update.version, notes: update.body ?? null,
+            dismissed: false, canInstall: true, fileName: null, pageUrl: null,
+          });
+        } else {
+          set({ status: "up-to-date" });
+        }
+        return;
       }
+      const rel = await checkLatestRelease();
+      pendingRelease = rel;
+      if (!rel.newer) {
+        set({ status: "up-to-date", version: rel.version });
+        return;
+      }
+      set({
+        status: "available",
+        version: rel.version,
+        notes: rel.notes,
+        pageUrl: rel.page_url,
+        fileName: rel.asset?.name ?? null,
+        canInstall: !!rel.asset?.sha256,
+        dismissed: false,
+      });
     } catch (e) {
       // The silent startup check must never surface an error dialog — no
       // network backstage is a normal situation for a show machine.
@@ -71,38 +123,71 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
         console.warn("Update check failed:", e);
         set({ status: "idle" });
       } else {
-        set({ status: "error", error: String(e) });
+        set({ status: "error", error: String(e), version: null });
       }
     }
   },
 
   downloadAndInstall: async () => {
-    if (!pendingUpdate) return;
-    set({ status: "downloading", progress: null });
-    let total: number | null = null;
-    let received = 0;
+    set({ status: "downloading", progress: null, error: null });
     try {
-      await pendingUpdate.downloadAndInstall((event) => {
-        switch (event.event) {
-          case "Started":
-            total = event.data.contentLength ?? null;
-            received = 0;
-            set({ progress: total ? 0 : null });
-            break;
-          case "Progress":
-            received += event.data.chunkLength;
-            if (total) set({ progress: Math.min(received / total, 1) });
-            break;
-          case "Finished":
-            set({ status: "installing", progress: 1 });
-            break;
-        }
-      });
-      await relaunch();
+      if (SELF_UPDATE) {
+        if (!pendingSigned) return;
+        let total: number | null = null;
+        let received = 0;
+        await pendingSigned.downloadAndInstall((event) => {
+          switch (event.event) {
+            case "Started":
+              total = event.data.contentLength ?? null;
+              received = 0;
+              set({ progress: total ? 0 : null });
+              break;
+            case "Progress":
+              received += event.data.chunkLength;
+              if (total) set({ progress: Math.min(received / total, 1) });
+              break;
+            case "Finished":
+              set({ status: "installing", progress: 1 });
+              break;
+          }
+        });
+        await relaunch();
+        return;
+      }
+
+      const asset = pendingRelease?.asset;
+      if (!asset?.sha256) throw new Error("No verified download for this computer.");
+      const unlisten = await listen<{ received: number; total: number | null }>(
+        "update-download-progress",
+        (e) => {
+          const total = e.payload.total ?? asset.size;
+          set({ progress: total ? Math.min(e.payload.received / total, 1) : null });
+        },
+      );
+      let path: string;
+      try {
+        path = await downloadUpdate(asset.url, asset.name, asset.sha256);
+      } finally {
+        unlisten();
+      }
+      set({ status: "installing", progress: 1 });
+      const outcome = await installUpdate(path);
+      // "restarting": Cued is quitting now. "opened": the system installer
+      // takes over and Cued keeps running until the user quits it.
+      if (outcome === "opened") set({ status: "opened" });
     } catch (e) {
       set({ status: "error", error: String(e) });
     }
   },
 
   dismiss: () => set({ dismissed: true }),
+
+  setAutoCheck: (on) => {
+    try {
+      localStorage.setItem(AUTO_CHECK_KEY, on ? "on" : "off");
+    } catch {
+      /* private storage unavailable: the setting lasts this session */
+    }
+    set({ autoCheck: on });
+  },
 }));

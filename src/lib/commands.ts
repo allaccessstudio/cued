@@ -52,6 +52,7 @@ import type {
   WallClockTrigger,
   SyncConfig,
   SyncStatus,
+  LatestRelease,
 } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -459,6 +460,14 @@ export const sendOscTest = (patchId: string, message: import("./types").OscMessa
 // ---------------------------------------------------------------------------
 
 export const openExternalUrl = (url: string) => invoke<void>("open_external_url", { url });
+
+// ── Updates from GitHub releases (builds without the signed updater) ──
+export const checkLatestRelease = () => invoke<LatestRelease>("check_latest_release");
+/** Downloads to the Downloads folder and checks the SHA-256; returns the path. */
+export const downloadUpdate = (url: string, name: string, sha256: string) =>
+  invoke<string>("download_update", { url, name, sha256 });
+export const installUpdate = (path: string) =>
+  invoke<"restarting" | "opened">("install_update", { path });
 
 export const listNetworkInterfaces = () =>
   invoke<import("./types").NetworkInterfaceInfo[]>("list_network_interfaces");

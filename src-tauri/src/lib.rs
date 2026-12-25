@@ -20,6 +20,7 @@ pub mod sync;
 
 use crate::engine::osc_query::set_osc_selection;
 use commands::link_cmds::open_external_url;
+use commands::update_cmds::{check_latest_release, download_update, install_update};
 use std::sync::Arc;
 
 use commands::device_cmds::{object_audio_matrix, object_audio_plan, set_output_patch_speakers};
@@ -542,6 +543,9 @@ pub fn run() {
             start_cue,
             set_osc_selection,
             open_external_url,
+            check_latest_release,
+            download_update,
+            install_update,
             pause_cue,
             resume_cue,
             seek_cue,

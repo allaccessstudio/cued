@@ -1281,3 +1281,23 @@ export type SyncStatus =
   | { state: "editing"; main: string; files_pending: number; others: string[] }
   | { state: "editor_offline"; main: string }
   | { state: "error"; message: string };
+
+/** A release file for this computer (commands/update_cmds.rs). */
+export interface UpdateAsset {
+  name: string;
+  url: string;
+  size: number;
+  kind: "appimage" | "deb" | "rpm" | "nsis" | "msi" | "dmg";
+  /** From the release's SHA256SUMS.txt; without it Cued won't install the file. */
+  sha256: string | null;
+}
+
+/** GitHub's latest published Cued release, compared with this version. */
+export interface LatestRelease {
+  version: string;
+  current: string;
+  newer: boolean;
+  notes: string | null;
+  page_url: string;
+  asset: UpdateAsset | null;
+}

@@ -36,6 +36,15 @@ Get the latest version from the **[Releases page](https://github.com/allaccessst
 | **macOS** (Apple Silicon + Intel) | not available yet | A signed, notarised `.dmg` will be published once Apple signing is set up; until then build from source ([BUILDING.md](BUILDING.md)) |
 | **Linux** (x86-64) | `.deb` / `.rpm` / `.AppImage` | `.deb` pulls in `libmpv` automatically; **the `.rpm` and AppImage don't** — see below |
 
+### Updating
+
+From 1.5.40, Cued checks for a new release when it starts (turn this off in
+**File → About Cued**) and on **File → Check for Updates…**. **Install &
+Restart** downloads the right file, checks it against the release's SHA-256
+checksums and installs it: the AppImage replaces itself, the Windows installer
+runs, and a `.deb`/`.rpm` opens in your system's installer. Earlier versions
+update by downloading the new release yourself.
+
 ### Linux: libmpv is a system dependency
 
 Video and image cues run on libmpv. The `.deb` declares it, but an AppImage
