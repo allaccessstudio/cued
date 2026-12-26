@@ -48,12 +48,26 @@ struct FadeControl {
 }
 
 impl OscCue {
-    /// Longest network fade among the messages (`None` = an instant cue).
-    fn fade_length(&self) -> Option<Duration> {
+    /// The messages' network fades.
+    fn fades(&self) -> impl Iterator<Item = &super::osc_types::NetFade> {
         self.messages
             .iter()
             .filter(|m| m.kind == super::osc_types::NetMessageKind::Osc)
             .filter_map(|m| m.fade.as_ref())
+    }
+
+    /// Whether any message fades (the cue then runs instead of completing at once).
+    fn has_fades(&self) -> bool {
+        self.fades().next().is_some()
+    }
+
+    /// Longest network fade among the messages (`None` = an instant cue, or
+    /// one with a looping path, which runs until it is stopped).
+    fn fade_length(&self) -> Option<Duration> {
+        if self.fades().any(|f| f.loops()) {
+            return None;
+        }
+        self.fades()
             .map(|f| Duration::from_millis(f.duration_ms))
             .max()
     }
@@ -72,8 +86,25 @@ fn run_fade(target: String, msg: OscMessage, control: Arc<FadeControl>) {
     let Ok(socket) = crate::engine::net_interface::udp_send_socket() else {
         return;
     };
+    // A 2D path is compiled once; the loop only samples it.
+    let path = fade
+        .path
+        .as_ref()
+        .filter(|p| !p.points.is_empty())
+        .map(|p| {
+            let pts: Vec<[f64; 2]> = p
+                .points
+                .iter()
+                .map(|q| [q[0] as f64, q[1] as f64])
+                .collect();
+            (
+                p,
+                crate::engine::output_engine::PlainPath::new(&pts, p.smooth),
+            )
+        });
     let mut elapsed = Duration::ZERO;
     let mut last = Instant::now();
+    let mut logged_start = false;
     loop {
         if control.cancel.load(Ordering::SeqCst) {
             return;
@@ -83,16 +114,23 @@ fn run_fade(target: String, msg: OscMessage, control: Arc<FadeControl>) {
             elapsed += now - last;
         }
         last = now;
-        let t = fade.progress(elapsed.as_millis() as u64);
+        let t = fade.pass_progress(elapsed.as_millis() as u64);
         let mut m = msg.clone();
-        m.args = super::osc_types::fade_args(&msg.args, &fade.end_args, t);
+        m.args = match &path {
+            Some((np, compiled)) => {
+                super::osc_types::fade_args_path(&msg.args, &fade.end_args, t, np, compiled)
+            }
+            None => super::osc_types::fade_args(&msg.args, &fade.end_args, t),
+        };
         let allowed =
             crate::engine::overrides::enabled(crate::engine::overrides::Channel::NetworkOut);
         if allowed && (!control.paused.load(Ordering::SeqCst) || t == 0.0) {
             if let Ok(bytes) = m.to_bytes() {
                 // The log gets the fade's first and last values, not every frame.
-                if socket.send_to(&bytes, &target).is_ok() && (t == 0.0 || t >= 1.0) {
+                let first = !logged_start;
+                if socket.send_to(&bytes, &target).is_ok() && (first || t >= 1.0) {
                     crate::engine::net_log::sent(&target, &m);
+                    logged_start = true;
                 }
             }
         }
@@ -271,8 +309,9 @@ impl Cue for OscCue {
             }
         }
 
-        if self.fade_length().is_some() {
-            // Runs for the fade; the event loop completes it at `duration()`.
+        if self.has_fades() {
+            // Runs for the fade; the event loop completes it at `duration()`
+            // (a looping path has none: it runs until stopped).
             self.fade_control = Some(control);
             return Ok(());
         }
@@ -580,6 +619,7 @@ mod net_fade_tests {
                 rate_hz: 50,
                 end_args: vec![OscArg::Float(1.0)],
                 curve: NetFadeCurve::Linear,
+                path: None,
             }),
             ..Default::default()
         }
@@ -626,5 +666,90 @@ mod net_fade_tests {
         assert_eq!(cue.duration(), None);
         cue.messages = vec![fade_msg(1500), fade_msg(400)];
         assert_eq!(cue.duration(), Some(Duration::from_millis(1500)));
+    }
+
+    fn recv_pairs(sock: &std::net::UdpSocket) -> Vec<(f32, f32)> {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 1024];
+        while let Ok(n) = sock.recv(&mut buf) {
+            if let Ok((_, rosc::OscPacket::Message(m))) = rosc::decoder::decode_udp(&buf[..n]) {
+                if let [rosc::OscType::Float(x), rosc::OscType::Float(y), ..] = m.args.as_slice() {
+                    out.push((*x, *y));
+                }
+            }
+        }
+        out
+    }
+
+    fn path_msg(ms: u64, loop_path: bool) -> OscMessage {
+        OscMessage {
+            address: "/pan".into(),
+            args: vec![OscArg::Float(0.0), OscArg::Float(0.0)],
+            fade: Some(NetFade {
+                duration_ms: ms,
+                rate_hz: 50,
+                end_args: vec![],
+                curve: NetFadeCurve::Linear,
+                path: Some(crate::cue::osc_types::NetPath {
+                    points: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+                    smooth: false,
+                    loop_path,
+                    x_arg: 0,
+                    y_arg: 1,
+                    view: None,
+                }),
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_path_fade_walks_the_corner_and_ends_on_the_last_point() {
+        let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let target = sock.local_addr().unwrap().to_string();
+        run_fade(
+            target,
+            path_msg(400, false),
+            Arc::new(FadeControl::default()),
+        );
+        let v = recv_pairs(&sock);
+        assert_eq!(v.last(), Some(&(1.0, 1.0)), "{v:?}");
+        // Every point lies on the L: along the bottom, or up the right side.
+        assert!(
+            v.iter()
+                .all(|(x, y)| y.abs() < 1e-4 || (x - 1.0).abs() < 1e-4),
+            "{v:?}"
+        );
+    }
+
+    #[test]
+    fn a_looping_path_runs_until_stopped() {
+        let mut cue = OscCue::new();
+        cue.messages = vec![path_msg(200, true)];
+        assert_eq!(cue.duration(), None, "a loop has no end");
+        assert!(cue.has_fades());
+
+        let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        let target = sock.local_addr().unwrap().to_string();
+        let c = Arc::new(FadeControl::default());
+        let c2 = Arc::clone(&c);
+        let h = std::thread::spawn(move || run_fade(target, path_msg(200, true), c2));
+        std::thread::sleep(Duration::from_millis(700)); // more than three passes
+        assert!(!h.is_finished(), "a looping fade must keep going");
+        c.cancel.store(true, Ordering::SeqCst);
+        h.join().unwrap();
+        let v = recv_pairs(&sock);
+        // It went back to the start after the first pass: once it has
+        // climbed the right side, a later value is on the bottom edge again.
+        // (No fixed sample index — CI timers oversleep, so how many values
+        // arrive per pass varies a lot.)
+        let climbed = v.iter().position(|(_, y)| *y > 0.5);
+        let back =
+            climbed.is_some_and(|i| v[i + 1..].iter().any(|(x, y)| y.abs() < 1e-4 && *x < 0.99));
+        assert!(back, "no second pass: {v:?}");
     }
 }

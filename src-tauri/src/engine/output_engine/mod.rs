@@ -41,7 +41,9 @@ mod warp;
 mod window;
 
 pub use blend::BlendMode;
-pub use motion::{CurveMotion, LayerMotion, MotionParam, MotionProgram, MotionStop, PathMotion};
+pub use motion::{
+    CurveMotion, LayerMotion, MotionParam, MotionProgram, MotionStop, PathMotion, PlainPath,
+};
 use types::compose_display_props;
 pub use types::{
     pan_from_translation, ContentRequest, CrossfadePhase, CrossfadeRequest, FitMode, LayerStyle,

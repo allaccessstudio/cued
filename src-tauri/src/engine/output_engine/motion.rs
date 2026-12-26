@@ -1018,3 +1018,73 @@ mod tests {
             .all(|v| v.is_finite()));
     }
 }
+
+// ---------------------------------------------------------------------------
+// PlainPath — the same path maths for values that aren't a picture
+// ---------------------------------------------------------------------------
+
+/// A 2D path in its own units (no aspect correction), sampled at constant
+/// speed. Network cues use it to move two message values along a drawn path
+/// (QLab 5.4's 2D Network fades), with exactly the shape a Fade cue's Path
+/// mode gives a picture.
+#[derive(Debug, Clone)]
+pub struct PlainPath(CompiledPath);
+
+impl PlainPath {
+    /// Compile `points` (start first): straight segments, or a Catmull-Rom
+    /// spline through them when `smooth`.
+    pub fn new(points: &[[f64; 2]], smooth: bool) -> Self {
+        let mut pts: Vec<[f64; 2]> = Vec::with_capacity(points.len());
+        for p in points {
+            if pts
+                .last()
+                .is_none_or(|last| distance(*last, *p) > POINT_EPSILON)
+            {
+                pts.push(*p);
+            }
+        }
+        let vertices = if smooth && pts.len() > 2 {
+            catmull_rom(&pts)
+        } else {
+            pts
+        };
+        Self(CompiledPath::from_vertices(vertices))
+    }
+
+    /// The point `fraction` (0–1) of the way along the path.
+    pub fn at(&self, fraction: f64) -> [f64; 2] {
+        self.0
+            .at_distance(fraction.clamp(0.0, 1.0) * self.0.length)
+            .0
+    }
+}
+
+#[cfg(test)]
+mod plain_path_tests {
+    use super::PlainPath;
+
+    #[test]
+    fn constant_speed_along_straight_segments() {
+        // An L: 10 across, then 10 up — halfway is the corner.
+        let p = PlainPath::new(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]], false);
+        assert_eq!(p.at(0.0), [0.0, 0.0]);
+        let mid = p.at(0.5);
+        assert!((mid[0] - 10.0).abs() < 1e-9 && mid[1].abs() < 1e-9);
+        assert_eq!(p.at(1.0), [10.0, 10.0]);
+        let q = p.at(0.25);
+        assert!((q[0] - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn smooth_passes_through_the_ends() {
+        let p = PlainPath::new(&[[0.0, 0.0], [5.0, 5.0], [10.0, 0.0]], true);
+        let end = p.at(1.0);
+        assert!((end[0] - 10.0).abs() < 1e-6 && end[1].abs() < 1e-6);
+    }
+
+    #[test]
+    fn degenerate_paths() {
+        assert_eq!(PlainPath::new(&[], false).at(0.5), [0.0, 0.0]);
+        assert_eq!(PlainPath::new(&[[3.0, 4.0]], true).at(0.7), [3.0, 4.0]);
+    }
+}

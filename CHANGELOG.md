@@ -3,6 +3,26 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.51 (2026-12-26)
+
+### Added
+- **2D paths on Network cues** (QLab 5.4), with **looping** (QLab 5.6). Under
+  a message's fade, *Move two numbers along a 2D path*: pick the two
+  arguments and their range, draw the path (click adds a point, drag moves,
+  Alt-click inserts, Delete removes), and choose a smooth curve or straight
+  lines. The two values start on the first point and end on the last, at
+  constant speed, over the fade time. Other numbers in the message still
+  ramp to their end values. With **Loop**, the path repeats until the cue is
+  stopped (the cue then has no fixed length). It is the same path maths as a
+  Fade cue's Path mode.
+- **Bitfocus Companion module** (`integrations/companion-module-cued`) for
+  Stream Deck and other surfaces. It has GO, GO from a cue, Stop / Hard stop
+  / Pause / Resume all, Playhead next, previous and to a cue, per-cue start,
+  stop, pause and resume, and any OSC command. Buttons can show the standby
+  cue and what's running, and light up while cues run. It works over the
+  network with Cued's OSC input (and its passcode). For Companion 4.3 or
+  newer; load it as a developer module until it is in Companion's store.
+
 ## 1.5.50 (2026-12-26)
 
 ### Added

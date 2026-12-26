@@ -1,0 +1,15 @@
+{
+	"name": "cued-showcontrol",
+	"version": "0.1.0",
+	"description": "Bitfocus Companion module for Cued show control",
+	"main": "main.js",
+	"license": "GPL-3.0-or-later",
+	"private": true,
+	"scripts": {
+		"test": "node --test"
+	},
+	"dependencies": {
+		"@companion-module/base": "~2.2.2"
+	},
+	"type": "module"
+}

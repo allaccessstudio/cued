@@ -850,6 +850,21 @@ export interface NetFade {
   rate_hz: number;
   end_args: OscArg[];
   curve: "linear" | "s_curve";
+  /** 2D path (QLab 5.4): two arguments follow a drawn path. */
+  path?: NetPath | null;
+}
+
+/** Two of a Network message's arguments moving along a drawn path. */
+export interface NetPath {
+  /** [x, y] points, start first, in the arguments' own units. */
+  points: [number, number][];
+  smooth: boolean;
+  /** Repeat until stopped (QLab 5.6); the cue then has no duration. */
+  loop_path: boolean;
+  x_arg: number;
+  y_arg: number;
+  /** Editor range [x_min, x_max, y_min, y_max]; playback ignores it. */
+  view?: [number, number, number, number] | null;
 }
 
 export interface OscPatch {

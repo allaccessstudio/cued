@@ -1,7 +1,7 @@
 // Inspector tab for OSC cues — manages the list of messages to send on GO.
-
+import type { NetFade, NetMessageKind, NetPath, OscArg, OscCueData, OscMessage, OscPatch } from "../../lib/types";
+import { PathEditor } from "./PathEditor";
 import { useEffect, useState } from "react";
-import type { NetFade, NetMessageKind, OscArg, OscCueData, OscMessage, OscPatch } from "../../lib/types";
 import { listOscPatches, sendOscTest } from "../../lib/commands";
 import { Select } from "../common/Select";
 import { DEVICE_LIBRARY, applyPreset, deviceForPatch } from "../../lib/deviceLibrary";
@@ -125,7 +125,9 @@ function FadeEditor({ msg, onChange }: { msg: OscMessage; onChange: (m: OscMessa
               value={fade.rate_hz} onChange={(e) => set({ rate_hz: Math.min(60, Math.max(1, parseInt(e.target.value, 10) || 30)) })} />
             <span style={{ color: "var(--wc-text-secondary)" }}>per second</span>
           </div>
-          {msg.args.map((a, i) => (a.type === "int" || a.type === "float") && (
+          {msg.args.map((a, i) => (a.type === "int" || a.type === "float")
+            // The path sets its two arguments: no separate end value.
+            && !(fade.path && (i === fade.path.x_arg || i === fade.path.y_arg)) && (
             <div key={i} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4, fontSize: 12 }}>
               <span style={{ width: 92, color: "var(--wc-text-secondary)" }}>Arg {i + 1}: {String(a.value)} →</span>
               <input style={{ ...inputStyle, flex: 1 }} type="number" step={a.type === "float" ? "any" : "1"}
@@ -139,8 +141,107 @@ function FadeEditor({ msg, onChange }: { msg: OscMessage; onChange: (m: OscMessa
                 }} />
             </div>
           ))}
+          <NetPathEditor msg={msg} fade={fade} onChange={(path) => set({ path })} />
           <div style={{ fontSize: 11, color: "var(--wc-text-muted)" }}>
-            The cue runs for the fade. Stop holds the value it reached.
+            {fade.path?.loop_path
+              ? "The path repeats until the cue is stopped. Stop holds the value it reached."
+              : "The cue runs for the fade. Stop holds the value it reached."}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 2D path (QLab 5.4 / 5.6): two numeric arguments follow a drawn path. */
+function NetPathEditor({ msg, fade, onChange }: {
+  msg: OscMessage;
+  fade: NetFade;
+  onChange: (p: NetPath | null) => void;
+}) {
+  const numericIdx = msg.args.flatMap((a, i) => (a.type === "int" || a.type === "float" ? [i] : []));
+  const path = fade.path ?? null;
+  if (numericIdx.length < 2 && !path) return null;
+  const num = (i: number) => {
+    const v = msg.args[i]?.value;
+    return typeof v === "number" ? v : 0;
+  };
+  const view = path?.view ?? [0, 1, 0, 1];
+  const set = (p: Partial<NetPath>) => path && onChange({ ...path, ...p });
+  const label = { color: "var(--wc-text-secondary)", fontSize: 12 } as const;
+  const range = (k: 0 | 1 | 2 | 3, aria: string) => (
+    <input
+      style={{ ...inputStyle, width: 58 }} type="number" step="any" aria-label={aria}
+      value={view[k]}
+      onChange={(e) => {
+        const v = [...view] as [number, number, number, number];
+        v[k] = parseFloat(e.target.value) || 0;
+        set({ view: v });
+      }}
+    />
+  );
+
+  return (
+    <div style={{ margin: "8px 0", paddingTop: 6, borderTop: "1px dashed var(--wc-border)" }}>
+      <label style={{ display: "flex", gap: 6, alignItems: "center", ...label }}>
+        <input
+          type="checkbox"
+          checked={!!path}
+          onChange={(e) => {
+            if (!e.target.checked) return onChange(null);
+            const [xi, yi] = numericIdx;
+            const x = num(xi), y = num(yi);
+            // Start where the message's values are, in a range around them.
+            const lo = (v: number) => Math.min(0, v), hi = (v: number) => Math.max(1, v);
+            onChange({
+              points: [[x, y], [hi(x), hi(y)]],
+              smooth: false, loop_path: false, x_arg: xi, y_arg: yi,
+              view: [lo(x), hi(x), lo(y), hi(y)],
+            });
+          }}
+        />
+        Move two numbers along a 2D path
+      </label>
+      {path && (
+        <>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", margin: "6px 0" }}>
+            <span style={label}>Across</span>
+            <Select style={{ ...selectStyle, width: 74 }} value={path.x_arg} aria-label="Argument moved across"
+              onChange={(e) => set({ x_arg: parseInt(e.target.value, 10) })}>
+              {numericIdx.map((i) => <option key={i} value={i}>Arg {i + 1}</option>)}
+            </Select>
+            {range(0, "Lowest value across")}<span style={label}>to</span>{range(1, "Highest value across")}
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", margin: "6px 0" }}>
+            <span style={label}>Up</span>
+            <Select style={{ ...selectStyle, width: 74, marginLeft: 16 }} value={path.y_arg} aria-label="Argument moved up"
+              onChange={(e) => set({ y_arg: parseInt(e.target.value, 10) })}>
+              {numericIdx.map((i) => <option key={i} value={i}>Arg {i + 1}</option>)}
+            </Select>
+            {range(2, "Lowest value up")}<span style={label}>to</span>{range(3, "Highest value up")}
+          </div>
+          {path.x_arg === path.y_arg && (
+            <div style={{ fontSize: 11, color: "var(--wc-warn-fg)" }}>Pick two different arguments.</div>
+          )}
+          <PathEditor
+            path={{ points: path.points, smooth: path.smooth, merge: 0, loop_path: path.loop_path, x_param: "translation_y", y_param: "translation_y" }}
+            aspect={1.6}
+            view={{ x: [view[0], view[1]], y: [view[2], view[3]] }}
+            onChange={(g) => set({ points: g.points })}
+          />
+          <div style={{ display: "flex", gap: 14, ...label }}>
+            <label style={{ display: "flex", gap: 5, alignItems: "center" }}>
+              <input type="checkbox" checked={path.smooth} onChange={(e) => set({ smooth: e.target.checked })} />
+              Smooth curve
+            </label>
+            <label style={{ display: "flex", gap: 5, alignItems: "center" }}>
+              <input type="checkbox" checked={path.loop_path} onChange={(e) => set({ loop_path: e.target.checked })} />
+              Loop
+            </label>
+          </div>
+          <div style={{ fontSize: 11, color: "var(--wc-text-muted)", marginTop: 4 }}>
+            The first point is where the two values start (▲), the last where they end (■).
+            The fade time is one pass along the path.
           </div>
         </>
       )}
