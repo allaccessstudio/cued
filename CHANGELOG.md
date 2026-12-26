@@ -3,6 +3,39 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.48 (2026-12-26)
+
+### Changed
+- **Menus are now the system's own.** On macOS they're in the menu bar at
+  the top of the screen; on Windows and Linux they're in the window's menu
+  bar (the main window now has the standard OS frame there). The File /
+  Edit / View / Action buttons are gone from Cued's header.
+- The menus are laid out like QLab's, with more in them:
+  - **Cued** (macOS): About, Check for Updates, Settings, Services, Hide,
+    Quit (⌘Q).
+  - **File**: New, Open, **Open Recent** (submenu, with Clear Menu), Save,
+    Save As, Collect and Save, Import QLab / PowerPoint, Check Workspace,
+    Logs.
+  - **Edit**: Undo / Redo, Copy, Paste, Paste Cue Properties, Duplicate,
+    Delete, Select All, Find and Replace, Find, Move Up / Down, Group /
+    Ungroup. On macOS the standard text items stay at the top so ⌘C / ⌘V
+    work in text fields.
+  - **Cues**: a New … Cue item for every cue type, grouped as in the Add
+    palette.
+  - **Tools**: Load to Time, Renumber, Delete Numbers, Clear All Numbers,
+    Set Playhead to Selected, Record Cue Sequence, Jump to Targets,
+    Highlight Related Cues.
+  - **View**: Edit / Show Mode, Inspector (and on the right), Cue List Tabs,
+    Active Cues strip, Search Bar, Classic Layout, Move Playhead to Next /
+    Previous / Selected Cue, Output Surface.
+  - **Window**: Minimize, Zoom, Full Screen (macOS), Mixer, OSC Monitor,
+    Lighting, Override Controls, Logs.
+  - **Help**: Cued Help, **Keyboard Shortcuts** (a new list of every key),
+    Release Notes, Report a Problem.
+
+### Fixed
+- ⌘F (macOS) didn't open the cue search; only Ctrl+F did.
+
 ## 1.5.47 (2026-12-26)
 
 ### Added

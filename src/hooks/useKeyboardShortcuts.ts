@@ -82,7 +82,7 @@ export function useKeyboardShortcuts(
       // Ctrl+F toggles the in-app search bar and overrides the WebView's native
       // find bar. Handled before the input guard so it works even while a text
       // field (including the search box itself) is focused.
-      if ((e.key === "f" || e.key === "F") && e.ctrlKey) {
+      if ((e.key === "f" || e.key === "F") && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         onToggleSearch?.();
         return;

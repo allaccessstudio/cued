@@ -54,6 +54,7 @@ import type {
   SyncStatus,
   LatestRelease,
   OverrideChannel,
+  NativeTopMenu,
   OverrideState,
 } from "./types";
 
@@ -474,6 +475,11 @@ export const startSequenceRecording = () => invoke<void>("start_sequence_recordi
 /** keep=true adds the replay Group and returns its id; false cancels. */
 export const stopSequenceRecording = (keep: boolean) =>
   invoke<CueId | null>("stop_sequence_recording", { keep });
+
+// ── Native menu bar ──
+export const menuInstall = (menus: NativeTopMenu[]) => invoke<void>("menu_install", { menus });
+export const menuUpdate = (changes: { id: string; checked?: boolean; enabled?: boolean; label?: string }[]) =>
+  invoke<void>("menu_update", { changes });
 
 // ── Override Controls ──
 export const getOverrides = () => invoke<OverrideState[]>("get_overrides");

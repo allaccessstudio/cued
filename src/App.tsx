@@ -18,7 +18,7 @@ import { TransportBar } from "./components/Transport/TransportBar";
 import { useTauriEvents } from "./hooks/useTauriEvents";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useWorkspaceStore } from "./stores/workspaceStore";
-import { addCue, goCue, workspaceHookCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, newWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery } from "./lib/commands";
+import { openExternalUrl, openMixerWindow, addCue, goCue, workspaceHookCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, newWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery } from "./lib/commands";
 import { AboutDialog } from "./components/About/AboutDialog";
 import { UpdateDialog } from "./components/Update/UpdateDialog";
 import { CAN_CHECK_FOR_UPDATES, useUpdateStore } from "./stores/updateStore";
@@ -31,6 +31,33 @@ import { useOverrideStore } from "./stores/overrideStore";
 import { RecordBanner } from "./components/CueList/RecordBanner";
 import { useViewPrefsStore } from "./stores/viewPrefsStore";
 import { PanicButton, WallClock } from "./components/Header/HeaderClock";
+import { ShortcutsDialog } from "./components/Dialogs/ShortcutsDialog";
+import { useNativeMenu } from "./hooks/useNativeMenu";
+import { clickSectionItem, useNativeMenuStore } from "./stores/nativeMenuStore";
+import type { MenuBarItem } from "./components/MenuBar/MenuBarMenu";
+import type { NativeMenuEntry, NativeTopMenu } from "./lib/types";
+import { movePlayheadToSelection } from "./lib/cueOperations";
+
+const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
+
+/** On macOS the Edit menu also has the standard text items; the cue items
+ *  that share their names are labelled apart. */
+const MAC_CUE_LABELS: Record<string, string> = {
+  Undo: "Undo Cue Change",
+  Redo: "Redo Cue Change",
+  Copy: "Copy Cues",
+  Paste: "Paste Cues",
+  "Select All": "Select All Cues",
+};
+
+/** Move the Playhead one cue forward (1) or back (-1) in the active list. */
+async function stepPlayhead(dir: 1 | -1) {
+  const { cues, playheadCueId } = useWorkspaceStore.getState();
+  if (cues.length === 0) return;
+  const idx = cues.findIndex((c) => c.id === playheadCueId);
+  const next = cues[Math.min(cues.length - 1, Math.max(0, idx < 0 ? 0 : idx + dir))];
+  if (next) await setPlayhead(next.id).catch(console.error);
+}
 import type { CollectReport, ImportReport, RecoveryInfo, CueType } from "./lib/types";
 import { QlabImportDialog } from "./components/Import/QlabImportDialog";
 import { confirmScriptCues } from "./lib/scriptTrust";
@@ -310,9 +337,6 @@ function GotoDialog({
   );
 }
 
-// ---------------------------------------------------------------------------
-// File menu
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Collect & Save result dialog
@@ -395,219 +419,6 @@ function CollectResultDialog({
           </button>
         </div>
       </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// File menu
-// ---------------------------------------------------------------------------
-
-function FileMenu({
-  onSave,
-  onSaveAs,
-  onOpen,
-  onNew,
-  onImportQlab,
-  onImportPowerpoint,
-  onCollect,
-  onCheck,
-  onLogs,
-  onPreferences,
-  onAbout,
-  recentFiles,
-  onOpenRecent,
-}: {
-  onSave: () => void;
-  onSaveAs: () => void;
-  onOpen: () => void;
-  onNew: () => void;
-  onImportQlab: () => void;
-  onImportPowerpoint: () => void;
-  onCollect: () => void;
-  onCheck: () => void;
-  onLogs: () => void;
-  onPreferences: () => void;
-  onAbout: () => void;
-  recentFiles: string[];
-  onOpenRecent: (path: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState<string | null>(null);
-
-  const close = () => setOpen(false);
-
-  const act = (fn: () => void) => () => { close(); fn(); };
-
-  const handleQuit = () => {
-    close();
-    void getCurrentWindow().close();
-  };
-
-  const menuItems: Array<
-    | { type: "item"; label: string; shortcut?: string; action: () => void; muted?: boolean }
-    | { type: "separator" }
-  > = [
-    { type: "item", label: "New Workspace",    shortcut: "Ctrl+N",         action: act(onNew) },
-    { type: "item", label: "Open…",           shortcut: "Ctrl+O",         action: act(onOpen) },
-    ...(recentFiles.length > 0
-      ? [
-          { type: "separator" as const },
-          ...recentFiles.map((p) => ({
-            type: "item" as const,
-            label: p.split(/[\\/]/).pop() ?? p,
-            action: act(() => onOpenRecent(p)),
-            muted: true,
-          })),
-        ]
-      : []),
-    { type: "separator" },
-    { type: "item", label: "Save",              shortcut: "Ctrl+S",         action: act(onSave) },
-    { type: "item", label: "Save As…",         shortcut: "Ctrl+Shift+S",   action: act(onSaveAs) },
-    { type: "item", label: "Collect and Save…",                            action: act(onCollect) },
-    { type: "separator" },
-    { type: "item", label: "Import QLab Workspace… (BETA)",                action: act(onImportQlab) },
-    { type: "item", label: "Import PowerPoint…",                           action: act(onImportPowerpoint) },
-    { type: "separator" },
-    { type: "item", label: "Check Workspace…",                             action: act(onCheck) },
-    { type: "item", label: "Logs…",                                        action: act(onLogs) },
-    { type: "separator" },
-    { type: "item", label: "Preferences",     shortcut: "Ctrl+,",          action: act(onPreferences) },
-    { type: "separator" },
-    ...(CAN_CHECK_FOR_UPDATES
-      ? [{ type: "item" as const, label: "Check for Updates…", action: act(() => { onAbout(); void useUpdateStore.getState().checkForUpdates(); }) }]
-      : []),
-    { type: "item", label: "About Cued",                                 action: act(onAbout) },
-    { type: "separator" },
-    { type: "item", label: "Quit",                                         action: handleQuit },
-  ];
-
-  return (
-    <div style={{ position: "relative", flexShrink: 0 }}>
-      {open && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 9990 }} onClick={close} />
-      )}
-      <button
-        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-        style={{
-          background: open ? "var(--wc-bg-surface)" : "transparent",
-          border: "none", color: "var(--wc-text)", cursor: "pointer",
-          fontSize: 12, padding: "3px 8px", borderRadius: 4, userSelect: "none",
-        }}
-      >
-        File
-      </button>
-      {open && (
-        <div
-          style={{
-            position: "absolute", left: 0, top: "100%", marginTop: 2,
-            background: "var(--wc-bg-surface)", border: "1px solid var(--wc-border-strong)", borderRadius: 6,
-            padding: "4px 0", minWidth: 220,
-            boxShadow: "0 8px 24px rgba(0,0,0,0.7)", zIndex: 9999,
-          }}
-        >
-          {menuItems.map((item, i) =>
-            item.type === "separator" ? (
-              <div key={i} style={{ height: 1, background: "var(--wc-border-strong)", margin: "4px 0" }} />
-            ) : (
-              <button
-                key={item.label}
-                onMouseEnter={() => setHovered(item.label)}
-                onMouseLeave={() => setHovered(null)}
-                onClick={(e) => { e.stopPropagation(); item.action(); }}
-                style={{
-                  display: "flex", alignItems: "center", justifyContent: "space-between",
-                  width: "100%", padding: "6px 14px",
-                  background: hovered === item.label ? "var(--wc-bg-hover)" : "transparent",
-                  border: "none",
-                  color: item.muted ? "var(--wc-text-secondary)" : "var(--wc-text)",
-                  fontSize: 13, cursor: "pointer", textAlign: "left", gap: 24,
-                }}
-              >
-                <span
-                  title={item.label}
-                  style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 300 }}
-                >
-                  {item.label}
-                </span>
-                {item.shortcut && (
-                  <span style={{ color: "var(--wc-text-muted)", fontSize: 11, flexShrink: 0 }}>{item.shortcut}</span>
-                )}
-              </button>
-            )
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// View menu
-// ---------------------------------------------------------------------------
-
-interface ViewMenuItem {
-  label: string;
-  checked: boolean;
-  onClick: () => void;
-  shortcut?: string;
-}
-
-function ViewMenu({ items }: { items: ViewMenuItem[] }) {
-  const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState<string | null>(null);
-
-  const close = () => setOpen(false);
-
-  return (
-    <div style={{ position: "relative", flexShrink: 0 }}>
-      {open && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 9990 }} onClick={close} />
-      )}
-      <button
-        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-        style={{
-          background: open ? "var(--wc-bg-surface)" : "transparent",
-          border: "none", color: "var(--wc-text)", cursor: "pointer",
-          fontSize: 12, padding: "3px 8px", borderRadius: 4, userSelect: "none",
-        }}
-      >
-        View
-      </button>
-      {open && (
-        <div
-          style={{
-            position: "absolute", left: 0, top: "100%", marginTop: 2,
-            background: "var(--wc-bg-surface)", border: "1px solid var(--wc-border-strong)", borderRadius: 6,
-            padding: "4px 0", minWidth: 200,
-            boxShadow: "0 8px 24px rgba(0,0,0,0.7)", zIndex: 9999,
-          }}
-        >
-          {items.map((item) => (
-            <button
-              key={item.label}
-              onMouseEnter={() => setHovered(item.label)}
-              onMouseLeave={() => setHovered(null)}
-              onClick={(e) => { e.stopPropagation(); close(); item.onClick(); }}
-              style={{
-                display: "flex", alignItems: "center", gap: 8,
-                width: "100%", padding: "6px 14px",
-                background: hovered === item.label ? "var(--wc-bg-hover)" : "transparent",
-                border: "none", color: "var(--wc-text)", fontSize: 13,
-                cursor: "pointer", textAlign: "left",
-              }}
-            >
-              <span style={{ width: 14, textAlign: "center", color: "var(--wc-text-secondary)" }}>
-                {item.checked ? "✓" : ""}
-              </span>
-              <span style={{ flex: 1 }}>{item.label}</span>
-              {item.shortcut && (
-                <span style={{ color: "var(--wc-text-muted)", fontSize: 11 }}>{item.shortcut}</span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
@@ -1389,6 +1200,224 @@ export default function App() {
     })),
   ];
 
+  // ── System menu bar (macOS menu bar / the window's menu bar elsewhere) ──
+  const editSection = useNativeMenuStore((s) => s.sections.Edit ?? []);
+  const actionSection = useNativeMenuStore((s) => s.sections.Action ?? []);
+  const hasSelectionForMenu = useWorkspaceStore((s) => s.selectedCueId !== null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // Edit's Undo / Redo availability is asked for when the workspace changes
+  // (there is no "menu opened" signal from a native menu).
+  const cuesForMenu = useWorkspaceStore((s) => s.cues);
+  useEffect(() => { document.dispatchEvent(new Event("cued:menu-refresh")); }, [cuesForMenu]);
+
+  const fromSection = (section: string, items: MenuBarItem[], rename: Record<string, string> = {}): NativeMenuEntry[] =>
+    items.map((i) =>
+      i.type === "separator"
+        ? { kind: "separator" as const }
+        : i.checked !== undefined
+          ? { kind: "check" as const, id: `${section}::${i.label}`, label: rename[i.label] ?? i.label, checked: i.checked, enabled: !i.disabled }
+          : { kind: "item" as const, id: `${section}::${i.label}`, label: rename[i.label] ?? i.label, enabled: !i.disabled },
+    );
+  const cueGroups = ["Media", "Control", "Show control", "Cues that act on cues"];
+  const sep = { kind: "separator" as const };
+  const item = (id: string, label: string, enabled = true): NativeMenuEntry => ({ kind: "item", id, label, enabled });
+  const check = (id: string, label: string, checked: boolean): NativeMenuEntry => ({ kind: "check", id, label, checked });
+  const menus: NativeTopMenu[] = [
+    ...(IS_MAC
+      ? [{
+          label: "Cued",
+          items: [
+            item("app.about", "About Cued"),
+            ...(CAN_CHECK_FOR_UPDATES ? [item("app.updates", "Check for Updates…")] : []),
+            sep,
+            item("app.preferences", "Settings…"),
+            sep,
+            { kind: "predefined" as const, name: "services" as const },
+            sep,
+            { kind: "predefined" as const, name: "hide" as const },
+            { kind: "predefined" as const, name: "hide_others" as const },
+            { kind: "predefined" as const, name: "show_all" as const },
+            sep,
+            { kind: "item" as const, id: "app.quit", label: "Quit Cued", accelerator: "CmdOrCtrl+Q" },
+          ],
+        }]
+      : []),
+    {
+      label: "File",
+      items: [
+        item("file.new", "New Workspace"),
+        item("file.open", "Open…"),
+        {
+          kind: "submenu",
+          label: "Open Recent",
+          items: recentFiles.length
+            ? [
+                ...recentFiles.map((p, i) => item(`recent.${i}`, p.split(/[\\/]/).pop() ?? p)),
+                sep,
+                item("recent.clear", "Clear Menu"),
+              ]
+            : [item("recent.none", "No Recent Workspaces", false)],
+        },
+        sep,
+        item("file.save", "Save"),
+        item("file.saveAs", "Save As…"),
+        item("file.collect", "Collect and Save…"),
+        sep,
+        item("file.importQlab", "Import QLab Workspace… (Beta)"),
+        item("file.importPpt", "Import PowerPoint…"),
+        sep,
+        item("file.check", "Check Workspace…"),
+        item("file.logs", "Show Logs…"),
+        ...(IS_MAC
+          ? []
+          : [sep, item("app.preferences", "Preferences…"), sep, item("app.quit", "Exit")]),
+      ],
+    },
+    {
+      label: "Edit",
+      items: IS_MAC
+        ? [
+            // macOS: the standard text items, so ⌘Z / ⌘C / ⌘V / ⌘A keep
+            // working in text fields; the cue versions follow, named apart.
+            { kind: "predefined", name: "undo" },
+            { kind: "predefined", name: "redo" },
+            sep,
+            { kind: "predefined", name: "cut" },
+            { kind: "predefined", name: "copy" },
+            { kind: "predefined", name: "paste" },
+            { kind: "predefined", name: "select_all" },
+            sep,
+            ...fromSection("Edit", editSection, MAC_CUE_LABELS),
+            sep,
+            item("edit.find", "Find…"),
+          ]
+        : [...fromSection("Edit", editSection), sep, item("edit.find", "Find…")],
+    },
+    {
+      label: "Cues",
+      items: cueGroups.flatMap((g, gi) => [
+        ...(gi > 0 ? [sep] : []),
+        ...addCueItems
+          .filter((c) => c.group === g)
+          .map((c) => item(`cue.${c.type}`, `New ${c.label} Cue`)),
+      ]),
+    },
+    {
+      label: "Tools",
+      items: [
+        item("tools.loadToTime", "Load to Time…", hasSelectionForMenu),
+        sep,
+        ...fromSection("Action", actionSection),
+        sep,
+        check("tools.highlightRelated", "Highlight Related Cues", highlightRelated),
+      ],
+    },
+    {
+      label: "View",
+      items: [
+        check("view.edit", "Edit Mode", !showMode),
+        check("view.show", "Show Mode", showMode),
+        sep,
+        check("view.inspector", "Inspector", inspectorOpen),
+        check("view.inspectorRight", "Inspector on the Right", inspectorDock === "right"),
+        check("view.tabs", "Cue List Tabs", showCueListTabs),
+        check("view.active", "Active Cues Strip (Classic Layout)", showActiveCues),
+        check("view.search", "Search Bar", showSearchBar),
+        check("view.classic", "Classic Layout", layout === "classic"),
+        sep,
+        item("view.playheadNext", "Move Playhead to Next Cue"),
+        item("view.playheadPrev", "Move Playhead to Previous Cue"),
+        item("view.playheadToSel", "Move Playhead to Selected Cue", hasSelectionForMenu),
+        sep,
+        check("view.surface", "Output Surface", outputSurfaceVisible),
+      ],
+    },
+    {
+      label: "Window",
+      items: [
+        { kind: "predefined", name: "minimize" },
+        { kind: "predefined", name: "maximize" },
+        ...(IS_MAC ? [{ kind: "predefined" as const, name: "fullscreen" as const }] : []),
+        sep,
+        item("window.mixer", "Mixer"),
+        item("window.osc", "OSC Monitor"),
+        item("window.lighting", "Lighting"),
+        check("window.overrides", "Override Controls", overridePanelOpen),
+        item("window.logs", "Logs"),
+        ...(IS_MAC ? [sep, { kind: "predefined" as const, name: "bring_all_to_front" as const }] : []),
+      ],
+    },
+    {
+      label: "Help",
+      items: [
+        item("help.guide", "Cued Help"),
+        item("help.shortcuts", "Keyboard Shortcuts"),
+        item("help.releases", "Release Notes"),
+        item("help.issue", "Report a Problem…"),
+        ...(IS_MAC
+          ? []
+          : [
+              sep,
+              ...(CAN_CHECK_FOR_UPDATES ? [item("app.updates", "Check for Updates…")] : []),
+              item("app.about", "About Cued"),
+            ]),
+      ],
+    },
+  ];
+
+  const menuActions: Record<string, () => void> = {
+    "app.about": () => setShowAbout(true),
+    "app.updates": () => { setShowAbout(true); void useUpdateStore.getState().checkForUpdates(); },
+    "app.preferences": () => void openPreferencesWindow(),
+    "app.quit": () => void getCurrentWindow().close(),
+    "file.new": () => void handleNew(),
+    "file.open": () => void handleOpen(),
+    "recent.clear": () => { setRecentFiles([]); try { localStorage.removeItem(RECENT_FILES_KEY); } catch { /* ignore */ } },
+    "file.save": () => void handleSave(),
+    "file.saveAs": () => void handleSaveAs(),
+    "file.collect": () => void handleCollectAndSave(),
+    "file.importQlab": () => void handleImportQlab(),
+    "file.importPpt": () => void handleImportPowerpoint(),
+    "file.check": () => setPreflightOpen(true),
+    "file.logs": () => setLogsOpen(true),
+    "edit.find": () => { if (!showSearchBar) handleToggleSearch(); else searchInputRef.current?.focus(); },
+    "tools.loadToTime": () => {
+      const id = useWorkspaceStore.getState().selectedCueId;
+      if (id) document.dispatchEvent(new CustomEvent("cued:load-to-time", { detail: { cueId: id } }));
+    },
+    "tools.highlightRelated": () => setHighlightRelated(!highlightRelated),
+    "view.edit": () => setShowMode(false),
+    "view.show": () => setShowMode(true),
+    "view.inspector": () => setInspectorOpen((v) => !v),
+    "view.inspectorRight": () => setInspectorDock((d) => (d === "right" ? "bottom" : "right")),
+    "view.tabs": () => setShowCueListTabs((v) => !v),
+    "view.active": () => setShowActiveCues((v) => !v),
+    "view.search": handleToggleSearch,
+    "view.classic": () => setLayout(layout === "classic" ? "modern" : "classic"),
+    "view.playheadNext": () => void stepPlayhead(1).then(handleRefresh),
+    "view.playheadPrev": () => void stepPlayhead(-1).then(handleRefresh),
+    "view.playheadToSel": () => void movePlayheadToSelection(handleRefresh),
+    "view.surface": () => void handleToggleSurface(),
+    "window.mixer": () => void openMixerWindow().catch(console.error),
+    "window.osc": () => document.dispatchEvent(new Event("cued:toggle-osc-monitor")),
+    "window.lighting": () => document.dispatchEvent(new Event("cued:toggle-lighting")),
+    "window.overrides": () => setOverridePanelOpen(!overridePanelOpen),
+    "window.logs": () => setLogsOpen(true),
+    "help.guide": () => void openExternalUrl("https://github.com/allaccessstudio/cued#readme"),
+    "help.releases": () => void openExternalUrl("https://github.com/allaccessstudio/cued/releases"),
+    "help.issue": () => void openExternalUrl("https://github.com/allaccessstudio/cued/issues/new"),
+    "help.shortcuts": () => setShortcutsOpen(true),
+  };
+  recentFiles.forEach((p, i) => { menuActions[`recent.${i}`] = () => guardUnsaved(() => void openWorkspacePath(p)); });
+  addCueItems.forEach((c) => { menuActions[`cue.${c.type}`] = () => c.onAdd(); });
+  for (const [section, items] of [["Edit", editSection], ["Action", actionSection]] as const) {
+    for (const i of items) {
+      if (i.type === "item") menuActions[`${section}::${i.label}`] = () => clickSectionItem(section, i.label);
+    }
+  }
+  useNativeMenu(menus, menuActions);
+
+
 
   const titleBarName = workspaceInfo
     ? `${workspaceInfo.name}${workspaceInfo.is_modified ? " •" : ""}`
@@ -1540,6 +1569,7 @@ export default function App() {
       <UpdateDialog />
       {preflightOpen && <PreflightModal onClose={() => setPreflightOpen(false)} />}
       {logsOpen && <LogViewerModal onClose={() => setLogsOpen(false)} />}
+      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
 
       {/* Header — one row: window controls and menus, the draggable workspace
           title (flex: 1, never squeezed below 120 px so the window stays
@@ -1548,40 +1578,12 @@ export default function App() {
           drag-region on the row itself so menus/buttons keep working on
           Linux/WebKitGTK. */}
       <header className="cued-header">
-        <WindowControls />
-        <FileMenu
-          onSave={() => void handleSave()}
-          onSaveAs={() => void handleSaveAs()}
-          onOpen={() => void handleOpen()}
-          onNew={() => void handleNew()}
-          onImportQlab={() => void handleImportQlab()}
-          onImportPowerpoint={() => void handleImportPowerpoint()}
-          onCollect={() => void handleCollectAndSave()}
-          onCheck={() => setPreflightOpen(true)}
-          onLogs={() => setLogsOpen(true)}
-          onPreferences={() => void openPreferencesWindow()}
-          onAbout={() => setShowAbout(true)}
-          recentFiles={recentFiles}
-          onOpenRecent={(p) => guardUnsaved(() => void openWorkspacePath(p))}
-        />
+        {IS_MAC && <WindowControls />}
+        {/* Edit / Action render nothing themselves now: their items go to the
+            system menu bar (useNativeMenu); they stay mounted for their dialogs. */}
         <EditMenu onRefresh={handleRefresh} />
-        <ViewMenu
-          items={[
-            { label: "Show Mode",      checked: showMode,             onClick: () => setShowMode((v) => !v),       shortcut: "F5" },
-            { label: "Cue List Tabs",  checked: showCueListTabs,      onClick: () => setShowCueListTabs((v) => !v) },
-            { label: "Active Cues",    checked: showActiveCues,       onClick: () => setShowActiveCues((v) => !v) },
-            { label: "Search Bar",     checked: showSearchBar,         onClick: handleToggleSearch, shortcut: "Ctrl+F" },
-            { label: "Inspector",      checked: inspectorOpen,         onClick: () => setInspectorOpen((v) => !v) },
-            { label: "Inspector on the Right", checked: inspectorDock === "right", onClick: () => setInspectorDock((d) => (d === "right" ? "bottom" : "right")) },
-            { label: "Output Surface", checked: outputSurfaceVisible,  onClick: () => void handleToggleSurface() },
-            { label: "Classic Layout", checked: layout === "classic", onClick: () => setLayout(layout === "classic" ? "modern" : "classic") },
-            { label: "Highlight Related Cues", checked: highlightRelated, onClick: () => setHighlightRelated(!highlightRelated) },
-            { label: "Override Controls", checked: overridePanelOpen, onClick: () => setOverridePanelOpen(!overridePanelOpen) },
-          ]}
-        />
         <ActionMenu onDone={handleRefresh} />
 
-        <span className="cued-header-sep" aria-hidden />
         {/* Drag region: app name + workspace name */}
         <div
           data-tauri-drag-region

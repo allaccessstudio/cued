@@ -5,7 +5,13 @@
 // same markup in App.tsx; Edit and Action are built on it so a fourth and
 // fifth copy never appeared. They can migrate here whenever they are touched.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNativeMenuStore } from "../../stores/nativeMenuStore";
+
+/** Menus live in the system menu bar (macOS menu bar, the window's menu bar
+ *  on Windows / Linux): a MenuBarMenu then draws nothing and publishes its
+ *  items there instead (App builds the bar, see useNativeMenu). */
+export const NATIVE_MENUS = true;
 
 export type MenuBarItem =
   | { type: "separator" }
@@ -33,7 +39,27 @@ interface Props {
   onOpen?: () => void;
 }
 
-export function MenuBarMenu({ label, title, items, minWidth = 210, onOpen }: Props) {
+export function MenuBarMenu(props: Props) {
+  return NATIVE_MENUS ? <NativeSection {...props} /> : <InWindowMenu {...props} />;
+}
+
+/** Publishes the items to the native menu bar; refreshes item state (onOpen)
+ *  when App asks — there is no "menu opened" signal from the OS menu. */
+function NativeSection({ label, items, onOpen }: Props) {
+  const setSection = useNativeMenuStore((s) => s.setSection);
+  useEffect(() => { setSection(label, items); });
+  useEffect(() => {
+    if (!onOpen) return;
+    onOpen();
+    const refresh = () => onOpen();
+    document.addEventListener("cued:menu-refresh", refresh);
+    return () => document.removeEventListener("cued:menu-refresh", refresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
+function InWindowMenu({ label, title, items, minWidth = 210, onOpen }: Props) {
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
 
