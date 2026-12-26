@@ -38,7 +38,7 @@ sha2 = "0.11"
 thiserror = "2"
 anyhow = "1"
 # Dates and times (chrono is unmaintained, RUSTSEC-2026-0543)
-jiff = { version = "0.2", features = ["serde"] }
+jiff = { version = "1.1", features = ["serde"] }
 # Pin iana-time-zone (transitive dep of chrono) to < 0.1.65.
 # Version 0.1.65 pulled windows-core 0.62 which conflicts with
 # cpal 0.18's windows 0.61 dependency on Windows — the two versions of the
