@@ -280,10 +280,14 @@ pub fn go(
     let result = transport.go(cue_list).map_err(|e| e.to_string())?;
     if let Some(&fired) = result.triggered.first() {
         note_recorded_go(fired, cue_list, &app_handle);
-        crate::sync::publish(crate::sync::protocol::TransportEvent::GoCue {
-            list_id: cue_list.id,
-            cue_id: fired,
-        });
+        crate::sync::publish_for(
+            &state.workspaces,
+            &slot,
+            crate::sync::protocol::TransportEvent::GoCue {
+                list_id: cue_list.id,
+                cue_id: fired,
+            },
+        );
     }
 
     // Emit state changes for cues stopped by a Stop Cue action.
@@ -399,17 +403,25 @@ fn fire_cue(
     let result = transport
         .go_by_id(cue_list, &id)
         .map_err(|e| e.to_string())?;
-    crate::sync::publish(crate::sync::protocol::TransportEvent::GoCue {
-        list_id: cue_list.id,
-        cue_id: id,
-    });
+    crate::sync::publish_for(
+        &state.workspaces,
+        slot,
+        crate::sync::protocol::TransportEvent::GoCue {
+            list_id: cue_list.id,
+            cue_id: id,
+        },
+    );
     if keep_playhead && cue_list.playhead_cue_id != playhead_before {
         // Put it back (backups too: they move theirs on GoCue).
         if cue_list.set_playhead(playhead_before).is_ok() {
-            crate::sync::publish(crate::sync::protocol::TransportEvent::Playhead {
-                list_id: cue_list.id,
-                cue_id: playhead_before,
-            });
+            crate::sync::publish_for(
+                &state.workspaces,
+                slot,
+                crate::sync::protocol::TransportEvent::Playhead {
+                    list_id: cue_list.id,
+                    cue_id: playhead_before,
+                },
+            );
         }
     }
 
@@ -462,7 +474,11 @@ pub fn stop_all(
     window: tauri::WebviewWindow,
 ) -> Result<(), String> {
     let slot = state.slot(&window);
-    crate::sync::publish(crate::sync::protocol::TransportEvent::StopAll);
+    crate::sync::publish_for(
+        &state.workspaces,
+        &slot,
+        crate::sync::protocol::TransportEvent::StopAll,
+    );
     let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let context = make_context(&state, &slot, stop_fade_ms);
@@ -555,7 +571,11 @@ pub fn stop_cue(
 ) -> Result<(), String> {
     let slot = state.slot(&window);
     if let Ok(id) = cue_id.parse() {
-        crate::sync::publish(crate::sync::protocol::TransportEvent::StopCue { cue_id: id });
+        crate::sync::publish_for(
+            &state.workspaces,
+            &slot,
+            crate::sync::protocol::TransportEvent::StopCue { cue_id: id },
+        );
     }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
@@ -599,7 +619,11 @@ pub fn hard_stop_cue(
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     // Backups have no hard-stop-one-cue message; they stop it (with the
     // usual short fade), which keeps them in step.
-    crate::sync::publish(crate::sync::protocol::TransportEvent::StopCue { cue_id: id });
+    crate::sync::publish_for(
+        &state.workspaces,
+        &slot,
+        crate::sync::protocol::TransportEvent::StopCue { cue_id: id },
+    );
     let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let context = make_context(&state, &slot, 0);
     let mut transport = Transport::new(context);
@@ -636,7 +660,11 @@ pub fn pause_cue(
 ) -> Result<(), String> {
     let slot = state.slot(&window);
     if let Ok(id) = cue_id.parse() {
-        crate::sync::publish(crate::sync::protocol::TransportEvent::PauseCue { cue_id: id });
+        crate::sync::publish_for(
+            &state.workspaces,
+            &slot,
+            crate::sync::protocol::TransportEvent::PauseCue { cue_id: id },
+        );
     }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
@@ -693,7 +721,11 @@ pub fn resume_cue(
 ) -> Result<(), String> {
     let slot = state.slot(&window);
     if let Ok(id) = cue_id.parse() {
-        crate::sync::publish(crate::sync::protocol::TransportEvent::ResumeCue { cue_id: id });
+        crate::sync::publish_for(
+            &state.workspaces,
+            &slot,
+            crate::sync::protocol::TransportEvent::ResumeCue { cue_id: id },
+        );
     }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;

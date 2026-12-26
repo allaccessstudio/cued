@@ -161,6 +161,7 @@ fn server_loop(
 
         log::info!("OSC server listening on {addr}");
         crate::health::clear(OSC_PORT_ALERT);
+        set_passcode_flag(&config.passcode);
         let mut buf = [0u8; 4096];
         // 50 ms window catches Windows loopback duplicates and OSC controllers
         // that send each message twice at the same millisecond.
@@ -181,6 +182,7 @@ fn server_loop(
                         if new.passcode != config.passcode {
                             gate = PasscodeGate::default();
                         }
+                        set_passcode_flag(&new.passcode);
                         config = new;
                         continue;
                     }
@@ -471,6 +473,8 @@ enum OscAction {
     CueQuery { who: String, property: String },
     /// Read a workspace-level value (`/cueLists`, `/runningCues`…) and reply.
     WorkspaceQuery(String),
+    /// `/workspaces`: the open workspaces (QLab's list, for choosing one).
+    ListWorkspaces,
     /// Address (or its arguments) does not map to any Cued command.
     Unmatched,
 }
@@ -540,27 +544,36 @@ fn handle_message(
         action = OscAction::Unmatched;
     }
 
+    // Which workspace: the one `/workspace/{id}/…` names, else the front one
+    // (QLab). A name that matches no open workspace is an error, not a GO in
+    // whichever happens to be in front.
+    let Some(state) = tauri::Manager::try_state::<crate::state::AppState>(app_handle) else {
+        return;
+    };
+    let slot = match workspace_id_in(&msg.addr) {
+        Some(id) => match state.workspaces.find(id) {
+            Some(s) => s,
+            None => {
+                if !matches!(action, OscAction::Unmatched) {
+                    log::warn!("OSC: {} — no open workspace called {id:?}", msg.addr);
+                    push_status(replies, &msg.addr, "error");
+                }
+                return;
+            }
+        },
+        None => state.front(),
+    };
+
     match action {
         OscAction::Command(payload) => {
-            // Show control without a workspace of its own goes to the front
-            // workspace's window only (QLab); every window would GO otherwise.
-            if let Some(state) = tauri::Manager::try_state::<crate::state::AppState>(app_handle) {
-                crate::state::workspaces::emit_to_slot(
-                    app_handle,
-                    &state.front(),
-                    "osc-command",
-                    &payload,
-                );
-            }
+            // To that workspace's window only; every window would GO otherwise.
+            crate::state::workspaces::emit_to_slot(app_handle, &slot, "osc-command", &payload);
             let _ = app_handle.emit("osc-activity", serde_json::json!({}));
         }
         OscAction::CueListRequest => crate::engine::osc_feedback::request_cue_list(),
         OscAction::PlayheadRequest => crate::engine::osc_feedback::request_playhead(),
         OscAction::Reply(data) => push_reply(replies, &msg.addr, Ok(data)),
         OscAction::CueQuery { who, property } => {
-            use tauri::Manager;
-            let state = app_handle.state::<crate::state::AppState>();
-            let slot = state.front();
             let result = match slot.workspace.lock() {
                 Ok(ws) => crate::engine::osc_query::cue_query(&ws, &who, &property),
                 Err(_) => Err(crate::engine::osc_query::NotFound),
@@ -568,17 +581,60 @@ fn handle_message(
             push_reply(replies, &msg.addr, result);
         }
         OscAction::WorkspaceQuery(addr) => {
-            use tauri::Manager;
-            let state = app_handle.state::<crate::state::AppState>();
-            let slot = state.front();
             let result = match slot.workspace.lock() {
                 Ok(ws) => crate::engine::osc_query::workspace_query(&ws, &addr),
                 Err(_) => Err(crate::engine::osc_query::NotFound),
             };
             push_reply(replies, &msg.addr, result);
         }
+        OscAction::ListWorkspaces => {
+            let list: Vec<serde_json::Value> = state
+                .workspaces
+                .all()
+                .iter()
+                .map(|s| {
+                    let name = s
+                        .workspace
+                        .lock()
+                        .map(|w| {
+                            w.file_path
+                                .as_ref()
+                                .and_then(|p| p.file_stem())
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| w.metadata.name.clone())
+                        })
+                        .unwrap_or_default();
+                    serde_json::json!({
+                        "uniqueID": s.uid,
+                        "displayName": name,
+                        "hasPasscode": crate::engine::osc_server::passcode_set(),
+                        "version": env!("CARGO_PKG_VERSION"),
+                    })
+                })
+                .collect();
+            push_reply(replies, &msg.addr, Ok(serde_json::json!(list)));
+        }
         OscAction::Unmatched => {}
     }
+}
+
+/// Whether OSC needs a passcode (`/workspaces` reports it, like QLab).
+static PASSCODE_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn set_passcode_flag(passcode: &str) {
+    PASSCODE_SET.store(!passcode.is_empty(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether OSC input asks for a passcode.
+pub fn passcode_set() -> bool {
+    PASSCODE_SET.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The workspace id in `/workspace/{id}/…`, if the address has one.
+fn workspace_id_in(addr: &str) -> Option<&str> {
+    let rest = addr.strip_prefix("/workspace/")?;
+    let id = rest.split('/').next()?;
+    (!id.is_empty()).then_some(id)
 }
 
 /// `translation[/x|/y][/live]` → `((x, y), live)`; a missing axis is `null`
@@ -735,12 +791,21 @@ fn property_write(property: &str, args: &[rosc::OscType]) -> Option<serde_json::
     Some(json)
 }
 
+/// A reply's JSON, as QLab sends it: the address asked, in full (QLab clients
+/// match replies by it), plus `workspace_id` when it named a workspace.
+fn reply_json(raw_addr: &str, mut body: serde_json::Value) -> serde_json::Value {
+    body["address"] = serde_json::json!(raw_addr);
+    if let Some(id) = workspace_id_in(raw_addr) {
+        body["workspace_id"] = serde_json::json!(id);
+    }
+    body
+}
+
 /// Queue a `/reply{address}` with only a status (QLab's "denied").
 fn push_status(replies: &mut Vec<Vec<u8>>, raw_addr: &str, status: &str) {
-    let addr = strip_workspace_prefix(raw_addr);
-    let json = serde_json::json!({ "address": addr, "status": status });
+    let json = reply_json(raw_addr, serde_json::json!({ "status": status }));
     if let Ok(bytes) = rosc::encoder::encode(&rosc::OscPacket::Message(rosc::OscMessage {
-        addr: format!("/reply{addr}"),
+        addr: format!("/reply{raw_addr}"),
         args: vec![rosc::OscType::String(json.to_string())],
     })) {
         replies.push(bytes);
@@ -753,13 +818,13 @@ fn push_reply(
     raw_addr: &str,
     result: crate::engine::osc_query::QueryResult,
 ) {
-    let addr = strip_workspace_prefix(raw_addr);
-    let json = match result {
-        Ok(data) => serde_json::json!({ "address": addr, "status": "ok", "data": data }),
-        Err(_) => serde_json::json!({ "address": addr, "status": "error" }),
+    let body = match result {
+        Ok(data) => serde_json::json!({ "status": "ok", "data": data }),
+        Err(_) => serde_json::json!({ "status": "error" }),
     };
+    let json = reply_json(raw_addr, body);
     if let Ok(bytes) = rosc::encoder::encode(&rosc::OscPacket::Message(rosc::OscMessage {
-        addr: format!("/reply{addr}"),
+        addr: format!("/reply{raw_addr}"),
         args: vec![rosc::OscType::String(json.to_string())],
     })) {
         replies.push(bytes);
@@ -770,8 +835,8 @@ fn push_reply(
 // QLab-compatible addresses
 // ---------------------------------------------------------------------------
 
-/// `/workspace/{id}/go` → `/go`. Cued has one workspace open, so the id is
-/// accepted whatever it is (QLab accepts a name or unique id there).
+/// `/workspace/{id}/go` → `/go`. Which workspace the id names is decided in
+/// `handle_message` (`workspace_id_in`).
 fn strip_workspace_prefix(addr: &str) -> &str {
     match addr.strip_prefix("/workspace/") {
         Some(rest) => match rest.find('/') {
@@ -818,6 +883,7 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
         |c: &str, n: &str| OscAction::Command(serde_json::json!({ "command": c, "cue_number": n }));
     match addr {
         "/thump" => return OscAction::Reply(serde_json::json!("thump")),
+        "/workspaces" => return OscAction::ListWorkspaces,
         a if args.is_empty() && crate::engine::osc_query::is_workspace_query(a) => {
             return OscAction::WorkspaceQuery(a.to_string())
         }
@@ -1652,5 +1718,52 @@ mod tests {
         assert!(!is_matched("/cued/cue/11/teleport", &[]));
         assert!(!is_matched("/cued/cue/11/seek", &[])); // seek without a value
         assert!(!is_matched("/cued/nope", &[]));
+    }
+
+    #[test]
+    fn replies_keep_the_full_address() {
+        let mut out = Vec::new();
+        push_reply(
+            &mut out,
+            "/workspace/second/runningCues",
+            Ok(serde_json::json!([])),
+        );
+        push_status(&mut out, "/go", "denied");
+        let decode = |b: &[u8]| match rosc::decoder::decode_udp(b).unwrap().1 {
+            rosc::OscPacket::Message(m) => m,
+            _ => panic!("not a message"),
+        };
+        let a = decode(&out[0]);
+        assert_eq!(a.addr, "/reply/workspace/second/runningCues");
+        let Some(rosc::OscType::String(j)) = a.args.first() else {
+            panic!()
+        };
+        let j: serde_json::Value = serde_json::from_str(j).unwrap();
+        assert_eq!(j["address"], "/workspace/second/runningCues");
+        assert_eq!(j["workspace_id"], "second");
+        let b = decode(&out[1]);
+        assert_eq!(b.addr, "/reply/go");
+        let Some(rosc::OscType::String(j)) = b.args.first() else {
+            panic!()
+        };
+        assert!(serde_json::from_str::<serde_json::Value>(j)
+            .unwrap()
+            .get("workspace_id")
+            .is_none());
+    }
+
+    #[test]
+    fn workspace_ids_in_addresses() {
+        assert_eq!(workspace_id_in("/workspace/Preshow/go"), Some("Preshow"));
+        assert_eq!(
+            workspace_id_in("/workspace/ABC-123/cue/1/start"),
+            Some("ABC-123")
+        );
+        assert_eq!(workspace_id_in("/go"), None);
+        assert_eq!(workspace_id_in("/workspace//go"), None);
+        assert!(matches!(
+            resolve_action("/workspaces", &[]),
+            OscAction::ListWorkspaces
+        ));
     }
 }

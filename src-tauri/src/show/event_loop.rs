@@ -91,7 +91,14 @@ pub fn run(
         let slots = workspaces.all();
         per_slot.retain(|n, _| slots.iter().any(|s| s.number == *n));
         let front = workspaces.front();
-        let owner = outputs_owner(&slots);
+        // The engines show every open workspace's outputs (a no-op unless
+        // they changed — covers open / new / close / crash recovery without
+        // hooking every path). Skipped this tick if a workspace is busy.
+        crate::commands::workspace_window_cmds::sync_video_outputs(
+            &workspaces,
+            &output_engine,
+            false,
+        );
         for slot in &slots {
             let st = per_slot.entry(slot.number).or_default();
             tick_workspace(
@@ -103,7 +110,6 @@ pub fn run(
                 &inputs,
                 st,
                 slot.label == front.label,
-                owner.as_deref() == Some(slot.label.as_str()),
             );
         }
         // 12. Garbage-collect finished audio voices.
@@ -164,23 +170,6 @@ struct TickInputs {
     /// on the ones in its own lists. Taken from the queue once, here — taking
     /// it per workspace would let the first one swallow everyone's.
     acting: Vec<CueId>,
-}
-
-/// The workspace whose video outputs, screens and DMX outputs the engines
-/// follow: the first open workspace with a show in it (saved, or edited), or
-/// the first one. The engines hold one layout; pushing every workspace's in
-/// turn would flip the projectors back and forth each tick.
-fn outputs_owner(slots: &[Arc<WorkspaceSlot>]) -> Option<String> {
-    slots
-        .iter()
-        .find(|s| {
-            s.workspace
-                .try_lock()
-                .map(|w| w.file_path.is_some() || w.is_modified)
-                .unwrap_or(false)
-        })
-        .or_else(|| slots.first())
-        .map(|s| s.label.clone())
 }
 
 /// Read what the machine produced this tick (see [`TickInputs`]) and send the
@@ -515,7 +504,6 @@ fn reap_voice_completed_children(
 
 /// One workspace's tick: everything that touches its cues, with updates sent
 /// to its own window. `is_front`: OSC feedback follows the front workspace.
-/// `owns_outputs`: the engines follow this workspace's video outputs.
 #[allow(clippy::too_many_arguments)]
 fn tick_workspace(
     handle: &tauri::AppHandle,
@@ -526,7 +514,6 @@ fn tick_workspace(
     inputs: &TickInputs,
     st: &mut SlotLoop,
     is_front: bool,
-    owns_outputs: bool,
 ) {
     let workspace = &slot.workspace;
     let prev_group_state = &mut st.prev_group_state;
@@ -628,13 +615,6 @@ fn tick_workspace(
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let ws_patches = ws.output_patches.clone();
     let ws_default_patch = ws.default_output_patch_id;
-    // Keep the engine's projector-alignment mirror in sync with the loaded
-    // workspace (no-op unless it actually changed — covers open/new/recovery
-    // without hooking every load path). Only the workspace that owns the
-    // outputs: see `outputs_owner`.
-    if owns_outputs {
-        output_engine.sync_outputs_config(&ws.outputs_config());
-    }
     let ws_osc_patches = ws.osc_patches.clone();
     let ws_fixtures = ws.fixtures.clone();
     let ws_fixture_groups = ws.fixture_groups.clone();
@@ -1014,10 +994,16 @@ fn tick_workspace(
         tc_fire.clear();
     }
     for (list_id, cue_id) in &tc_fire {
-        crate::sync::publish(crate::sync::protocol::TransportEvent::GoCue {
-            list_id: *list_id,
-            cue_id: *cue_id,
-        });
+        if let Some(state) = tauri::Manager::try_state::<crate::state::AppState>(handle) {
+            crate::sync::publish_for(
+                &state.workspaces,
+                slot,
+                crate::sync::protocol::TransportEvent::GoCue {
+                    list_id: *list_id,
+                    cue_id: *cue_id,
+                },
+            );
+        }
         if let Some(cl) = ws.cue_list_by_id_mut(*list_id) {
             let context = make_context(
                 audio_engine,

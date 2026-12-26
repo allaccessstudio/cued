@@ -46,7 +46,7 @@ const EDIT_DEBOUNCE: Duration = Duration::from_millis(150);
 /// Folder for files editors add to the show: beside the show when it has been
 /// saved (so it travels with it), else in Cued's settings folder.
 fn upload_root(state: &AppState) -> PathBuf {
-    let slot = state.front();
+    let slot = state.primary();
     let show_dir = slot.workspace.lock().ok().and_then(|ws| {
         ws.file_path
             .as_ref()
@@ -833,7 +833,7 @@ fn adopt_upload(e: &mut EditorState, root: &Path, u: &Uploaded) {
 
 /// Media copied from the main has arrived: decode what still needs it.
 fn decode_arrived_media(state: &AppState, app: &tauri::AppHandle) {
-    let slot = state.front();
+    let slot = state.primary();
     let loading: HashSet<uuid::Uuid> = state
         .loading_cues
         .lock()

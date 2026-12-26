@@ -49,7 +49,6 @@ pub fn new_workspace(
     let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     *ws = Workspace::new("Untitled");
     cue_list_cmds::emit_cue_lists_changed(&app_handle, &slot, &ws);
-    let outputs = ws.universe_outputs.clone();
     drop(ws);
     // A fresh workspace's cue lists have new ids — any history keyed by the
     // old ones is dead weight, not a correctness issue, but no reason to keep it.
@@ -57,8 +56,9 @@ pub fn new_workspace(
         undo.clear();
     }
     state.output_engine.set_floating_timer_visible(false);
-    // A fresh workspace has no DMX outputs — clear any from the previous show.
-    state.dmx_engine.set_outputs(outputs);
+    // A fresh workspace has no DMX outputs — drop the previous show's (the
+    // other open workspaces keep theirs).
+    super::workspace_window_cmds::sync_dmx_outputs(&state);
     // ...and no output plug-ins.
     crate::plugins::set_output_bus(None);
     // Starting clean — retire any load-skip banner from the previous show.
@@ -156,8 +156,6 @@ pub(crate) fn install_workspace(
     let show_floating =
         loaded.preferences.display.show_output_timer && loaded.preferences.display.timer_floating;
     let output_screen = loaded.preferences.display.output_screen;
-    let outputs_config = loaded.outputs_config();
-    let dmx_outputs = loaded.universe_outputs.clone();
     {
         let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         *ws = loaded;
@@ -175,13 +173,13 @@ pub(crate) fn install_workspace(
         .set_floating_timer_visible(show_floating);
     // Light the configured output screen right away (black fullscreen surface)
     // instead of waiting for the first visual GO.
-    state.output_engine.sync_outputs_config(&outputs_config);
+    super::workspace_window_cmds::sync_video_outputs(&state.workspaces, &state.output_engine, true);
     state
         .output_engine
         .apply_output_screen_on_load(output_screen);
     state.output_engine.apply_extra_screens_on_load();
-    // Bind the engine's sinks to the loaded show's universe outputs.
-    state.dmx_engine.set_outputs(dmx_outputs);
+    // Bind the engine's sinks to the open shows' universe outputs.
+    super::workspace_window_cmds::sync_dmx_outputs(state);
     // Load the show's output plug-ins (helper process, in the background).
     crate::commands::plugin_cmds::apply_in_background(
         app_handle.clone(),

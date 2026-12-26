@@ -32,7 +32,7 @@ pub type Held = HashMap<Uuid, (Uuid, Option<Value>)>;
 
 /// The current show as JSON (absolute media paths).
 pub fn current_doc(state: &AppState) -> Result<Value, String> {
-    let slot = state.front();
+    let slot = state.primary();
     let json = slot
         .workspace
         .lock()
@@ -76,7 +76,7 @@ fn apply_with(
     skip: &HashSet<String>,
     make_target: impl FnOnce(&Value) -> Value,
 ) -> Result<Held, String> {
-    let slot = state.front();
+    let slot = state.primary();
     // Lock order: registry → workspace.
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
     let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
@@ -236,19 +236,21 @@ fn apply_with(
     if lists_changed {
         crate::commands::cue_list_cmds::emit_cue_lists_changed(app, &slot, &ws);
     }
-    let outputs_config = ws.outputs_config();
-    let dmx = ws.universe_outputs.clone();
     let floating =
         ws.preferences.display.show_output_timer && ws.preferences.display.timer_floating;
     drop(ws);
     drop(registry);
 
     if outputs_changed {
-        state.output_engine.sync_outputs_config(&outputs_config);
+        crate::commands::workspace_window_cmds::sync_video_outputs(
+            &state.workspaces,
+            &state.output_engine,
+            true,
+        );
         state.output_engine.set_floating_timer_visible(floating);
     }
     if dmx_changed {
-        state.dmx_engine.set_outputs(dmx);
+        crate::commands::workspace_window_cmds::sync_dmx_outputs(state);
     }
     if chains_changed {
         crate::commands::plugin_cmds::apply_in_background(
@@ -317,7 +319,7 @@ pub(crate) fn playhead_after_merge(
 }
 
 pub fn apply_held(state: &AppState, app: &tauri::AppHandle, mut held: Held) -> Held {
-    let slot = state.front();
+    let slot = state.primary();
     if held.is_empty() {
         return held;
     }

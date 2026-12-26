@@ -276,3 +276,207 @@ pub fn restore_extra_snapshots(app: &tauri::AppHandle) -> usize {
     }
     opened
 }
+
+// ---------------------------------------------------------------------------
+// Outputs shared by every open workspace
+// ---------------------------------------------------------------------------
+
+/// The video outputs the engine should show with several workspaces open:
+/// every workspace's extra outputs (their ids are unique), and the main output
+/// as the outputs owner sets it (`owner`: its window label — the first open
+/// workspace with a show in it). The owner also decides the timer output;
+/// outputs shared with other apps add up. Pure, for tests.
+pub fn merge_outputs(
+    configs: &[(String, crate::engine::output_engine::OutputsConfig)],
+    owner: &str,
+) -> Option<crate::engine::output_engine::OutputsConfig> {
+    let (_, first) = configs
+        .iter()
+        .find(|(label, _)| label == owner)
+        .or_else(|| configs.first())?;
+    let mut merged = first.clone();
+    for (label, c) in configs {
+        if label == owner {
+            continue;
+        }
+        for extra in &c.extras {
+            if !merged.extras.iter().any(|e| e.id == extra.id) {
+                merged.extras.push(extra.clone());
+            }
+        }
+        for shared in &c.shared_outputs {
+            if !merged.shared_outputs.contains(shared) {
+                merged.shared_outputs.push(*shared);
+            }
+        }
+        merged.share_ndi |= c.share_ndi;
+    }
+    Some(merged)
+}
+
+/// Every open workspace's DMX universe outputs, without duplicates (two
+/// workspaces lighting the same rig send to the same place once). Pure.
+pub fn merge_dmx_outputs(
+    lists: &[Vec<crate::engine::dmx_sink::UniverseOutput>],
+) -> Vec<crate::engine::dmx_sink::UniverseOutput> {
+    let mut out: Vec<crate::engine::dmx_sink::UniverseOutput> = Vec::new();
+    let mut seen: Vec<serde_json::Value> = Vec::new();
+    for list in lists {
+        for u in list {
+            let key = serde_json::to_value(u).unwrap_or_default();
+            if !seen.contains(&key) {
+                seen.push(key);
+                out.push(u.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Gather what every open workspace wants: `(label, video outputs, DMX
+/// outputs)`. `wait`: lock each workspace (commands, which hold no workspace
+/// lock); otherwise skip the round if any is busy (the event loop — it retries
+/// next tick rather than wait, and never pushes a partial set, which would
+/// drop the busy workspace's outputs).
+#[allow(clippy::type_complexity)]
+fn gather(
+    slots: &[Arc<WorkspaceSlot>],
+    wait: bool,
+) -> Option<
+    Vec<(
+        String,
+        crate::engine::output_engine::OutputsConfig,
+        Vec<crate::engine::dmx_sink::UniverseOutput>,
+    )>,
+> {
+    let mut all = Vec::with_capacity(slots.len());
+    for s in slots {
+        let ws = if wait {
+            s.workspace.lock().ok()?
+        } else {
+            s.workspace.try_lock().ok()?
+        };
+        all.push((
+            s.label.clone(),
+            ws.outputs_config(),
+            ws.universe_outputs.clone(),
+        ));
+    }
+    Some(all)
+}
+
+/// The outputs owner: the first open workspace with a show in it (saved, or
+/// edited), else the first one.
+fn owner_label(slots: &[Arc<WorkspaceSlot>], wait: bool) -> Option<String> {
+    slots
+        .iter()
+        .find(|s| {
+            let busy_or = |w: &Workspace| w.file_path.is_some() || w.is_modified;
+            if wait {
+                s.workspace.lock().map(|w| busy_or(&w)).unwrap_or(false)
+            } else {
+                s.workspace.try_lock().map(|w| busy_or(&w)).unwrap_or(false)
+            }
+        })
+        .or_else(|| slots.first())
+        .map(|s| s.label.clone())
+}
+
+/// Push every open workspace's video outputs to the output engine (no-op when
+/// nothing changed). See [`gather`] for `wait`.
+pub fn sync_video_outputs(
+    workspaces: &crate::state::Workspaces,
+    output_engine: &crate::engine::output_engine::OutputEngine,
+    wait: bool,
+) {
+    let slots = workspaces.all();
+    let Some(owner) = owner_label(&slots, wait) else {
+        return;
+    };
+    let Some(all) = gather(&slots, wait) else {
+        return;
+    };
+    let configs: Vec<_> = all.into_iter().map(|(l, c, _)| (l, c)).collect();
+    if let Some(merged) = merge_outputs(&configs, &owner) {
+        output_engine.sync_outputs_config(&merged);
+    }
+}
+
+/// Send every open workspace's DMX universes (call after a workspace's
+/// universe outputs change, opens or closes). Waits for each workspace's lock:
+/// call holding none.
+pub fn sync_dmx_outputs(state: &AppState) {
+    let slots = state.workspaces.all();
+    if let Some(all) = gather(&slots, true) {
+        let lists: Vec<_> = all.into_iter().map(|(_, _, d)| d).collect();
+        state.dmx_engine.set_outputs(merge_dmx_outputs(&lists));
+    }
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+    use crate::engine::output_engine::{OutputConfig, OutputsConfig};
+
+    fn cfg(main_screen: Option<u32>, extras: Vec<OutputConfig>) -> OutputsConfig {
+        OutputsConfig {
+            main_screen,
+            extras,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn every_workspace_brings_its_extra_outputs() {
+        let a = OutputConfig::new("Façade");
+        let b = OutputConfig::new("Retour");
+        let merged = merge_outputs(
+            &[
+                ("main".into(), cfg(Some(1), vec![a.clone()])),
+                (
+                    "workspace-2".into(),
+                    cfg(Some(2), vec![b.clone(), a.clone()]),
+                ),
+            ],
+            "main",
+        )
+        .unwrap();
+        assert_eq!(
+            merged.main_screen,
+            Some(1),
+            "the owner places the main output"
+        );
+        let ids: Vec<_> = merged.extras.iter().map(|e| e.id).collect();
+        assert_eq!(ids, vec![a.id, b.id], "each output once, the owner's first");
+    }
+
+    #[test]
+    fn the_owner_decides_the_main_output() {
+        let merged = merge_outputs(
+            &[
+                ("main".into(), cfg(Some(1), vec![])),
+                ("workspace-2".into(), cfg(Some(2), vec![])),
+            ],
+            "workspace-2",
+        )
+        .unwrap();
+        assert_eq!(merged.main_screen, Some(2));
+        assert!(merge_outputs(&[], "main").is_none());
+    }
+
+    #[test]
+    fn dmx_destinations_are_sent_once() {
+        let u: crate::engine::dmx_sink::UniverseOutput =
+            serde_json::from_value(serde_json::json!({
+                "universe": 1, "protocol": "Sacn", "destination": null, "enabled": true
+            }))
+            .unwrap();
+        let mut v = u.clone();
+        v.universe = 2;
+        let merged = merge_dmx_outputs(&[vec![u.clone()], vec![u.clone(), v.clone()]]);
+        assert_eq!(
+            merged.iter().map(|x| x.universe).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+    }
+}

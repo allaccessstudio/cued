@@ -59,11 +59,12 @@ fn list(ws: &Workspace) -> Vec<VideoOutputInfo> {
 
 /// Push the workspace's outputs to the engine and tell the UI.
 fn publish(state: &AppState, slot: &crate::state::WorkspaceSlot, app_handle: &tauri::AppHandle) {
-    if let Ok(ws) = slot.workspace.lock() {
-        state
-            .output_engine
-            .sync_outputs_config(&ws.outputs_config());
-    }
+    // Every open workspace's outputs (see `sync_video_outputs`).
+    crate::commands::workspace_window_cmds::sync_video_outputs(
+        &state.workspaces,
+        &state.output_engine,
+        true,
+    );
     crate::state::workspaces::emit_to_slot(
         app_handle,
         slot,

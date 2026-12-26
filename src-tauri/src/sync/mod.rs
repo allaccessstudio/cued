@@ -277,6 +277,20 @@ pub fn publish(event: TransportEvent) {
     s.backups.retain(|tx| tx.send(msg.clone()).is_ok());
 }
 
+/// Main: send a transport event that happened in workspace `slot`. Backups
+/// mirror the primary workspace only (see `Workspaces::primary`), so events
+/// from any other open workspace stay on this machine — except Panic, which
+/// stops everything everywhere.
+pub fn publish_for(
+    workspaces: &crate::state::Workspaces,
+    slot: &crate::state::WorkspaceSlot,
+    event: TransportEvent,
+) {
+    if matches!(event, TransportEvent::HardStopAll) || workspaces.primary().label == slot.label {
+        publish(event);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Start / reconfigure
 // ---------------------------------------------------------------------------
@@ -442,7 +456,7 @@ impl EditorVersions {
 }
 
 fn build_snapshot(state: &AppState) -> Result<(String, Vec<MediaEntry>, u64)> {
-    let slot = state.front();
+    let slot = state.primary();
     let (json, rev) = {
         let ws = slot
             .workspace
@@ -1181,7 +1195,7 @@ pub(crate) fn apply_snapshot(app: &tauri::AppHandle, workspace_json: &str, root:
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
-    let slot = state.front();
+    let slot = state.primary();
     let mut doc: serde_json::Value = match serde_json::from_str(workspace_json) {
         Ok(d) => d,
         Err(e) => return log::warn!("[sync] bad snapshot: {e}"),
@@ -1248,36 +1262,36 @@ fn apply_transport(app: &tauri::AppHandle, event: TransportEvent) {
                 cue_id.to_string(),
                 app.clone(),
                 state(),
-                crate::state::workspaces::front_window(app)?,
+                crate::state::workspaces::primary_window(app)?,
             )
         }
         TransportEvent::StopAll => transport_cmds::stop_all(
             app.clone(),
             state(),
-            crate::state::workspaces::front_window(app)?,
+            crate::state::workspaces::primary_window(app)?,
         ),
         TransportEvent::HardStopAll => transport_cmds::hard_stop_all(
             app.clone(),
             state(),
-            crate::state::workspaces::front_window(app)?,
+            crate::state::workspaces::primary_window(app)?,
         ),
         TransportEvent::StopCue { cue_id } => transport_cmds::stop_cue(
             cue_id.to_string(),
             app.clone(),
             state(),
-            crate::state::workspaces::front_window(app)?,
+            crate::state::workspaces::primary_window(app)?,
         ),
         TransportEvent::PauseCue { cue_id } => transport_cmds::pause_cue(
             cue_id.to_string(),
             app.clone(),
             state(),
-            crate::state::workspaces::front_window(app)?,
+            crate::state::workspaces::primary_window(app)?,
         ),
         TransportEvent::ResumeCue { cue_id } => transport_cmds::resume_cue(
             cue_id.to_string(),
             app.clone(),
             state(),
-            crate::state::workspaces::front_window(app)?,
+            crate::state::workspaces::primary_window(app)?,
         ),
         TransportEvent::Playhead { list_id, cue_id } => {
             ensure_active_list(app, list_id)?;
@@ -1285,14 +1299,14 @@ fn apply_transport(app: &tauri::AppHandle, event: TransportEvent) {
                 cue_id.map(|c| c.to_string()),
                 state(),
                 app.clone(),
-                crate::state::workspaces::front_window(app)?,
+                crate::state::workspaces::primary_window(app)?,
             )
         }
         TransportEvent::ActiveList { list_id } => cue_list_cmds::set_active_cue_list(
             state(),
             app.clone(),
             list_id.to_string(),
-            crate::state::workspaces::front_window(app)?,
+            crate::state::workspaces::primary_window(app)?,
         ),
     })();
     APPLYING_REMOTE.with(|c| c.set(false));
@@ -1303,7 +1317,7 @@ fn apply_transport(app: &tauri::AppHandle, event: TransportEvent) {
 
 fn ensure_active_list(app: &tauri::AppHandle, list_id: uuid::Uuid) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let slot = state.front();
+    let slot = state.primary();
     let active = slot
         .workspace
         .lock()
@@ -1314,7 +1328,7 @@ fn ensure_active_list(app: &tauri::AppHandle, list_id: uuid::Uuid) -> Result<(),
             state,
             app.clone(),
             list_id.to_string(),
-            crate::state::workspaces::front_window(app)?,
+            crate::state::workspaces::primary_window(app)?,
         )?;
     }
     Ok(())

@@ -63,8 +63,13 @@ Each open workspace is a `WorkspaceSlot` (`state/workspaces.rs`): its own
   and `let slot = state.slot(&window);` — never a single "the workspace".
   Windows that show no workspace (Preferences, Mixer…) get the **front** one
   (focused last). Show control with no workspace of its own (OSC without a
-  prefix, MIDI, timecode, the phone remote, sync) uses `state.front()`, and
-  calls commands with `workspaces::front_window(app)`.
+  `/workspace/{id}` prefix, MIDI, timecode, the phone remote) uses
+  `state.front()`, and calls commands with `workspaces::front_window(app)`.
+  OSC with a prefix resolves it with `Workspaces::find` (uid, number or name).
+- **Main/Backup sync mirrors the primary workspace** (`state.primary()`, the
+  first open one), never the front one — focus changes must not send another
+  show to the backup. Transport events go through `sync::publish_for`, which
+  drops those from other workspaces (Panic always goes).
 - **Workspace updates go to their own window**: `emit_to_slot` /
   `emit_to_label`, and the frontend listens with `listenHere`
   (`lib/windowEvents.ts`) — a plain `listen()` hears every window's updates.
@@ -72,8 +77,11 @@ Each open workspace is a `WorkspaceSlot` (`state/workspaces.rs`): its own
   timecode, MIDI, engine reports, the audio-freeze edge, the action queue)
   and ticks each workspace (`tick_workspace`). Never drain a shared queue per
   workspace: the first one would swallow everyone's.
-- The engines hold **one** video-output layout: only `outputs_owner` pushes
-  its outputs config. Panic is machine-wide (it cuts the engines), so it stops
+- The engines hold **one** output layout, built from **every** open workspace:
+  `workspace_window_cmds::sync_video_outputs` / `sync_dmx_outputs` (extras and
+  DMX universes merged; the main output and timer from the first workspace
+  with a show). Never call `sync_outputs_config` / `dmx_engine.set_outputs`
+  with one workspace's config — it would drop the others' outputs. Panic is machine-wide (it cuts the engines), so it stops
   every workspace's cues; Stop All is per workspace.
 - Crash recovery: one snapshot per workspace (`recovery.cued`,
   `recovery-N.cued`); restoring reopens each in its own window.
