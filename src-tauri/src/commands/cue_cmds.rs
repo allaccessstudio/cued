@@ -1862,6 +1862,45 @@ pub async fn list_camera_devices(
         .map_err(|e| e.to_string())
 }
 
+/// What the Camera cue's NDI source list shows.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct NdiSources {
+    /// Source names found on the network.
+    pub sources: Vec<String>,
+    /// Why there are none to offer (no runtime…), if so.
+    pub error: Option<String>,
+    /// Where to get the free NDI Runtime, when it is missing.
+    pub download_url: Option<String>,
+}
+
+/// The NDI sources on the network (listens about 1.5 s). Never fails: a
+/// missing runtime is reported in the answer.
+#[tauri::command]
+pub async fn list_ndi_sources() -> NdiSources {
+    use crate::engine::output_engine::ndi;
+    tauri::async_runtime::spawn_blocking(|| {
+        let installed = ndi::runtime_version().is_some();
+        match ndi::list_sources(1500) {
+            Ok(sources) => NdiSources {
+                sources,
+                error: None,
+                download_url: None,
+            },
+            Err(e) => NdiSources {
+                sources: Vec::new(),
+                error: Some(format!("{e:#}")),
+                download_url: (!installed).then(|| ndi::runtime_download_url().to_string()),
+            },
+        }
+    })
+    .await
+    .unwrap_or_else(|e| NdiSources {
+        sources: Vec::new(),
+        error: Some(e.to_string()),
+        download_url: None,
+    })
+}
+
 /// Monotonic token so a rapid second Identify cancels the first one's cleanup.
 static IDENTIFY_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 

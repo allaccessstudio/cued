@@ -88,6 +88,18 @@ Each open workspace is a `WorkspaceSlot` (`state/workspaces.rs`): its own
 - Crash recovery: one snapshot per workspace (`recovery.cued`,
   `recovery-N.cued`); restoring reopens each in its own window.
 
+## NDI input
+
+A Camera cue with an NDI source plays `cuedndi://<name>`
+(`output_engine/ndi_stream.rs`): every video slot registers that protocol
+with mpv (`mpv_stream_cb_add_ro`), and opening it starts an `NdiReceiver`
+thread whose frames become a Y4M stream (UYVY copied into 4:2:2 planes;
+BGRA converted with the matrix mpv assumes for the size). Only the newest
+frame is kept. Never connect the receiver on the GO path — mpv's demux
+thread opens the stream. `cancel_fn` is written only for client API ≥ 1.106
+(older structs are shorter); without it a lost source ends the stream after
+10 s instead of waiting.
+
 ## Key behavioral rules
 
 - Stop on audio cue = short fade-out (default 0.5 s). Hard Stop = immediate cut.

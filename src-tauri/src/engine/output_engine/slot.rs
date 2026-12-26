@@ -476,6 +476,8 @@ fn create_slot(
             (lib.mpv_terminate_destroy)(ctx);
             return Err(anyhow!("mpv_initialize() failed for video slot: {ret}"));
         }
+        // Camera cues can play NDI sources (`cuedndi://`).
+        super::ndi_stream::register(lib, ctx);
 
         // Observe time-pos so the event thread can advance slice plans when
         // playback crosses a segment boundary (fires ~once per video frame;

@@ -42,6 +42,9 @@ pub enum CameraSource {
     /// A network stream URL (RTSP / HTTP / UDP…) — IP cameras, NDI-to-RTSP
     /// bridges, phone-camera apps.
     Url { url: String },
+    /// An NDI® source on the network, by its name ("MACHINE (Source)"),
+    /// received through the user's own NDI Runtime.
+    Ndi { name: String },
 }
 
 impl Default for CameraSource {
@@ -59,6 +62,7 @@ impl CameraSource {
         match self {
             Self::Device { id, .. } => !id.is_empty(),
             Self::Url { url } => !url.is_empty(),
+            Self::Ndi { name } => !name.trim().is_empty(),
         }
     }
 
@@ -66,6 +70,7 @@ impl CameraSource {
     pub fn mpv_url(&self) -> String {
         match self {
             Self::Url { url } => url.clone(),
+            Self::Ndi { name } => crate::engine::output_engine::ndi_stream::url_for(name.trim()),
             Self::Device { id, .. } => {
                 #[cfg(target_os = "windows")]
                 {
@@ -615,6 +620,17 @@ mod tests {
     #[test]
     fn default_source_is_unconfigured() {
         assert!(!CameraSource::default().is_configured());
+        let ndi = CameraSource::Ndi {
+            name: "STUDIO (OBS)".into(),
+        };
+        assert!(ndi.is_configured());
+        assert_eq!(ndi.mpv_url(), "cuedndi://STUDIO (OBS)");
+        let json = serde_json::to_value(&ndi).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "kind": "ndi", "name": "STUDIO (OBS)" })
+        );
+        assert!(!CameraSource::Ndi { name: "  ".into() }.is_configured());
         assert!(CameraSource::Url {
             url: "rtsp://cam".into()
         }

@@ -739,3 +739,7 @@ export const closeAllWorkspaceWindows = () => invoke<void>("close_all_workspace_
 export interface CueMeter { peak_l: number; peak_r: number }
 /** Peaks of the given cues since the last call; cues not playing are absent. */
 export const cueMeters = (cueIds: string[]) => invoke<Record<string, CueMeter>>("cue_meters", { cueIds });
+
+/** NDI sources on the network (the backend listens ~1.5 s). */
+export interface NdiSources { sources: string[]; error: string | null; download_url: string | null }
+export const listNdiSources = () => invoke<NdiSources>("list_ndi_sources");
