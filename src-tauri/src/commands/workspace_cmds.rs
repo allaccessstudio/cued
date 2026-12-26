@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tauri::{Emitter, State};
+use tauri::State;
 
 use crate::{
     commands::cue_list_cmds,
@@ -43,15 +43,17 @@ fn collect_media_cues(
 pub fn new_workspace(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     *ws = Workspace::new("Untitled");
-    cue_list_cmds::emit_cue_lists_changed(&app_handle, &ws);
+    cue_list_cmds::emit_cue_lists_changed(&app_handle, &slot, &ws);
     let outputs = ws.universe_outputs.clone();
     drop(ws);
     // A fresh workspace's cue lists have new ids — any history keyed by the
     // old ones is dead weight, not a correctness issue, but no reason to keep it.
-    if let Ok(mut undo) = state.undo_stack.lock() {
+    if let Ok(mut undo) = slot.undo_stack.lock() {
         undo.clear();
     }
     state.output_engine.set_floating_timer_visible(false);
@@ -61,16 +63,31 @@ pub fn new_workspace(
     crate::plugins::set_output_bus(None);
     // Starting clean — retire any load-skip banner from the previous show.
     crate::health::clear("workspace-load-skips");
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
-    let _ = app_handle.emit("workspace-replaced", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-replaced",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
 /// Save the workspace to the given path.
 #[tauri::command]
-pub fn save_workspace(path: String, state: State<'_, AppState>) -> Result<(), String> {
+pub fn save_workspace(
+    path: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         ws.save(Some(PathBuf::from(path)))
             .map_err(|e| e.to_string())?;
     }
@@ -86,7 +103,9 @@ pub fn load_workspace(
     path: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     // A file may come from anyone: no Script cue runs until the UI has asked
     // (`confirmScriptCues` → `allow_script_cues`). Locked before loading so no
     // trigger can fire in between.
@@ -95,7 +114,7 @@ pub fn load_workspace(
     let loaded = Workspace::load(PathBuf::from(&path), &registry).map_err(|e| e.to_string())?;
     drop(registry);
 
-    install_workspace(state.inner(), &app_handle, loaded)
+    install_workspace(state.inner(), &slot, &app_handle, loaded)
 }
 
 /// Install a freshly loaded/restored workspace into the running app: store it,
@@ -104,6 +123,7 @@ pub fn load_workspace(
 /// crash-recovery restore path.
 pub(crate) fn install_workspace(
     state: &AppState,
+    slot: &std::sync::Arc<crate::state::WorkspaceSlot>,
     app_handle: &tauri::AppHandle,
     loaded: Workspace,
 ) -> Result<(), String> {
@@ -139,15 +159,15 @@ pub(crate) fn install_workspace(
     let outputs_config = loaded.outputs_config();
     let dmx_outputs = loaded.universe_outputs.clone();
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         *ws = loaded;
         // Mirror the (just-loaded) auto-renumber preference onto the cue lists.
         ws.sync_auto_renumber();
-        cue_list_cmds::emit_cue_lists_changed(app_handle, &ws);
+        cue_list_cmds::emit_cue_lists_changed(app_handle, slot, &ws);
     }
     // The loaded workspace's cue lists carry different ids than whatever was
     // open before — drop undo history keyed by the old ones.
-    if let Ok(mut undo) = state.undo_stack.lock() {
+    if let Ok(mut undo) = slot.undo_stack.lock() {
         undo.clear();
     }
     state
@@ -163,7 +183,10 @@ pub(crate) fn install_workspace(
     // Bind the engine's sinks to the loaded show's universe outputs.
     state.dmx_engine.set_outputs(dmx_outputs);
     // Load the show's output plug-ins (helper process, in the background).
-    crate::commands::plugin_cmds::apply_in_background(app_handle.clone());
+    crate::commands::plugin_cmds::apply_in_background(
+        app_handle.clone(),
+        std::sync::Arc::clone(slot),
+    );
     {
         let mut loading = state.loading_cues.lock().map_err(|e| e.to_string())?;
         // Clear any stale entries from a previous workspace.
@@ -173,10 +196,20 @@ pub(crate) fn install_workspace(
         }
     }
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        app_handle,
+        slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     // A different show is now loaded: windows holding its settings (the
     // Preferences window) must reload rather than apply the old show's.
-    let _ = app_handle.emit("workspace-replaced", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        app_handle,
+        slot,
+        "workspace-replaced",
+        serde_json::json!({}),
+    );
 
     // Background media preload. A show can hold dozens of audio cues (a 58-cue
     // QLab import melted the machine): spawning one decode thread per cue was a
@@ -215,7 +248,7 @@ pub(crate) fn install_workspace(
 
         for _ in 0..workers {
             let rx = rx.clone();
-            let workspace = state.workspace.clone();
+            let workspace = slot.workspace.clone();
             let loading_cues = state.loading_cues.clone();
             let dirty = Arc::clone(&dirty);
             let remaining = Arc::clone(&remaining);
@@ -288,13 +321,19 @@ pub(crate) fn install_workspace(
         // preloads land, plus a final one when the batch is done. This replaces the
         // per-cue emit storm that re-rendered the whole cue list dozens of times.
         let app_handle2 = app_handle.clone();
+        let slot_label = slot.label.clone();
         std::thread::Builder::new()
             .name("cued-preload-coord".into())
             .spawn(move || loop {
                 std::thread::sleep(Duration::from_millis(250));
                 let done = remaining.load(Ordering::Relaxed) == 0;
                 if dirty.swap(false, Ordering::Relaxed) || done {
-                    let _ = app_handle2.emit("workspace-modified", serde_json::json!({}));
+                    crate::state::workspaces::emit_to_label(
+                        &app_handle2,
+                        &slot_label,
+                        "workspace-modified",
+                        serde_json::json!({}),
+                    );
                 }
                 if done {
                     break;
@@ -317,16 +356,22 @@ pub(crate) fn install_workspace(
 pub fn collect_and_save_workspace(
     target_dir: String,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<CollectReport, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.collect_and_save(std::path::Path::new(&target_dir))
         .map_err(|e| e.to_string())
 }
 
 /// Return basic workspace metadata for the title bar.
 #[tauri::command]
-pub fn get_workspace_info(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn get_workspace_info(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<serde_json::Value, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(serde_json::json!({
         "name": ws.metadata.name,
         "is_modified": ws.is_modified,
@@ -346,7 +391,9 @@ pub fn get_workspace_info(state: State<'_, AppState>) -> Result<serde_json::Valu
 #[tauri::command]
 pub fn list_armed_script_cues(
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<Vec<serde_json::Value>, String> {
+    let slot = state.slot(&window);
     fn walk(cues: &[Box<dyn crate::cue::traits::Cue>], out: &mut Vec<serde_json::Value>) {
         for cue in cues {
             if cue.cue_type() == crate::cue::types::CueType::Script && !cue.is_disabled() {
@@ -364,7 +411,7 @@ pub fn list_armed_script_cues(
             }
         }
     }
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for list in &ws.cue_lists {
         walk(&list.cues, &mut out);
@@ -385,7 +432,9 @@ pub fn allow_script_cues() {
 pub fn disarm_script_cues(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<usize, String> {
+    let slot = state.slot(&window);
     fn walk(cues: &mut [Box<dyn crate::cue::traits::Cue>]) -> usize {
         let mut n = 0;
         for cue in cues.iter_mut() {
@@ -399,15 +448,25 @@ pub fn disarm_script_cues(
         }
         n
     }
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let mut n = 0;
     for list in ws.cue_lists.iter_mut() {
         n += walk(&mut list.cues);
     }
     if n > 0 {
         ws.mark_modified();
-        let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
-        let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            &slot,
+            "cue-list-refresh",
+            serde_json::json!({}),
+        );
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            &slot,
+            "workspace-modified",
+            serde_json::json!({}),
+        );
     }
     Ok(n)
 }
@@ -427,7 +486,9 @@ pub fn import_qlab_workspace(
     path: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<crate::qlab_import::ImportReport, String> {
+    let slot = state.slot(&window);
     crate::cue::script_cue::set_scripts_locked(true);
     let source = PathBuf::from(&path);
     let (document, report) =
@@ -445,6 +506,6 @@ pub fn import_qlab_workspace(
     imported.file_path = None;
     imported.mark_modified();
 
-    install_workspace(state.inner(), &app_handle, imported)?;
+    install_workspace(state.inner(), &slot, &app_handle, imported)?;
     Ok(report)
 }

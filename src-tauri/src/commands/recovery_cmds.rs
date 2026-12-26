@@ -21,17 +21,39 @@ pub fn check_recovery() -> Option<RecoveryInfo> {
 /// Discard the crash-recovery snapshot without restoring it.
 #[tauri::command]
 pub fn discard_recovery() -> Result<(), String> {
-    recovery::delete();
+    recovery::delete_all();
     Ok(())
 }
 
 /// Restore the crash-recovery snapshot into the running app, replacing the
 /// current (empty) workspace.  The snapshot is left on disk until the next
 /// explicit save or clean exit, in case the restore itself is interrupted.
+///
+/// Other workspaces that had unsaved work reopen in their own windows.
+/// Async: those windows can't be built from a synchronous command (it
+/// deadlocks on Windows).
 #[tauri::command]
-pub fn restore_recovery(
+pub async fn restore_recovery(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
+    if recovery::has_main() {
+        restore_main(&state, &slot, &app_handle)?;
+    }
+    let extra = crate::commands::workspace_window_cmds::restore_extra_snapshots(&app_handle);
+    if extra > 0 {
+        log::info!("[recovery] reopened {extra} more workspace(s)");
+    }
+    Ok(())
+}
+
+/// The first workspace's snapshot, into the window that asked.
+fn restore_main(
+    state: &AppState,
+    slot: &std::sync::Arc<crate::state::WorkspaceSlot>,
+    app_handle: &tauri::AppHandle,
 ) -> Result<(), String> {
     let content = recovery::read().map_err(|e| e.to_string())?;
 
@@ -56,5 +78,5 @@ pub fn restore_recovery(
     loaded.file_path = original;
     loaded.mark_modified();
 
-    install_workspace(state.inner(), &app_handle, loaded)
+    install_workspace(state, slot, app_handle, loaded)
 }

@@ -26,6 +26,10 @@ use commands::live_fade_cmds::live_fade_preview;
 use commands::menu_cmds::{menu_install, menu_update};
 use commands::override_cmds::{get_overrides, set_override};
 use commands::update_cmds::{check_latest_release, download_update, install_update};
+use commands::workspace_window_cmds::{
+    close_all_workspace_windows, focus_workspace_window, list_open_workspaces,
+    new_workspace_window, open_workspace_in_new_window, take_window_open_request,
+};
 use std::sync::Arc;
 
 use commands::device_cmds::{object_audio_matrix, object_audio_plan, set_output_patch_speakers};
@@ -138,15 +142,46 @@ pub fn run() {
 
     builder
         .on_window_event(|window, event| {
-            // When the main window is destroyed, the Win32 output-window thread
-            // and the audio / event-loop threads keep the process alive
-            // indefinitely.  Force-exit so the OS cleans everything up.
-            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
-                // Deliberate close (whatever the save/discard choice): drop the
-                // crash-recovery snapshot so the next launch does not offer to
-                // restore work the operator already decided about.
-                crate::recovery::delete();
-                std::process::exit(0);
+            let label = window.label();
+            if !crate::state::workspaces::is_workspace_window(label) {
+                return;
+            }
+            match event {
+                // The front workspace is the one focused last: OSC, MIDI,
+                // timecode, the phone remote and the macOS menu bar act on it.
+                tauri::WindowEvent::Focused(true) => {
+                    if let Some(state) = window.app_handle().try_state::<AppState>() {
+                        state.workspaces.focused(label);
+                    }
+                    crate::state::workspaces::announce(window.app_handle());
+                }
+                tauri::WindowEvent::Destroyed => {
+                    let app = window.app_handle();
+                    let Some(state) = app.try_state::<AppState>() else {
+                        std::process::exit(0);
+                    };
+                    match state.workspaces.close(label) {
+                        // Another workspace is still open: stop this one's
+                        // cues (they would otherwise play on with no window)
+                        // and drop its crash-recovery snapshot — closing was
+                        // deliberate, whatever the save / discard choice.
+                        Some(slot) => {
+                            crate::commands::workspace_window_cmds::stop_everything(&state, &slot);
+                            crate::recovery::delete_n(slot.number);
+                            log::info!("[workspaces] closed workspace {}", slot.number);
+                            crate::state::workspaces::announce(app);
+                        }
+                        // The last workspace window: quit. The output-window
+                        // thread and the audio / event-loop threads would keep
+                        // the process alive indefinitely, so force-exit and let
+                        // the OS clean up. Deliberate close: no recovery offer.
+                        None => {
+                            crate::recovery::delete_all();
+                            std::process::exit(0);
+                        }
+                    }
+                }
+                _ => {}
             }
         })
         .on_menu_event(|app, event| {
@@ -258,7 +293,7 @@ pub fn run() {
                     let handle = handle.clone();
                     std::thread::spawn(move || {
                         if let Some(state) = handle.try_state::<AppState>() {
-                            if let Ok(ws) = state.workspace.lock() {
+                            if let Ok(ws) = state.front().workspace.lock() {
                                 crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
                             }
                         }
@@ -274,7 +309,7 @@ pub fn run() {
             // Inject the machine buffer size into the runtime audio prefs so that
             // the CueContext can forward it to ensure_input_feed for Mic Cues.
             {
-                if let Ok(mut ws) = app.state::<AppState>().workspace.lock() {
+                if let Ok(mut ws) = app.state::<AppState>().front().workspace.lock() {
                     ws.preferences.audio.audio_buffer_size = startup_buffer_size;
                 }
             }
@@ -308,7 +343,7 @@ pub fn run() {
             let a_engine = app.state::<AppState>().audio_engine.clone();
             let o_engine = Arc::clone(&output_engine);
             let d_engine = Arc::clone(&dmx_engine);
-            let workspace = app.state::<AppState>().workspace.clone();
+            let workspaces = Arc::clone(&app.state::<AppState>().workspaces);
             // Subscribe to TC events for the dispatcher in the event loop.
             let tc_event_rx = app.state::<AppState>()
                 .tc_receiver.lock().ok()
@@ -335,7 +370,7 @@ pub fn run() {
                 .name("cued-event-loop".to_string())
                 .spawn(move || {
                     crate::show::event_loop::run(
-                        handle, a_engine, o_engine, d_engine, workspace, tc_event_rx,
+                        handle, a_engine, o_engine, d_engine, workspaces, tc_event_rx,
                         midi_listener_for_loop,
                     );
                 })
@@ -345,63 +380,72 @@ pub fn run() {
             // Crash-recovery autosave: snapshot unsaved work every few seconds.
             // ----------------------------------------------------------------
             {
-                let ws = app.state::<AppState>().workspace.clone();
+                let workspaces = Arc::clone(&app.state::<AppState>().workspaces);
                 std::thread::Builder::new()
                     .name("cued-autosave".to_string())
                     .spawn(move || {
                         enum Action { Write(u64, String), Clear, Idle }
-                        // u64::MAX forces a first evaluation; the pristine
-                        // "Untitled" workspace (is_modified == false) yields Clear.
+                        // Per workspace number: (last revision on disk, whether
+                        // this session wrote its snapshot). u64::MAX forces a
+                        // first evaluation; a pristine "Untitled" workspace
+                        // (is_modified == false) yields Clear.
                         //
-                        // last_rev only advances once the write it represents has
-                        // actually landed on disk. Bumping it eagerly (as soon as a
-                        // write was *attempted*) meant a transient failure — disk
-                        // full, antivirus lock, a removable drive momentarily gone —
-                        // was never retried until the next real edit changed the
-                        // revision again, silently leaving a stale recovery snapshot.
-                        let mut last_rev: u64 = u64::MAX;
-                        // Only track files written by THIS session. A pre-existing
-                        // recovery file belongs to the previous session — it must
-                        // not be deleted here (the user hasn't responded to the
-                        // recovery prompt yet). It is removed by discard_recovery()
-                        // or by the clean-exit WindowEvent::Destroyed handler.
-                        let mut on_disk = false;
+                        // The revision only advances once the write it
+                        // represents has actually landed on disk, so a
+                        // transient failure (disk full, antivirus lock, a
+                        // removable drive momentarily gone) is retried next
+                        // round instead of leaving a stale snapshot.
+                        //
+                        // Only files written by THIS session are deleted here:
+                        // a pre-existing snapshot belongs to the previous
+                        // session and waits for the recovery prompt
+                        // (discard_recovery() or a clean exit removes it).
+                        let mut seen: std::collections::HashMap<u32, (u64, bool)> =
+                            std::collections::HashMap::new();
                         loop {
                             std::thread::sleep(std::time::Duration::from_secs(3));
-                            let action = match ws.lock() {
-                                Ok(w) => {
-                                    if !w.is_modified {
-                                        last_rev = w.revision;
-                                        Action::Clear
-                                    } else if w.revision != last_rev {
-                                        match w.to_recovery_json() {
-                                            Ok(json) => Action::Write(w.revision, json),
-                                            Err(e) => {
-                                                log::warn!("[autosave] serialize failed: {e}");
-                                                Action::Idle
+                            let slots = workspaces.all();
+                            seen.retain(|n, _| slots.iter().any(|s| s.number == *n));
+                            for slot in slots {
+                                let (last_rev, on_disk) =
+                                    seen.entry(slot.number).or_insert((u64::MAX, false));
+                                let action = match slot.workspace.lock() {
+                                    Ok(w) => {
+                                        if !w.is_modified {
+                                            *last_rev = w.revision;
+                                            Action::Clear
+                                        } else if w.revision != *last_rev {
+                                            match w.to_recovery_json() {
+                                                Ok(json) => Action::Write(w.revision, json),
+                                                Err(e) => {
+                                                    log::warn!("[autosave] serialize failed: {e}");
+                                                    Action::Idle
+                                                }
                                             }
+                                        } else {
+                                            Action::Idle
                                         }
-                                    } else {
-                                        Action::Idle
                                     }
+                                    Err(_) => Action::Idle,
+                                };
+                                match action {
+                                    Action::Write(rev, json) => {
+                                        match crate::recovery::write_n(slot.number, &json) {
+                                            Ok(()) => {
+                                                *on_disk = true;
+                                                *last_rev = rev;
+                                            }
+                                            Err(e) => log::warn!("[autosave] write failed: {e}"),
+                                        }
+                                    }
+                                    Action::Clear => {
+                                        if *on_disk {
+                                            crate::recovery::delete_n(slot.number);
+                                            *on_disk = false;
+                                        }
+                                    }
+                                    Action::Idle => {}
                                 }
-                                Err(_) => Action::Idle,
-                            };
-                            match action {
-                                Action::Write(rev, json) => match crate::recovery::write(&json) {
-                                    Ok(()) => {
-                                        on_disk = true;
-                                        last_rev = rev;
-                                    }
-                                    Err(e) => log::warn!("[autosave] write failed: {e}"),
-                                },
-                                Action::Clear => {
-                                    if on_disk {
-                                        crate::recovery::delete();
-                                        on_disk = false;
-                                    }
-                                }
-                                Action::Idle => {}
                             }
                         }
                     })
@@ -567,6 +611,12 @@ pub fn run() {
             stop_sequence_recording,
             get_overrides,
             set_desktop_blackout,
+            list_open_workspaces,
+            focus_workspace_window,
+            new_workspace_window,
+            open_workspace_in_new_window,
+            take_window_open_request,
+            close_all_workspace_windows,
             get_always_audition,
             set_always_audition,
             live_fade_preview,

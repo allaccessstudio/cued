@@ -115,8 +115,12 @@ pub struct OutputPatchTable {
 
 /// Return all configured Output Patches (workspace-level, persisted).
 #[tauri::command]
-pub fn get_output_patches(state: State<'_, AppState>) -> Result<OutputPatchTable, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn get_output_patches(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<OutputPatchTable, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(OutputPatchTable {
         patches: ws.output_patches.clone(),
         default_patch_id: ws.default_output_patch_id.map(|id| id.to_string()),
@@ -132,13 +136,15 @@ pub fn set_output_patch(
     channels: Vec<u16>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<String, String> {
+    let slot = state.slot(&window);
     let id = patch_id
         .as_deref()
         .and_then(|s| s.parse::<Uuid>().ok())
         .unwrap_or_else(Uuid::new_v4);
 
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     match ws.output_patches.iter_mut().find(|p| p.id == id) {
         Some(existing) => {
             existing.name = name;
@@ -166,8 +172,13 @@ pub fn set_output_patch(
     // nothing keeps playing on a re-configured output; the next GO reopens
     // exactly what the new table needs.
     state.audio_engine.close_all_aux();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
-    if let Ok(ws) = state.workspace.lock() {
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
+    if let Ok(ws) = slot.workspace.lock() {
         crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
     }
     Ok(id.to_string())
@@ -180,9 +191,11 @@ pub fn remove_output_patch(
     patch_id: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = patch_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let before = ws.output_patches.len();
     ws.output_patches.retain(|p| p.id != id);
     if ws.output_patches.len() == before {
@@ -195,8 +208,13 @@ pub fn remove_output_patch(
     drop(ws);
 
     state.audio_engine.close_all_aux();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
-    if let Ok(ws) = state.workspace.lock() {
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
+    if let Ok(ws) = slot.workspace.lock() {
         crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
     }
     Ok(())
@@ -211,10 +229,12 @@ pub fn set_output_patch_gain(
     gain_db: f32,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = patch_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         let patch = ws
             .output_patches
             .iter_mut()
@@ -228,7 +248,12 @@ pub fn set_output_patch_gain(
         .audio_engine
         .set_patch_gain(id, gain)
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -238,12 +263,14 @@ pub fn set_default_output_patch(
     patch_id: Option<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Option<Uuid> = patch_id
         .as_deref()
         .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
         .transpose()?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     if let Some(id) = id {
         if !ws.output_patches.iter().any(|p| p.id == id) {
             return Err(format!("Output patch {id} not found"));
@@ -253,8 +280,13 @@ pub fn set_default_output_patch(
     ws.mark_modified();
     drop(ws);
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
-    if let Ok(ws) = state.workspace.lock() {
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
+    if let Ok(ws) = slot.workspace.lock() {
         crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
     }
     Ok(())
@@ -314,9 +346,11 @@ pub fn set_output_patch_speakers(
     patch_id: String,
     speakers: Vec<[f32; 2]>,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = patch_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let patch = ws
         .output_patches
         .iter_mut()
@@ -389,9 +423,11 @@ fn plan_for(
 pub fn object_audio_plan(
     cue_id: String,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<ObjectAudioPlan, String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     plan_for(&ws, id)
 }
 
@@ -401,9 +437,11 @@ pub fn object_audio_matrix(
     cue_id: String,
     object: crate::engine::object_audio::AudioObject,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<Vec<Vec<f64>>, String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let plan = plan_for(&ws, id)?;
     Ok(crate::engine::object_audio::object_matrix(
         &object,

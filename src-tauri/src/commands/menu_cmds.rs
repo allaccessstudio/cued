@@ -69,7 +69,18 @@ pub struct TopMenu {
 
 /// Items that can change after the menu is built, by id.
 #[derive(Default)]
-pub struct MenuRegistry(Mutex<HashMap<String, MenuItemKind<tauri::Wry>>>);
+pub struct MenuRegistry(Mutex<HashMap<String, HashMap<String, MenuItemKind<tauri::Wry>>>>);
+
+/// Separates the window label from the item id in a native menu item's id:
+/// each workspace window installs its own items (Windows / Linux: its own
+/// menu bar; macOS: the shared bar while it is in front), and a click must
+/// reach that window only.
+const ID_SEP: &str = "::";
+
+/// Native id of item `id` in window `label`'s menu.
+fn native_id(label: &str, id: &str) -> String {
+    format!("{label}{ID_SEP}{id}")
+}
 
 fn predefined<R: Runtime>(
     app: &AppHandle<R>,
@@ -99,6 +110,7 @@ fn predefined<R: Runtime>(
 
 fn build_entries(
     app: &AppHandle,
+    win: &str,
     entries: &[MenuEntry],
     registry: &mut HashMap<String, MenuItemKind<tauri::Wry>>,
 ) -> tauri::Result<Vec<MenuItemKind<tauri::Wry>>> {
@@ -111,8 +123,13 @@ fn build_entries(
                 enabled,
                 accelerator,
             } => {
-                let item =
-                    MenuItem::with_id(app, id.as_str(), label, *enabled, accelerator.as_deref())?;
+                let item = MenuItem::with_id(
+                    app,
+                    native_id(win, id),
+                    label,
+                    *enabled,
+                    accelerator.as_deref(),
+                )?;
                 let kind = MenuItemKind::MenuItem(item);
                 registry.insert(id.clone(), kind.clone());
                 out.push(kind);
@@ -125,7 +142,7 @@ fn build_entries(
             } => {
                 let item = CheckMenuItem::with_id(
                     app,
-                    id.as_str(),
+                    native_id(win, id),
                     label,
                     *enabled,
                     *checked,
@@ -142,7 +159,7 @@ fn build_entries(
             }
             MenuEntry::Submenu { label, items } => {
                 let sub = Submenu::new(app, label, true)?;
-                for child in build_entries(app, items, registry)? {
+                for child in build_entries(app, win, items, registry)? {
                     sub.append(&child)?;
                 }
                 out.push(MenuItemKind::Submenu(sub));
@@ -158,23 +175,30 @@ fn build_entries(
 }
 
 /// Build the menu bar from `menus` and put it in place: the application
-/// menu bar on macOS, the main window's menu bar elsewhere.
+/// menu bar on macOS (the calling window installs it while it is in front),
+/// the calling workspace window's own menu bar elsewhere.
 #[tauri::command]
 pub fn menu_install(
     menus: Vec<TopMenu>,
     app: AppHandle,
     registry: State<'_, MenuRegistry>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let win = window.label().to_string();
     let mut ids = HashMap::new();
     let bar = Menu::new(&app).map_err(|e| e.to_string())?;
     for top in &menus {
         let sub = Submenu::new(&app, &top.label, true).map_err(|e| e.to_string())?;
-        for item in build_entries(&app, &top.items, &mut ids).map_err(|e| e.to_string())? {
+        for item in build_entries(&app, &win, &top.items, &mut ids).map_err(|e| e.to_string())? {
             sub.append(&item).map_err(|e| e.to_string())?;
         }
         bar.append(&sub).map_err(|e| e.to_string())?;
     }
-    *registry.0.lock().map_err(|e| e.to_string())? = ids;
+    registry
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .insert(win.clone(), ids);
 
     #[cfg(target_os = "macos")]
     {
@@ -182,10 +206,10 @@ pub fn menu_install(
     }
     #[cfg(not(target_os = "macos"))]
     {
-        use tauri::Manager;
-        // Only the main window gets a menu bar (not Preferences, the Mixer…).
-        let main = app.get_webview_window("main").ok_or("no main window")?;
-        main.set_menu(bar).map_err(|e| e.to_string())?;
+        // Only workspace windows get a menu bar (not Preferences, the Mixer…).
+        if crate::state::workspaces::is_workspace_window(&win) {
+            window.set_menu(bar).map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
@@ -207,11 +231,15 @@ pub struct MenuChange {
 pub fn menu_update(
     changes: Vec<MenuChange>,
     registry: State<'_, MenuRegistry>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
     // Clone the handles out so no lock is held while the menu (main thread)
     // is touched.
     let items: Vec<(MenuChange, MenuItemKind<tauri::Wry>)> = {
-        let reg = registry.0.lock().map_err(|e| e.to_string())?;
+        let all = registry.0.lock().map_err(|e| e.to_string())?;
+        let Some(reg) = all.get(window.label()) else {
+            return Ok(());
+        };
         changes
             .into_iter()
             .filter_map(|c| reg.get(&c.id).cloned().map(|k| (c, k)))
@@ -244,14 +272,25 @@ pub fn menu_update(
     Ok(())
 }
 
-/// Forward a native menu click to the frontend.
+/// Forward a native menu click to the window whose menu it is.
 pub fn on_menu_event(app: &AppHandle, id: &str) {
-    let _ = app.emit("menu-action", id);
+    if let Some((label, item)) = id.split_once(ID_SEP) {
+        crate::state::workspaces::emit_to_label(app, label, "menu-action", item.to_string());
+    } else {
+        // Not one of ours (predefined items act natively).
+        let _ = app.emit("menu-action", id);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_ids_carry_their_window() {
+        let id = native_id("workspace-2", "file.save");
+        assert_eq!(id.split_once(ID_SEP), Some(("workspace-2", "file.save")));
+    }
 
     #[test]
     fn menu_descriptions_parse() {

@@ -1,6 +1,6 @@
 //! Tauri commands for timecode configuration and per-cue TC trigger management.
 
-use tauri::{Emitter, State};
+use tauri::State;
 use uuid::Uuid;
 
 use crate::{
@@ -80,7 +80,9 @@ pub fn set_cue_tc_trigger(
     real_time: bool,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     let trigger: Option<TcTrigger> = if let Some(s) = position_str {
@@ -108,7 +110,7 @@ pub fn set_cue_tc_trigger(
         None
     };
 
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
 
@@ -121,15 +123,25 @@ pub fn set_cue_tc_trigger(
         }
     }
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
 /// Return the TC trigger for a cue (if any).
 #[tauri::command]
-pub fn get_cue_tc_trigger(cue_id: String, state: State<'_, AppState>) -> Option<serde_json::Value> {
+pub fn get_cue_tc_trigger(
+    cue_id: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Option<serde_json::Value> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().ok()?;
-    let ws = state.workspace.lock().ok()?;
+    let ws = slot.workspace.lock().ok()?;
     let cl = ws.active_cue_list()?;
     let t = cl.tc_triggers.get(&id)?;
     Some(serde_json::json!({
@@ -145,8 +157,12 @@ pub fn get_cue_tc_trigger(cue_id: String, state: State<'_, AppState>) -> Option<
 
 /// Return the TC sync config of the active cue list.
 #[tauri::command]
-pub fn get_cuelist_tc_config(state: State<'_, AppState>) -> Option<CueListTcConfig> {
-    let ws = state.workspace.lock().ok()?;
+pub fn get_cuelist_tc_config(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Option<CueListTcConfig> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().ok()?;
     Some(ws.active_cue_list()?.tc_config.clone())
 }
 
@@ -156,11 +172,18 @@ pub fn set_cuelist_tc_config(
     config: CueListTcConfig,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cl = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cl.tc_config = config;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }

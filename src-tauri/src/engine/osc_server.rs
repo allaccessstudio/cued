@@ -542,7 +542,16 @@ fn handle_message(
 
     match action {
         OscAction::Command(payload) => {
-            let _ = app_handle.emit("osc-command", &payload);
+            // Show control without a workspace of its own goes to the front
+            // workspace's window only (QLab); every window would GO otherwise.
+            if let Some(state) = tauri::Manager::try_state::<crate::state::AppState>(app_handle) {
+                crate::state::workspaces::emit_to_slot(
+                    app_handle,
+                    &state.front(),
+                    "osc-command",
+                    &payload,
+                );
+            }
             let _ = app_handle.emit("osc-activity", serde_json::json!({}));
         }
         OscAction::CueListRequest => crate::engine::osc_feedback::request_cue_list(),
@@ -551,7 +560,8 @@ fn handle_message(
         OscAction::CueQuery { who, property } => {
             use tauri::Manager;
             let state = app_handle.state::<crate::state::AppState>();
-            let result = match state.workspace.lock() {
+            let slot = state.front();
+            let result = match slot.workspace.lock() {
                 Ok(ws) => crate::engine::osc_query::cue_query(&ws, &who, &property),
                 Err(_) => Err(crate::engine::osc_query::NotFound),
             };
@@ -560,7 +570,8 @@ fn handle_message(
         OscAction::WorkspaceQuery(addr) => {
             use tauri::Manager;
             let state = app_handle.state::<crate::state::AppState>();
-            let result = match state.workspace.lock() {
+            let slot = state.front();
+            let result = match slot.workspace.lock() {
                 Ok(ws) => crate::engine::osc_query::workspace_query(&ws, &addr),
                 Err(_) => Err(crate::engine::osc_query::NotFound),
             };

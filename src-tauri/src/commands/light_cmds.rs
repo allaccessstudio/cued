@@ -5,7 +5,7 @@
 //! `dmx_get_snapshot` command is only a one-shot fallback for initial paint.
 
 use serde::Serialize;
-use tauri::{Emitter, State};
+use tauri::State;
 use uuid::Uuid;
 
 use crate::cue::light_cue::ParamTarget;
@@ -50,21 +50,32 @@ pub fn dmx_set_outputs(
     outputs: Vec<UniverseOutput>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         ws.universe_outputs = outputs.clone();
         ws.mark_modified();
     }
     state.dmx_engine.set_outputs(outputs);
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
 /// Return the workspace's stored universe output mapping.
 #[tauri::command]
-pub fn dmx_get_outputs(state: State<'_, AppState>) -> Result<Vec<UniverseOutput>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn dmx_get_outputs(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<UniverseOutput>, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(ws.universe_outputs.clone())
 }
 
@@ -115,8 +126,12 @@ pub fn list_builtin_fixture_types() -> Vec<FixtureType> {
 
 /// Every patched fixture in the workspace.
 #[tauri::command]
-pub fn list_fixtures(state: State<'_, AppState>) -> Result<Vec<PatchedFixture>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn list_fixtures(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<PatchedFixture>, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(ws.fixtures.clone())
 }
 
@@ -129,12 +144,19 @@ pub fn add_fixture(
     fixture_type: FixtureType,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<PatchedFixture, String> {
+    let slot = state.slot(&window);
     let fixture = PatchedFixture::new(label, universe, base_address, fixture_type);
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.fixtures.push(fixture.clone());
     ws.mark_modified();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(fixture)
 }
 
@@ -144,12 +166,19 @@ pub fn update_fixture(
     fixture: PatchedFixture,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     if let Some(existing) = ws.fixtures.iter_mut().find(|f| f.id == fixture.id) {
         *existing = fixture;
         ws.mark_modified();
-        let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            &slot,
+            "workspace-modified",
+            serde_json::json!({}),
+        );
         Ok(())
     } else {
         Err(format!("Fixture {} not found", fixture.id))
@@ -162,23 +191,34 @@ pub fn remove_fixture(
     fixture_id: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = fixture_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let before = ws.fixtures.len();
     ws.fixtures.retain(|f| f.id != id);
     if ws.fixtures.len() == before {
         return Err(format!("Fixture {id} not found"));
     }
     ws.mark_modified();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
 /// Address clashes between patched fixtures, for the patch UI to warn about.
 #[tauri::command]
-pub fn get_fixture_conflicts(state: State<'_, AppState>) -> Result<Vec<FixtureConflict>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn get_fixture_conflicts(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<FixtureConflict>, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(find_conflicts(&ws.fixtures))
 }
 
@@ -190,9 +230,11 @@ pub fn dmx_test_fixture(
     fixture_id: String,
     on: bool,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = fixture_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let fixture = ws
         .fixtures
         .iter()
@@ -242,9 +284,11 @@ pub fn dmx_set_fixture_param(
     param_index: usize,
     value: f64,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = fixture_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let fixture = ws
         .fixtures
         .iter()
@@ -260,8 +304,12 @@ pub fn dmx_set_fixture_param(
 
 /// Drive every patched fixture's parameters to zero (no fade) — Dashboard "Clear".
 #[tauri::command]
-pub fn dmx_clear_fixtures(state: State<'_, AppState>) -> Result<(), String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn dmx_clear_fixtures(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     for fixture in &ws.fixtures {
         for i in 0..fixture.fixture_type.parameters.len() {
             if let Some((universe, channel, width)) = fixture.resolve_channel(i) {
@@ -276,9 +324,13 @@ pub fn dmx_clear_fixtures(state: State<'_, AppState>) -> Result<(), String> {
 /// Light Cue targets ("record look").  Pure read — the caller applies these to
 /// the cue through the normal `update_cue` path (single write + undo step).
 #[tauri::command]
-pub fn capture_live_targets(state: State<'_, AppState>) -> Result<Vec<ParamTarget>, String> {
+pub fn capture_live_targets(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<ParamTarget>, String> {
+    let slot = state.slot(&window);
     let snapshot = state.dmx_engine.snapshot();
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let mut targets = Vec::new();
     for fixture in &ws.fixtures {
         for i in 0..fixture.fixture_type.parameters.len() {
@@ -300,8 +352,12 @@ pub fn capture_live_targets(state: State<'_, AppState>) -> Result<Vec<ParamTarge
 
 /// Every fixture group in the workspace.
 #[tauri::command]
-pub fn list_fixture_groups(state: State<'_, AppState>) -> Result<Vec<FixtureGroup>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn list_fixture_groups(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<FixtureGroup>, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(ws.fixture_groups.clone())
 }
 
@@ -312,13 +368,20 @@ pub fn add_fixture_group(
     fixture_ids: Vec<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<FixtureGroup, String> {
+    let slot = state.slot(&window);
     let ids: Vec<Uuid> = fixture_ids.iter().filter_map(|s| s.parse().ok()).collect();
     let group = FixtureGroup::new(label, ids);
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.fixture_groups.push(group.clone());
     ws.mark_modified();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(group)
 }
 
@@ -328,12 +391,19 @@ pub fn update_fixture_group(
     group: FixtureGroup,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     if let Some(existing) = ws.fixture_groups.iter_mut().find(|g| g.id == group.id) {
         *existing = group;
         ws.mark_modified();
-        let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            &slot,
+            "workspace-modified",
+            serde_json::json!({}),
+        );
         Ok(())
     } else {
         Err(format!("Group {} not found", group.id))
@@ -346,15 +416,22 @@ pub fn remove_fixture_group(
     group_id: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = group_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let before = ws.fixture_groups.len();
     ws.fixture_groups.retain(|g| g.id != id);
     if ws.fixture_groups.len() == before {
         return Err(format!("Group {id} not found"));
     }
     ws.mark_modified();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::{Emitter, State};
+use tauri::State;
 
 use crate::{
     cue::{
@@ -117,8 +117,12 @@ fn walk_validate(cues: &[Box<dyn Cue>], ctx: &ValidationContext, out: &mut Vec<C
 
 /// Validate the whole workspace; return one entry per cue that has issues.
 #[tauri::command]
-pub fn check_workspace(state: State<'_, AppState>) -> Result<Vec<CueValidation>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn check_workspace(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<CueValidation>, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
 
     let mut all_cue_ids = HashSet::new();
     let mut visual_cue_ids = HashSet::new();
@@ -200,15 +204,17 @@ pub fn relink_media(
     new_path: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<RelinkResult, String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: CueId = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let folder = Path::new(&new_path).parent().map(|p| p.to_path_buf());
 
     let mut to_preload: Vec<(CueId, CueType, PathBuf)> = Vec::new();
     {
         let registry = state.registry.lock().map_err(|e| e.to_string())?;
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         ws.mark_modified();
 
         let cue_type =
@@ -236,13 +242,19 @@ pub fn relink_media(
     for (cid, cue_type, path) in &to_preload {
         spawn_media_preload(
             state.inner(),
+            &slot,
             &app_handle,
             *cid,
             cue_type.clone(),
             path.clone(),
         );
     }
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
 
     Ok(RelinkResult {
         relinked: to_preload.len(),
@@ -253,6 +265,7 @@ pub fn relink_media(
 /// track so the re-pointed cue is ready to play.  Image cues need nothing.
 pub(crate) fn spawn_media_preload(
     state: &AppState,
+    slot: &crate::state::WorkspaceSlot,
     app_handle: &tauri::AppHandle,
     cue_id: CueId,
     cue_type: CueType,
@@ -264,10 +277,11 @@ pub(crate) fn spawn_media_preload(
     if let Ok(mut loading) = state.loading_cues.lock() {
         loading.insert(cue_id);
     }
-    let workspace = state.workspace.clone();
+    let workspace = slot.workspace.clone();
     let loading_cues = state.loading_cues.clone();
     let output_engine = Arc::clone(&state.output_engine);
     let app_handle2 = app_handle.clone();
+    let slot_label = slot.label.clone();
     let is_video = matches!(cue_type, CueType::Video);
 
     std::thread::Builder::new()
@@ -312,7 +326,12 @@ pub(crate) fn spawn_media_preload(
             if let Ok(mut loading) = loading_cues.lock() {
                 loading.remove(&cue_id);
             }
-            let _ = app_handle2.emit("workspace-modified", serde_json::json!({}));
+            crate::state::workspaces::emit_to_label(
+                &app_handle2,
+                &slot_label,
+                "workspace-modified",
+                serde_json::json!({}),
+            );
         })
         .ok();
 }

@@ -243,8 +243,12 @@ fn summarise(
 
 /// Return a compact summary of every cue in the active cue list.
 #[tauri::command]
-pub fn get_all_cues(state: State<'_, AppState>) -> Result<Vec<CueSummary>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn get_all_cues(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<CueSummary>, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let loading = state.loading_cues.lock().map_err(|e| e.to_string())?;
     let cue_list = ws.active_cue_list().ok_or("No active cue list")?;
     let ws_dir = ws
@@ -274,9 +278,14 @@ pub fn get_all_cues(state: State<'_, AppState>) -> Result<Vec<CueSummary>, Strin
 
 /// Return the full serialised JSON for a single cue.
 #[tauri::command]
-pub fn get_cue(cue_id: String, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+pub fn get_cue(
+    cue_id: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<serde_json::Value, String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let cue_list = ws.active_cue_list().ok_or("No active cue list")?;
     let cue = cue_list.get_recursive(&id).ok_or("Cue not found")?;
     Ok(cue.serialize())
@@ -290,9 +299,11 @@ pub fn add_cue(
     position: i64,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<String, String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
-    let template = state
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
+    let template = slot
         .workspace
         .lock()
         .map_err(|e| e.to_string())?
@@ -312,7 +323,7 @@ pub fn add_cue(
     drop(registry);
 
     let mut cue = cue;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
 
@@ -328,7 +339,12 @@ pub fn add_cue(
         cue_list.insert(position as usize, cue);
     }
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(id)
 }
 
@@ -338,20 +354,27 @@ pub fn remove_cue(
     cue_id: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     // Removing the Cue object does not stop its engine voice — it would
     // otherwise keep playing, orphaned, with no cue row left to reach it.
     if let Some(cue) = cue_list.get_mut_recursive(&id) {
-        stop_if_live(cue, &state, stop_fade_ms);
+        stop_if_live(cue, &state, &slot, stop_fade_ms);
     }
     cue_list.remove_anywhere(&id).map_err(|e| e.to_string())?;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -362,16 +385,23 @@ pub fn move_cue(
     new_position: usize,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list
         .move_cue(&id, new_position)
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -381,13 +411,15 @@ pub fn remove_cues(
     ids: Vec<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let ids: Vec<Uuid> = ids
         .iter()
         .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
         .collect::<Result<_, _>>()?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
@@ -395,13 +427,18 @@ pub fn remove_cues(
     // voice is left orphaned and playing.
     for id in &ids {
         if let Some(cue) = cue_list.get_mut_recursive(id) {
-            stop_if_live(cue, &state, stop_fade_ms);
+            stop_if_live(cue, &state, &slot, stop_fade_ms);
         }
     }
     cue_list
         .remove_many_anywhere(&ids)
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -412,8 +449,10 @@ pub fn move_cues(
     before_id: Option<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let ids: Vec<Uuid> = ids
         .iter()
         .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
@@ -422,13 +461,18 @@ pub fn move_cues(
         .as_deref()
         .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
         .transpose()?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list
         .move_before(&ids, before_id)
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -439,13 +483,20 @@ pub fn move_cues(
 pub fn renumber_cues(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list.renumber_all();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -459,7 +510,9 @@ pub fn renumber_selected_cues(
     increment: f64,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let parsed: Vec<Uuid> = ids
         .iter()
         .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
@@ -467,12 +520,17 @@ pub fn renumber_selected_cues(
     if parsed.is_empty() {
         return Ok(());
     }
-    super::undo_cmds::push_current_snapshot(&state)?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    super::undo_cmds::push_current_snapshot(&slot)?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list.renumber_selected(&parsed, start, increment);
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -481,13 +539,20 @@ pub fn renumber_selected_cues(
 pub fn clear_cue_numbers(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list.clear_all_numbers();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -498,7 +563,9 @@ pub fn clear_selected_cue_numbers(
     ids: Vec<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let parsed: Vec<Uuid> = ids
         .iter()
         .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
@@ -506,12 +573,17 @@ pub fn clear_selected_cue_numbers(
     if parsed.is_empty() {
         return Ok(());
     }
-    super::undo_cmds::push_current_snapshot(&state)?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    super::undo_cmds::push_current_snapshot(&slot)?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list.clear_numbers_of(&parsed);
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -521,8 +593,10 @@ pub fn clear_selected_cue_numbers(
 pub fn workspace_hook_cue(
     open: bool,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<Option<String>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(ws.hook_cue(open).map(|id| id.to_string()))
 }
 
@@ -532,10 +606,12 @@ pub fn duplicate_cue(
     cue_id: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<String, String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
 
     let (json, source_audio, new_to_old) = {
@@ -565,7 +641,12 @@ pub fn duplicate_cue(
         .insert_after_anywhere(&id, new_cue)
         .map_err(|e| e.to_string())?;
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(new_id)
 }
 
@@ -576,17 +657,19 @@ pub fn duplicate_cues(
     ids: Vec<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<Vec<String>, String> {
+    let slot = state.slot(&window);
     if ids.is_empty() {
         return Ok(vec![]);
     }
-    super::undo_cmds::push_current_snapshot(&state)?;
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let ids: Vec<Uuid> = ids
         .iter()
         .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
         .collect::<Result<_, _>>()?;
 
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
 
     // Collect serialised copies (paired with their source ID) and preserved
@@ -620,7 +703,12 @@ pub fn duplicate_cues(
             .map_err(|e| e.to_string())?;
     }
     drop(registry);
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(new_ids)
 }
 
@@ -636,13 +724,15 @@ pub fn update_cue(
     properties: serde_json::Value,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     // Lock order: registry first, then workspace (matches duplicate_cue).
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     apply_cue_properties(
         &state,
@@ -655,7 +745,12 @@ pub fn update_cue(
     // A cue's patch decides where its effects bus goes.
     crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -806,13 +901,15 @@ pub fn set_playhead(
     cue_id: Option<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Option<Uuid> = cue_id
         .as_deref()
         .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
         .transpose()?;
 
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list.set_playhead(id).map_err(|e| e.to_string())?;
     crate::sync::publish(crate::sync::protocol::TransportEvent::Playhead {
@@ -823,7 +920,9 @@ pub fn set_playhead(
     // Playhead on its ancestor group), so emit the actual outer Playhead.
     let outer_playhead = cue_list.playhead_cue_id;
 
-    let _ = app_handle.emit(
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
         "playhead-moved",
         serde_json::json!({ "cue_id": outer_playhead.map(|u| u.to_string()) }),
     );
@@ -831,15 +930,24 @@ pub fn set_playhead(
     // Playhead) refresh cues so the group's inner playhead (active_child_id)
     // updates — top-level clicks don't need the extra round-trip.
     if id != outer_playhead {
-        let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            &slot,
+            "cue-list-refresh",
+            serde_json::json!({}),
+        );
     }
     Ok(())
 }
 
 /// Return the current Playhead cue ID (or null).
 #[tauri::command]
-pub fn get_playhead(state: State<'_, AppState>) -> Result<Option<String>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn get_playhead(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let cue_list = ws.active_cue_list().ok_or("No active cue list")?;
     Ok(cue_list.playhead_cue_id.map(|u| u.to_string()))
 }
@@ -906,14 +1014,16 @@ pub fn get_waveform_peaks(
     cue_id: String,
     bins: usize,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<WaveformData, String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     // Hold the workspace lock only long enough to clone the decoded audio Arc.
     // Peak computation can be expensive (large files) so we do it AFTER releasing
     // the lock so concurrent GO commands are never blocked.
     let (samples, channels, _sample_rate, file_duration) = {
-        let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         let cue_list = ws.active_cue_list().ok_or("No active cue list")?;
         let cue = cue_list.get_recursive(&id).ok_or("Cue not found")?;
         cue.extract_decoded_audio()
@@ -946,9 +1056,11 @@ pub fn set_live_level(
     volume_db: f64,
     pan: f32,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let Some(cue_list) = ws.active_cue_list() else {
         return Ok(());
     };
@@ -974,9 +1086,15 @@ pub fn set_live_level(
 /// Change a playing Audio cue's rate live (QLab `rate/live`) — not saved, no
 /// undo.  A no-op when the cue isn't playing.
 #[tauri::command]
-pub fn set_live_rate(cue_id: String, rate: f64, state: State<'_, AppState>) -> Result<(), String> {
+pub fn set_live_rate(
+    cue_id: String,
+    rate: f64,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let Some(cue) = ws
         .active_cue_list_mut()
         .and_then(|l| l.get_mut_recursive(&id))
@@ -1003,9 +1121,11 @@ pub fn set_live_scale(
     cue_id: String,
     scale: f64,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let Some(cue) = ws.active_cue_list().and_then(|l| l.get_recursive(&id)) else {
         return Ok(());
     };
@@ -1037,9 +1157,11 @@ pub fn cue_translation(
     y: Option<f64>,
     live: bool,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<Option<[f64; 2]>, String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let Some(cue) = ws.active_cue_list().and_then(|l| l.get_recursive(&id)) else {
         return Ok(None);
     };
@@ -1080,9 +1202,11 @@ pub fn set_live_output_trim(
     output: usize,
     gain_db: f64,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let Some(cue) = ws.active_cue_list().and_then(|l| l.get_recursive(&id)) else {
         return Ok(());
     };
@@ -1138,9 +1262,11 @@ pub fn set_live_opacity(
     cue_id: String,
     opacity: f64,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let Some(cue) = ws.active_cue_list().and_then(|l| l.get_recursive(&id)) else {
         return Ok(());
     };
@@ -1173,9 +1299,11 @@ pub fn set_live_crosspoint(
     output: u8,
     gain_db: f64,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let Some(cue_list) = ws.active_cue_list() else {
         return Ok(());
     };
@@ -1230,11 +1358,16 @@ pub fn set_live_crosspoint(
 ///
 /// Errors if the audio has not been decoded yet or if the file is silent.
 #[tauri::command]
-pub fn get_normalize_db(cue_id: String, state: State<'_, AppState>) -> Result<f64, String> {
+pub fn get_normalize_db(
+    cue_id: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<f64, String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     let samples = {
-        let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         let cue_list = ws.active_cue_list().ok_or("No active cue list")?;
         let cue = cue_list.get_recursive(&id).ok_or("Cue not found")?;
         cue.extract_decoded_audio()
@@ -1261,9 +1394,14 @@ pub fn get_normalize_db(cue_id: String, state: State<'_, AppState>) -> Result<f6
 /// (the rebuilt cue reports Standby, so the transport skips it).  Uses the
 /// soft stop so the operator hears the normal fade-out; the engine completes
 /// the fade autonomously after the cue object is replaced.
-pub(super) fn stop_if_live(cue: &mut dyn Cue, state: &AppState, stop_fade_ms: u32) {
+pub(super) fn stop_if_live(
+    cue: &mut dyn Cue,
+    state: &AppState,
+    slot: &crate::state::WorkspaceSlot,
+    stop_fade_ms: u32,
+) {
     if cue.is_running() || cue.is_paused() {
-        let context = super::transport_cmds::make_context(state, stop_fade_ms);
+        let context = super::transport_cmds::make_context(state, slot, stop_fade_ms);
         let _ = cue.stop(&context);
     }
 }
@@ -1299,12 +1437,14 @@ pub fn set_audio_file(
     file_path: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
@@ -1314,7 +1454,7 @@ pub fn set_audio_file(
         if cue.cue_type() != CueType::Audio {
             return Err("set_audio_file only applies to Audio Cues".to_string());
         }
-        stop_if_live(cue, &state, stop_fade_ms);
+        stop_if_live(cue, &state, &slot, stop_fade_ms);
         let mut json = cue.serialize();
         set_file_path_resetting_clip(&mut json, &file_path);
         json
@@ -1331,14 +1471,20 @@ pub fn set_audio_file(
     drop(ws); // release workspace lock immediately — do NOT decode while locked
 
     // Notify the frontend: filename appears in Target column, loading indicator shows.
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
 
     // Spawn a background thread to decode the audio file and push the result
     // back via accept_preloaded_audio.  The workspace mutex is only held for
     // the brief moment needed to store the decoded samples — never during I/O.
-    let workspace = state.workspace.clone();
+    let workspace = slot.workspace.clone();
     let loading_cues = state.loading_cues.clone();
     let app_handle2 = app_handle.clone();
+    let slot_label = slot.label.clone();
     let file_path_buf = std::path::PathBuf::from(file_path);
 
     std::thread::Builder::new()
@@ -1397,7 +1543,12 @@ pub fn set_audio_file(
                     // Decoded fine — retire any prior decode-failure banner.
                     super::clear_decode_failure(id);
                     // Update duration column in the UI.
-                    let _ = app_handle2.emit("workspace-modified", serde_json::json!({}));
+                    crate::state::workspaces::emit_to_label(
+                        &app_handle2,
+                        &slot_label,
+                        "workspace-modified",
+                        serde_json::json!({}),
+                    );
                 }
                 Err(e) => {
                     if let Ok(mut loading) = loading_cues.lock() {
@@ -1407,7 +1558,12 @@ pub fn set_audio_file(
                     // Persistent banner (the event above is transient) so a cue
                     // that will silently no-op at GO stays visible until fixed.
                     super::surface_decode_failure(id, &file_path_buf);
-                    let _ = app_handle2.emit("workspace-modified", serde_json::json!({}));
+                    crate::state::workspaces::emit_to_label(
+                        &app_handle2,
+                        &slot_label,
+                        "workspace-modified",
+                        serde_json::json!({}),
+                    );
                     let _ = app_handle2.emit(
                         "cue-load-error",
                         serde_json::json!({
@@ -1438,8 +1594,10 @@ pub fn preview_cue(
     start_ms: Option<u64>,
     end_ms: Option<u64>,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<String, String> {
-    let voice = build_preview_voice(&cue_id, start_ms, end_ms, &state)?;
+    let slot = state.slot(&window);
+    let voice = build_preview_voice(&cue_id, start_ms, end_ms, &state, &slot)?;
     let voice_id = state
         .audio_engine
         .play_voice(voice)
@@ -1455,13 +1613,15 @@ pub fn audition_cue(
     cue_id: String,
     start_ms: Option<u64>,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<String, String> {
+    let slot = state.slot(&window);
     let config = crate::machine_config::load_audition();
     let device = config
         .device_id
         .filter(|d| !d.is_empty())
         .ok_or("Choose an audition output in Preferences → Audio first")?;
-    let voice = build_preview_voice(&cue_id, start_ms, None, &state)?;
+    let voice = build_preview_voice(&cue_id, start_ms, None, &state, &slot)?;
     voice
         .inner
         .set_gain(voice.inner.gain() * crate::cue::types::db_to_linear(config.level_db) as f32);
@@ -1478,12 +1638,13 @@ fn build_preview_voice(
     start_ms: Option<u64>,
     end_ms: Option<u64>,
     state: &State<'_, AppState>,
+    slot: &crate::state::WorkspaceSlot,
 ) -> Result<Voice, String> {
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     // Brief lock: clone the decoded audio Arc and grab volume/pan.
     let (samples, channels, sample_rate, volume_db, pan) = {
-        let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         let cue_list = ws.active_cue_list().ok_or("No active cue list")?;
         let cue = cue_list.get_recursive(&id).ok_or("Cue not found")?;
         let (samples, channels, sample_rate, _dur) = cue
@@ -1564,12 +1725,14 @@ pub fn set_video_file(
     file_path: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
@@ -1579,7 +1742,7 @@ pub fn set_video_file(
         return Err("set_video_file only applies to Video Cues".to_string());
     }
 
-    stop_if_live(cue, &state, stop_fade_ms);
+    stop_if_live(cue, &state, &slot, stop_fade_ms);
     let mut json = cue.serialize();
     set_file_path_resetting_clip(&mut json, &file_path);
     let new_cue = registry.from_json(json).map_err(|e| e.to_string())?;
@@ -1601,9 +1764,10 @@ pub fn set_video_file(
         let path = std::path::PathBuf::from(&file_path);
         let cue_id = id;
         let output_engine = Arc::clone(&state.output_engine);
-        let workspace2 = Arc::clone(&state.workspace);
+        let workspace2 = Arc::clone(&slot.workspace);
         let loading_cues = state.loading_cues.clone();
         let handle2 = app_handle.clone();
+        let slot_label = slot.label.clone();
         std::thread::Builder::new()
             .name("cued-video-load".into())
             .spawn(move || {
@@ -1654,12 +1818,22 @@ pub fn set_video_file(
                 if let Ok(mut loading) = loading_cues.lock() {
                     loading.remove(&cue_id);
                 }
-                let _ = handle2.emit("workspace-modified", serde_json::json!({}));
+                crate::state::workspaces::emit_to_label(
+                    &handle2,
+                    &slot_label,
+                    "workspace-modified",
+                    serde_json::json!({}),
+                );
             })
             .ok();
     }
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -1745,12 +1919,14 @@ pub fn set_image_file(
     file_path: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
@@ -1760,7 +1936,7 @@ pub fn set_image_file(
         return Err("set_image_file only applies to Image Cues".to_string());
     }
 
-    stop_if_live(cue, &state, stop_fade_ms);
+    stop_if_live(cue, &state, &slot, stop_fade_ms);
     let mut json = cue.serialize();
     if let Some(obj) = json.as_object_mut() {
         obj.insert("file_path".to_string(), serde_json::json!(file_path));
@@ -1769,7 +1945,12 @@ pub fn set_image_file(
     drop(registry);
     cue_list.replace_cue_recursive(&id, new_cue);
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -1788,12 +1969,14 @@ pub fn set_midi_file(
     file_path: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
 
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
@@ -1803,7 +1986,7 @@ pub fn set_midi_file(
         if cue.cue_type() != CueType::MidiFile {
             return Err("set_midi_file only applies to MIDI File Cues".to_string());
         }
-        stop_if_live(cue, &state, stop_fade_ms);
+        stop_if_live(cue, &state, &slot, stop_fade_ms);
         let mut json = cue.serialize();
         if let Some(obj) = json.as_object_mut() {
             obj.insert("file_path".to_string(), serde_json::json!(file_path));
@@ -1814,7 +1997,12 @@ pub fn set_midi_file(
     drop(registry);
     cue_list.replace_cue_recursive(&id, new_cue);
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -1923,17 +2111,24 @@ pub fn group_cues(
     ids: Vec<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<String, String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let ids: Vec<Uuid> = ids
         .iter()
         .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
         .collect::<Result<_, _>>()?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     let group_id = cue_list.group_cues(&ids).map_err(|e| e.to_string())?;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(group_id.to_string())
 }
 
@@ -1943,14 +2138,21 @@ pub fn ungroup(
     group_id: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = group_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list.ungroup(&id).map_err(|e| e.to_string())?;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -1961,19 +2163,26 @@ pub fn set_group_mode(
     mode: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = group_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let group_mode: GroupMode = serde_json::from_value(serde_json::json!(mode))
         .map_err(|_| format!("Unknown group mode: {mode}"))?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     let cue = cue_list
         .get_mut_recursive(&id)
         .ok_or("Group cue not found")?;
     cue.set_group_mode(group_mode);
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -1984,17 +2193,24 @@ pub fn set_playlist_loop(
     loop_on: bool,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let id: Uuid = group_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     let cue = cue_list
         .get_mut_recursive(&id)
         .ok_or("Group cue not found")?;
     cue.set_playlist_loop(loop_on);
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -2006,17 +2222,24 @@ pub fn add_cue_to_group(
     position: i32,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let cue_uuid: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let grp_uuid: Uuid = group_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list
         .add_to_group(&cue_uuid, &grp_uuid, position)
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -2028,20 +2251,27 @@ pub fn move_to_top_level(
     before_id: Option<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let cue_uuid: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let before_uuid: Option<Uuid> = before_id
         .as_deref()
         .map(|s| s.parse::<Uuid>().map_err(|e| e.to_string()))
         .transpose()?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     cue_list
         .move_to_top_level_before(&cue_uuid, before_uuid.as_ref())
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -2052,22 +2282,29 @@ pub fn remove_cue_from_group(
     cue_id: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    super::undo_cmds::push_current_snapshot(&state)?;
+    let slot = state.slot(&window);
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let grp_uuid: Uuid = group_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     let cue_uuid: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     // See remove_cue: stop it first so no engine voice is left orphaned.
     if let Some(cue) = cue_list.get_mut_recursive(&cue_uuid) {
-        stop_if_live(cue, &state, stop_fade_ms);
+        stop_if_live(cue, &state, &slot, stop_fade_ms);
     }
     cue_list
         .remove_from_group(&grp_uuid, &cue_uuid)
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -2223,9 +2460,11 @@ pub fn set_cue_template_from(
     cue_id: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<String, String> {
+    let slot = state.slot(&window);
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let (ty, json) = {
         let cue = ws
             .active_cue_list()
@@ -2238,7 +2477,12 @@ pub fn set_cue_template_from(
         crate::show::workspace::template_from_cue_json(json),
     );
     ws.mark_modified();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(ty)
 }
 
@@ -2248,20 +2492,27 @@ pub fn clear_cue_template(
     cue_type: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     if ws.cue_templates.remove(&cue_type).is_some() {
         ws.mark_modified();
-        let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            &slot,
+            "workspace-modified",
+            serde_json::json!({}),
+        );
     }
     Ok(())
 }
 
 /// Cue types that have a template.
 #[tauri::command]
-pub fn list_cue_templates(state: State<'_, AppState>) -> Vec<String> {
-    state
-        .workspace
+pub fn list_cue_templates(state: State<'_, AppState>, window: tauri::WebviewWindow) -> Vec<String> {
+    let slot = state.slot(&window);
+    slot.workspace
         .lock()
         .map(|ws| ws.cue_templates.keys().cloned().collect())
         .unwrap_or_default()

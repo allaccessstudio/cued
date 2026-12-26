@@ -9,7 +9,7 @@
 //! Lock ordering (always respected to prevent deadlocks):
 //!   registry → workspace → undo_stack → clipboard
 
-use tauri::{Emitter, State};
+use tauri::State;
 use uuid::Uuid;
 
 use super::preflight_cmds::spawn_media_preload;
@@ -92,11 +92,16 @@ pub fn restore_snapshot(
 }
 
 /// Stop cues that an undo/redo took off the list while they were playing.
-fn stop_removed(state: &AppState, removed: Vec<Box<dyn crate::cue::traits::Cue>>, fade_ms: u32) {
+fn stop_removed(
+    state: &AppState,
+    slot: &crate::state::WorkspaceSlot,
+    removed: Vec<Box<dyn crate::cue::traits::Cue>>,
+    fade_ms: u32,
+) {
     if removed.is_empty() {
         return;
     }
-    let context = super::transport_cmds::make_context(state, fade_ms);
+    let context = super::transport_cmds::make_context(state, slot, fade_ms);
     for mut cue in removed {
         if let Err(e) = cue.hard_stop(&context) {
             log::warn!("undo: stopping removed cue {}: {e}", cue.id());
@@ -109,17 +114,16 @@ fn stop_removed(state: &AppState, removed: Vec<Box<dyn crate::cue::traits::Cue>>
 /// **Call this at the very start of every mutating command, before applying
 /// any change.**  The function acquires and releases the workspace lock
 /// separately from the undo_stack lock so no deadlock is possible.
-pub fn push_current_snapshot(state: &AppState) -> Result<(), String> {
+pub fn push_current_snapshot(slot: &crate::state::WorkspaceSlot) -> Result<(), String> {
     // 1. Briefly lock the workspace to read the current state.
     let (cue_list_id, snapshot) = {
-        let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         let cl = ws.active_cue_list().ok_or("No active cue list")?;
         (cl.id, take_snapshot(cl))
         // workspace lock released here
     };
     // 2. Push onto that list's undo stack (separate lock, no deadlock risk).
-    state
-        .undo_stack
+    slot.undo_stack
         .lock()
         .map_err(|e| e.to_string())?
         .push_action(cue_list_id, snapshot);
@@ -132,39 +136,48 @@ pub fn push_current_snapshot(state: &AppState) -> Result<(), String> {
 
 /// Whether the active cue list has at least one action that can be undone.
 #[tauri::command]
-pub fn can_undo(state: State<'_, AppState>) -> Result<bool, String> {
+pub fn can_undo(state: State<'_, AppState>, window: tauri::WebviewWindow) -> Result<bool, String> {
+    let slot = state.slot(&window);
     let cue_list_id = {
-        let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         ws.active_cue_list().ok_or("No active cue list")?.id
     };
-    Ok(state
+    let answer = slot
         .undo_stack
         .lock()
         .map_err(|e| e.to_string())?
-        .can_undo(cue_list_id))
+        .can_undo(cue_list_id);
+    Ok(answer)
 }
 
 /// Whether the active cue list has at least one action that can be re-done.
 #[tauri::command]
-pub fn can_redo(state: State<'_, AppState>) -> Result<bool, String> {
+pub fn can_redo(state: State<'_, AppState>, window: tauri::WebviewWindow) -> Result<bool, String> {
+    let slot = state.slot(&window);
     let cue_list_id = {
-        let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         ws.active_cue_list().ok_or("No active cue list")?.id
     };
-    Ok(state
+    let answer = slot
         .undo_stack
         .lock()
         .map_err(|e| e.to_string())?
-        .can_redo(cue_list_id))
+        .can_redo(cue_list_id);
+    Ok(answer)
 }
 
 /// Restore the cue list to its state before the most-recent mutating action.
 #[tauri::command]
-pub fn undo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
+pub fn undo(
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
     // Lock order: registry → workspace → undo_stack.
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
-    let mut stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
+    let mut stack = slot.undo_stack.lock().map_err(|e| e.to_string())?;
 
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     let cue_list_id = cue_list.id;
@@ -174,7 +187,7 @@ pub fn undo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<
         let removed = restore_snapshot(prev, cue_list, &registry).map_err(|e| e.to_string())?;
         let fade_ms = ws.preferences.audio.default_fade_out_ms;
         ws.mark_modified();
-        stop_removed(&state, removed, fade_ms);
+        stop_removed(&state, &slot, removed, fade_ms);
     } else {
         return Ok(()); // nothing to undo
     }
@@ -187,9 +200,21 @@ pub fn undo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<
     drop(ws);
     drop(registry);
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
-    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
-    let _ = app_handle.emit(
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "cue-list-refresh",
+        serde_json::json!({}),
+    );
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
         "playhead-moved",
         serde_json::json!({ "cue_id": playhead_id }),
     );
@@ -198,11 +223,16 @@ pub fn undo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<
 
 /// Re-apply the most-recently undone action.
 #[tauri::command]
-pub fn redo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
+pub fn redo(
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
     // Lock order: registry → workspace → undo_stack.
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
-    let mut stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
+    let mut stack = slot.undo_stack.lock().map_err(|e| e.to_string())?;
 
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     let cue_list_id = cue_list.id;
@@ -212,7 +242,7 @@ pub fn redo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<
         let removed = restore_snapshot(next, cue_list, &registry).map_err(|e| e.to_string())?;
         let fade_ms = ws.preferences.audio.default_fade_out_ms;
         ws.mark_modified();
-        stop_removed(&state, removed, fade_ms);
+        stop_removed(&state, &slot, removed, fade_ms);
     } else {
         return Ok(()); // nothing to redo
     }
@@ -225,9 +255,21 @@ pub fn redo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<
     drop(ws);
     drop(registry);
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
-    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
-    let _ = app_handle.emit(
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "cue-list-refresh",
+        serde_json::json!({}),
+    );
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
         "playhead-moved",
         serde_json::json!({ "cue_id": playhead_id }),
     );
@@ -245,9 +287,14 @@ pub fn redo(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<
 /// the previous entry.  The cue's decoded audio (and its children's, for a
 /// Group) travels with it, so pasting into another cue list stays playable.
 #[tauri::command]
-pub fn copy_cue(cue_id: String, state: State<'_, AppState>) -> Result<(), String> {
+pub fn copy_cue(
+    cue_id: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let cue_list = ws.active_cue_list().ok_or("No active cue list")?;
     let cue = cue_list.get_recursive(&id).ok_or("Cue not found")?;
     let entry = ClipboardCue {
@@ -272,7 +319,9 @@ pub fn paste_cue(
     after_cue_id: Option<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<String, String> {
+    let slot = state.slot(&window);
     // 1. Take a copy of the clipboard entry (brief clipboard lock).
     let (mut new_json, source_audio) = {
         let clip = state.clipboard.lock().map_err(|e| e.to_string())?;
@@ -295,10 +344,10 @@ pub fn paste_cue(
     let pending_decodes = media_cues_needing_decode(new_cue.as_ref());
 
     // 3. Push undo snapshot before mutating.
-    push_current_snapshot(&state)?;
+    push_current_snapshot(&slot)?;
 
     // 4. Insert the new cue.
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
 
@@ -316,13 +365,18 @@ pub fn paste_cue(
     cue_list.ensure_unique_number(new_cue.as_mut());
     cue_list.insert(insert_idx, new_cue);
     drop(ws);
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
 
     // 5. Anything whose audio could not be carried over (the source was never
     //    decoded, e.g. a file that was missing at copy time) decodes in the
     //    background so the pasted cue still becomes playable.
     for (cue_id, cue_type, path) in pending_decodes {
-        spawn_media_preload(state.inner(), &app_handle, cue_id, cue_type, path);
+        spawn_media_preload(state.inner(), &slot, &app_handle, cue_id, cue_type, path);
     }
 
     Ok(new_id)

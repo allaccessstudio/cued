@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use tauri::{Emitter, State};
+use tauri::State;
 use uuid::Uuid;
 
 use crate::{
@@ -101,9 +101,14 @@ pub fn set_midi_trigger_config(
 
 /// The MIDI trigger bound to a cue, if any.
 #[tauri::command]
-pub fn get_cue_midi_trigger(cue_id: String, state: State<'_, AppState>) -> Option<MidiTrigger> {
+pub fn get_cue_midi_trigger(
+    cue_id: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Option<MidiTrigger> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().ok()?;
-    let ws = state.workspace.lock().ok()?;
+    let ws = slot.workspace.lock().ok()?;
     ws.active_cue_list()?.midi_triggers.get(&id).copied()
 }
 
@@ -114,9 +119,11 @@ pub fn set_cue_midi_trigger(
     trigger: Option<MidiTrigger>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     match trigger {
@@ -127,7 +134,12 @@ pub fn set_cue_midi_trigger(
             cue_list.midi_triggers.remove(&id);
         }
     }
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -137,9 +149,14 @@ pub fn set_cue_midi_trigger(
 
 /// The hotkey bound to a cue in the active Cue List, if any.
 #[tauri::command]
-pub fn get_cue_hotkey(cue_id: String, state: State<'_, AppState>) -> Option<String> {
+pub fn get_cue_hotkey(
+    cue_id: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Option<String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().ok()?;
-    let ws = state.workspace.lock().ok()?;
+    let ws = slot.workspace.lock().ok()?;
     ws.active_cue_list()?.hotkey_triggers.get(&id).cloned()
 }
 
@@ -150,9 +167,11 @@ pub fn set_cue_hotkey(
     key: Option<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     match key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
@@ -163,15 +182,24 @@ pub fn set_cue_hotkey(
             cue_list.hotkey_triggers.remove(&id);
         }
     }
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
 /// Every hotkey in the active Cue List, for the UI's key handler. Triggers
 /// left behind by deleted cues are omitted.
 #[tauri::command]
-pub fn list_hotkey_triggers(state: State<'_, AppState>) -> Vec<serde_json::Value> {
-    let Ok(ws) = state.workspace.lock() else {
+pub fn list_hotkey_triggers(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Vec<serde_json::Value> {
+    let slot = state.slot(&window);
+    let Ok(ws) = slot.workspace.lock() else {
         return Vec::new();
     };
     let Some(list) = ws.active_cue_list() else {
@@ -190,9 +218,9 @@ pub fn list_hotkey_triggers(state: State<'_, AppState>) -> Vec<serde_json::Value
 
 /// Ids of the flagged cues in the active Cue List.
 #[tauri::command]
-pub fn list_flagged_cues(state: State<'_, AppState>) -> Vec<String> {
-    state
-        .workspace
+pub fn list_flagged_cues(state: State<'_, AppState>, window: tauri::WebviewWindow) -> Vec<String> {
+    let slot = state.slot(&window);
+    slot.workspace
         .lock()
         .ok()
         .and_then(|ws| {
@@ -209,8 +237,10 @@ pub fn set_cues_flagged(
     flagged: bool,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     for id in cue_ids.iter().filter_map(|s| s.parse::<Uuid>().ok()) {
@@ -220,7 +250,12 @@ pub fn set_cues_flagged(
             list.flagged.remove(&id);
         }
     }
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -233,9 +268,11 @@ pub fn set_cues_flagged(
 pub fn get_cue_wallclock_trigger(
     cue_id: String,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Option<crate::show::wallclock::WallClockTrigger> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().ok()?;
-    let ws = state.workspace.lock().ok()?;
+    let ws = slot.workspace.lock().ok()?;
     ws.active_cue_list()?.wallclock_triggers.get(&id).copied()
 }
 
@@ -246,9 +283,11 @@ pub fn set_cue_wallclock_trigger(
     trigger: Option<crate::show::wallclock::WallClockTrigger>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     match trigger {
@@ -261,7 +300,12 @@ pub fn set_cue_wallclock_trigger(
             cue_list.wallclock_triggers.remove(&id);
         }
     }
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 

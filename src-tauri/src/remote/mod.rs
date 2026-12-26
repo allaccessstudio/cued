@@ -247,7 +247,8 @@ pub fn state_json(app: &tauri::AppHandle) -> serde_json::Value {
     let Some(state) = app.try_state::<AppState>() else {
         return serde_json::json!({});
     };
-    let Ok(ws) = state.workspace.lock() else {
+    let slot = state.front();
+    let Ok(ws) = slot.workspace.lock() else {
         return serde_json::json!({});
     };
     let Some(list) = ws.active_cue_list() else {
@@ -288,9 +289,21 @@ fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
     use crate::commands::{cue_cmds, transport_cmds};
     let st = || app.state::<AppState>();
     match path {
-        "/api/go" => transport_cmds::go(st(), app.clone()),
-        "/api/stop" => transport_cmds::stop_all(app.clone(), st()),
-        "/api/panic" => transport_cmds::hard_stop_all(app.clone(), st()),
+        "/api/go" => transport_cmds::go(
+            st(),
+            app.clone(),
+            crate::state::workspaces::front_window(app)?,
+        ),
+        "/api/stop" => transport_cmds::stop_all(
+            app.clone(),
+            st(),
+            crate::state::workspaces::front_window(app)?,
+        ),
+        "/api/panic" => transport_cmds::hard_stop_all(
+            app.clone(),
+            st(),
+            crate::state::workspaces::front_window(app)?,
+        ),
         "/api/pause" | "/api/resume" => {
             let want = if path == "/api/pause" {
                 CueState::Running
@@ -298,6 +311,7 @@ fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
                 CueState::Paused
             };
             let ids: Vec<String> = st()
+                .front()
                 .workspace
                 .lock()
                 .map_err(|e| e.to_string())?
@@ -312,9 +326,19 @@ fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
                 .unwrap_or_default();
             for id in ids {
                 if path == "/api/pause" {
-                    transport_cmds::pause_cue(id, app.clone(), st())?;
+                    transport_cmds::pause_cue(
+                        id,
+                        app.clone(),
+                        st(),
+                        crate::state::workspaces::front_window(app)?,
+                    )?;
                 } else {
-                    transport_cmds::resume_cue(id, app.clone(), st())?;
+                    transport_cmds::resume_cue(
+                        id,
+                        app.clone(),
+                        st(),
+                        crate::state::workspaces::front_window(app)?,
+                    )?;
                 }
             }
             Ok(())
@@ -322,7 +346,12 @@ fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
         "/api/playhead" => {
             let v: serde_json::Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
             let id = v.get("cue_id").and_then(|x| x.as_str()).map(str::to_string);
-            cue_cmds::set_playhead(id, st(), app.clone())
+            cue_cmds::set_playhead(
+                id,
+                st(),
+                app.clone(),
+                crate::state::workspaces::front_window(app)?,
+            )
         }
         "/api/list" => {
             let v: serde_json::Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
@@ -331,7 +360,12 @@ fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
                 .and_then(|x| x.as_str())
                 .ok_or("list_id missing")?
                 .to_string();
-            crate::commands::cue_list_cmds::set_active_cue_list(st(), app.clone(), id)
+            crate::commands::cue_list_cmds::set_active_cue_list(
+                st(),
+                app.clone(),
+                id,
+                crate::state::workspaces::front_window(app)?,
+            )
         }
         _ => Err("unknown action".into()),
     }

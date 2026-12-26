@@ -4,7 +4,6 @@
 //! accessed from multiple Tauri command handler threads.
 
 use std::collections::HashSet;
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use uuid::Uuid;
@@ -20,7 +19,8 @@ use crate::{
     engine::{
         timecode_receiver::TimecodeReceiver, AudioEngine, DmxEngine, OscServer, OutputEngine,
     },
-    show::{undo_stack::UndoHistory, Workspace},
+    show::Workspace,
+    state::workspaces::{WorkspaceSlot, Workspaces},
 };
 
 /// A cue copied to the in-app clipboard.
@@ -33,8 +33,9 @@ pub struct ClipboardCue {
 
 /// The Tauri managed state object.
 pub struct AppState {
-    /// The current workspace (project file).
-    pub workspace: Arc<Mutex<Workspace>>,
+    /// The open workspaces, each in its own window (see [`Workspaces`]).
+    /// A command finds its own with [`AppState::slot`].
+    pub workspaces: Arc<Workspaces>,
     /// The audio engine (shared; owns its own real-time thread internally).
     pub audio_engine: Arc<AudioEngine>,
     /// The unified output engine (video + image via libmpv Win32 window).
@@ -48,15 +49,9 @@ pub struct AppState {
     /// Set of cue IDs whose audio files are currently being decoded in the
     /// background.  Used to show a "Loading…" indicator in the UI.
     pub loading_cues: Arc<Mutex<HashSet<Uuid>>>,
-    /// Undo / redo history, one stack per cue list (see [`UndoHistory`]).
-    pub undo_stack: Arc<Mutex<UndoHistory>>,
     /// In-app clipboard: the last cue copied via Ctrl+C, with the decoded audio it
     /// carried so a paste into another list is playable immediately.
     pub clipboard: Arc<Mutex<Option<ClipboardCue>>>,
-    /// Timestamp of the last GO trigger in ms since Unix epoch.
-    /// Used to enforce `double_go_protection_ms` — any GO within that window
-    /// is silently dropped.  Lock-free so it adds zero latency to the hot path.
-    pub last_go_at: Arc<AtomicU64>,
     /// Timecode receiver (MTC / LTC) — `None` until the first `set_tc_config`.
     pub tc_receiver: Arc<Mutex<Option<Arc<TimecodeReceiver>>>>,
     /// MIDI input listener driving per-cue MIDI triggers — `None` while
@@ -78,19 +73,31 @@ impl AppState {
         let registry = default_registry();
 
         Self {
-            workspace: Arc::new(Mutex::new(workspace)),
+            workspaces: Arc::new(Workspaces::new(workspace)),
             audio_engine,
             output_engine,
             osc_server,
             dmx_engine,
             registry: Arc::new(Mutex::new(registry)),
             loading_cues: Arc::new(Mutex::new(HashSet::new())),
-            undo_stack: Arc::new(Mutex::new(UndoHistory::new())),
             clipboard: Arc::new(Mutex::new(None)),
-            last_go_at: Arc::new(AtomicU64::new(0)),
             tc_receiver: Arc::new(Mutex::new(tc_receiver)),
             midi_listener: Arc::new(Mutex::new(None)),
         }
+    }
+}
+
+impl AppState {
+    /// The workspace a command from `window` acts on: the window's own, or
+    /// the front workspace for a window that shows none (Preferences…).
+    pub fn slot(&self, window: &tauri::WebviewWindow) -> Arc<WorkspaceSlot> {
+        self.workspaces.for_window(window.label())
+    }
+
+    /// The front workspace (show control with no workspace of its own: OSC,
+    /// MIDI, timecode, the phone remote).
+    pub fn front(&self) -> Arc<WorkspaceSlot> {
+        self.workspaces.front()
     }
 }
 

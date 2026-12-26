@@ -87,6 +87,7 @@ pub mod transport_cmds;
 pub mod undo_cmds;
 pub mod update_cmds;
 pub mod workspace_cmds;
+pub mod workspace_window_cmds;
 
 #[cfg(test)]
 mod tests {

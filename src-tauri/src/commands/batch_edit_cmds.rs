@@ -3,7 +3,7 @@
 //! targets the selection (Fade / Stop / Devamp / Start … "for these cues").
 
 use serde::Deserialize;
-use tauri::{Emitter, State};
+use tauri::State;
 use uuid::Uuid;
 
 use super::cue_cmds::{apply_cue_properties, merge_properties, MergePolicy};
@@ -35,16 +35,18 @@ pub fn update_cues(
     edits: Vec<CueEdit>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<usize, String> {
+    let slot = state.slot(&window);
     let parsed = parse_edits(edits)?;
     if parsed.is_empty() {
         return Ok(0);
     }
-    super::undo_cmds::push_current_snapshot(&state)?;
+    super::undo_cmds::push_current_snapshot(&slot)?;
 
     // Lock order: registry first, then workspace (matches update_cue).
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let mut changed = 0;
     for (id, properties) in &parsed {
         if apply_cue_properties(
@@ -64,7 +66,12 @@ pub fn update_cues(
     drop(ws);
     drop(registry);
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(changed)
 }
 
@@ -80,15 +87,17 @@ pub fn add_targeting_cue(
     properties: serde_json::Value,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<String, String> {
+    let slot = state.slot(&window);
     let targets = parse_ids(&target_ids)?;
     if targets.is_empty() {
         return Err("No target cues".to_string());
     }
-    super::undo_cmds::push_current_snapshot(&state)?;
+    super::undo_cmds::push_current_snapshot(&slot)?;
 
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     let (cue, position) =
         build_targeting_cue(&registry, cue_list, &cue_type, &targets, &properties)?;
@@ -98,7 +107,12 @@ pub fn add_targeting_cue(
     drop(ws);
     drop(registry);
 
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(id)
 }
 

@@ -136,7 +136,12 @@ mod cache {
 
     fn enumerate(app_handle: &tauri::AppHandle) -> Vec<ScreenInfo> {
         use tauri::Manager;
-        let Some(win) = app_handle.get_webview_window("main") else {
+        // Any window can list the monitors: the first workspace window, or
+        // whichever is open.
+        let Some(win) = app_handle
+            .get_webview_window("main")
+            .or_else(|| app_handle.webview_windows().into_values().next())
+        else {
             return Vec::new();
         };
         let all = win.available_monitors().unwrap_or_default();

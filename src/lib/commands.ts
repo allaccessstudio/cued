@@ -709,3 +709,26 @@ export const liveFadePreview = (cueId: string) => invoke<number>("live_fade_prev
 export interface AlwaysAudition { on: boolean; device_id: string | null }
 export const getAlwaysAudition = () => invoke<AlwaysAudition>("get_always_audition");
 export const setAlwaysAudition = (enabled: boolean) => invoke<AlwaysAudition>("set_always_audition", { enabled });
+
+// ── Several workspaces open at once (each in its own window) ────────────────
+
+/** One open workspace (Window menu). */
+export interface OpenWorkspace {
+  number: number;
+  id: string;
+  label: string;
+  name: string;
+  modified: boolean;
+  file_path: string | null;
+  front: boolean;
+}
+export const listOpenWorkspaces = () => invoke<OpenWorkspace[]>("list_open_workspaces");
+export const focusWorkspaceWindow = (label: string) => invoke<void>("focus_workspace_window", { label });
+/** File → New: an empty workspace in a new window. */
+export const newWorkspaceWindow = () => invoke<number>("new_workspace_window");
+/** File → Open with a show already open: open `path` in a new window. */
+export const openWorkspaceInNewWindow = (path: string) => invoke<number>("open_workspace_in_new_window", { path });
+/** The file this window was opened for (once), to finish opening it here. */
+export const takeWindowOpenRequest = () => invoke<string | null>("take_window_open_request");
+/** Quit: every workspace window closes through its own close path. */
+export const closeAllWorkspaceWindows = () => invoke<void>("close_all_workspace_windows");

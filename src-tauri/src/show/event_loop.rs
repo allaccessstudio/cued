@@ -27,7 +27,8 @@ use crate::{
         timecode_types::TcEvent,
         AudioEngine, DmxEngine,
     },
-    show::{transport::Transport, workspace::Workspace},
+    show::transport::Transport,
+    state::workspaces::{emit_to_slot, WorkspaceSlot, Workspaces},
 };
 
 /// Target tick interval for the main event loop (~30 fps).
@@ -41,12 +42,18 @@ const TIMER_TICK_MS: u64 = 16;
 const AUDIO_FREEZE_MS: u64 = 250;
 
 /// Entry point for the event loop thread.  Loops indefinitely.
+///
+/// Every open workspace is ticked each time round (QLab: all open workspaces
+/// play at once). What the machine produces once — timecode, MIDI, the audio
+/// and video engines' reports, the audio-freeze detector, level meters — is
+/// read once per tick ([`gather_inputs`]) and handed to each workspace
+/// ([`tick_workspace`]), which sends its updates to its own window only.
 pub fn run(
     handle: tauri::AppHandle,
     audio_engine: Arc<AudioEngine>,
     output_engine: Arc<OutputEngine>,
     dmx_engine: Arc<DmxEngine>,
-    workspace: Arc<Mutex<Workspace>>,
+    workspaces: Arc<Workspaces>,
     tc_rx: Option<crossbeam_channel::Receiver<TcEvent>>,
     midi_listener: Arc<Mutex<Option<Arc<crate::engine::midi_trigger::MidiTriggerListener>>>>,
 ) {
@@ -54,7 +61,7 @@ pub fn run(
     // This is independent of the main 30 fps tick so the millisecond display
     // stays smooth even when the workspace lock is briefly held by a command.
     {
-        let ws2 = Arc::clone(&workspace);
+        let ws2 = Arc::clone(&workspaces);
         let oe2 = Arc::clone(&output_engine);
         std::thread::Builder::new()
             .name("cued-timer-refresh".into())
@@ -62,42 +69,283 @@ pub fn run(
             .expect("Failed to spawn timer refresh thread");
     }
 
-    // Last TC position seen — for the TC dispatcher monotone guard.
-    let mut prev_tc_frame: Option<u64> = None;
-    // Per-group snapshot: (active_child_id, any_child_running).
-    // Used to detect inner-sequence progress and emit cue-list-refresh.
-    let mut prev_group_state: HashMap<CueId, (Option<CueId>, bool)> = HashMap::new();
-    // Cue sets tracked for OSC feedback (compared each tick to detect changes).
-    let mut prev_running_cues: Vec<CueId> = Vec::new();
-    let mut prev_playhead_cue: Option<CueId> = None;
-    // Fingerprint of the full cue list (number+name). Sending on change.
-    let mut prev_cue_list_hash: u64 = 0;
-    // Audio-freeze guard state (device-loss timeline pause).
-    let mut last_cb_count: u64 = audio_engine.callback_count();
-    let mut cb_last_advance: Instant = Instant::now();
-    let mut audio_frozen = false;
-    let mut auto_paused: std::collections::HashSet<CueId> = std::collections::HashSet::new();
+    let mut global = GlobalLoop {
+        prev_tc_frame: None,
+        last_cb_count: audio_engine.callback_count(),
+        cb_last_advance: Instant::now(),
+        audio_frozen: false,
+    };
+    let mut per_slot: HashMap<u32, SlotLoop> = HashMap::new();
 
     loop {
         std::thread::sleep(Duration::from_millis(TICK_MS));
-        tick(
+        let inputs = gather_inputs(
             &handle,
             &audio_engine,
             &output_engine,
-            &dmx_engine,
-            &workspace,
+            &workspaces,
             tc_rx.as_ref(),
             &midi_listener,
-            &mut prev_tc_frame,
-            &mut prev_group_state,
-            &mut prev_running_cues,
-            &mut prev_playhead_cue,
-            &mut prev_cue_list_hash,
-            &mut last_cb_count,
-            &mut cb_last_advance,
-            &mut audio_frozen,
-            &mut auto_paused,
+            &mut global,
         );
+        let slots = workspaces.all();
+        per_slot.retain(|n, _| slots.iter().any(|s| s.number == *n));
+        let front = workspaces.front();
+        let owner = outputs_owner(&slots);
+        for slot in &slots {
+            let st = per_slot.entry(slot.number).or_default();
+            tick_workspace(
+                &handle,
+                &audio_engine,
+                &output_engine,
+                &dmx_engine,
+                slot,
+                &inputs,
+                st,
+                slot.label == front.label,
+                owner.as_deref() == Some(slot.label.as_str()),
+            );
+        }
+        // 12. Garbage-collect finished audio voices.
+        audio_engine.gc_voices();
+    }
+}
+
+/// Loop state that belongs to the machine (one for all workspaces).
+struct GlobalLoop {
+    /// Last TC position seen — for the TC dispatcher monotone guard.
+    prev_tc_frame: Option<u64>,
+    /// Audio-freeze guard (device-loss timeline pause).
+    last_cb_count: u64,
+    cb_last_advance: Instant,
+    audio_frozen: bool,
+}
+
+/// Loop state of one workspace.
+#[derive(Default)]
+struct SlotLoop {
+    /// Per-group snapshot: (active_child_id, any_child_running), to detect
+    /// inner-sequence progress and emit cue-list-refresh.
+    prev_group_state: HashMap<CueId, (Option<CueId>, bool)>,
+    /// Cue sets tracked for OSC feedback (compared each tick to detect changes).
+    prev_running_cues: Vec<CueId>,
+    prev_playhead_cue: Option<CueId>,
+    /// Fingerprint of the full cue list (number+name), sent on change.
+    prev_cue_list_hash: u64,
+    /// Cues this workspace paused when the audio froze, to resume after.
+    auto_paused: std::collections::HashSet<CueId>,
+}
+
+/// Timecode this tick, for each workspace's triggers.
+struct TcTick {
+    abs_frame: u64,
+    advanced: bool,
+    jumped_back: bool,
+}
+
+/// The audio stream froze or came back this tick.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FreezeEdge {
+    None,
+    Froze,
+    Thawed,
+}
+
+/// What the machine produced this tick, read once and shared by every
+/// workspace.
+struct TickInputs {
+    tc: Option<TcTick>,
+    midi_messages: Vec<Vec<u8>>,
+    completed_voice_ids: Vec<CueId>,
+    withdrawn_voice_ids: Vec<CueId>,
+    video_duration_updates: Vec<(CueId, Duration)>,
+    freeze: FreezeEdge,
+    /// Acting cues (Fade, Stop, Start…) a Group started: each workspace acts
+    /// on the ones in its own lists. Taken from the queue once, here — taking
+    /// it per workspace would let the first one swallow everyone's.
+    acting: Vec<CueId>,
+}
+
+/// The workspace whose video outputs, screens and DMX outputs the engines
+/// follow: the first open workspace with a show in it (saved, or edited), or
+/// the first one. The engines hold one layout; pushing every workspace's in
+/// turn would flip the projectors back and forth each tick.
+fn outputs_owner(slots: &[Arc<WorkspaceSlot>]) -> Option<String> {
+    slots
+        .iter()
+        .find(|s| {
+            s.workspace
+                .try_lock()
+                .map(|w| w.file_path.is_some() || w.is_modified)
+                .unwrap_or(false)
+        })
+        .or_else(|| slots.first())
+        .map(|s| s.label.clone())
+}
+
+/// Read what the machine produced this tick (see [`TickInputs`]) and send the
+/// machine-wide meters and timecode position.
+#[allow(clippy::too_many_arguments)]
+fn gather_inputs(
+    handle: &tauri::AppHandle,
+    audio_engine: &Arc<AudioEngine>,
+    output_engine: &Arc<OutputEngine>,
+    workspaces: &Workspaces,
+    tc_rx: Option<&crossbeam_channel::Receiver<TcEvent>>,
+    midi_listener: &Arc<Mutex<Option<Arc<crate::engine::midi_trigger::MidiTriggerListener>>>>,
+    global: &mut GlobalLoop,
+) -> TickInputs {
+    // 0. Timecode.
+    let mut tc = None;
+    if let Some(rx) = tc_rx {
+        let mut latest_pos = None;
+        while let Ok(ev) = rx.try_recv() {
+            match ev {
+                TcEvent::Position(pos) | TcEvent::Started(pos) => latest_pos = Some(pos),
+                TcEvent::Stopped => {
+                    let _ = handle.emit("timecode-stopped", serde_json::json!({}));
+                }
+            }
+        }
+        if let Some(pos) = latest_pos {
+            let abs_frame = pos.to_frame_number();
+            let advanced = global
+                .prev_tc_frame
+                .map(|prev| abs_frame > prev)
+                .unwrap_or(true);
+            let jumped_back = global
+                .prev_tc_frame
+                .map(|prev| abs_frame < prev)
+                .unwrap_or(false);
+            global.prev_tc_frame = Some(abs_frame);
+            let _ = handle.emit(
+                "timecode",
+                serde_json::json!({
+                    "h": pos.hours, "m": pos.minutes, "s": pos.seconds, "f": pos.frames,
+                    "rate": pos.rate.to_string(),
+                }),
+            );
+            tc = Some(TcTick {
+                abs_frame,
+                advanced,
+                jumped_back,
+            });
+        }
+    }
+
+    // 0b. MIDI. MMC transport goes to the front workspace's window, like the
+    //     equivalent OSC command.
+    let (midi_messages, mmc_device) = midi_listener
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|l| (l.drain(), l.mmc_device())))
+        .unwrap_or_default();
+    if let Some(device) = mmc_device {
+        for message in &midi_messages {
+            if let Some(cmd) = crate::engine::midi_trigger::decode_mmc(message, device) {
+                log::info!("[midi] MMC {cmd:?}");
+                emit_to_slot(
+                    handle,
+                    &workspaces.front(),
+                    "osc-command",
+                    serde_json::json!({ "command": cmd.command_name() }),
+                );
+            }
+        }
+    }
+
+    // 1. Audio engine reports + meters.
+    let mut completed_voice_ids: Vec<CueId> = Vec::new();
+    let mut master_peak_l = 0.0_f32;
+    let mut master_peak_r = 0.0_f32;
+    let mut has_master = false;
+    let mut patch_peaks: [(f32, f32); crate::engine::audio_engine::PATCH_VU_SLOTS] =
+        [(0.0, 0.0); crate::engine::audio_engine::PATCH_VU_SLOTS];
+    let mut has_patch_levels = false;
+    for s in audio_engine.drain_status() {
+        match s {
+            AudioStatus::Completed { voice_id } => completed_voice_ids.push(voice_id),
+            AudioStatus::MasterLevels { peak_l, peak_r } => {
+                master_peak_l = master_peak_l.max(peak_l);
+                master_peak_r = master_peak_r.max(peak_r);
+                has_master = true;
+            }
+            AudioStatus::PatchLevels {
+                slot,
+                peak_l,
+                peak_r,
+            } => {
+                if let Some(p) = patch_peaks.get_mut(slot as usize) {
+                    p.0 = p.0.max(peak_l);
+                    p.1 = p.1.max(peak_r);
+                    has_patch_levels = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // 2. Output engine reports.
+    let mut video_duration_updates: Vec<(CueId, Duration)> = Vec::new();
+    let mut withdrawn_voice_ids: Vec<CueId> = Vec::new();
+    for s in output_engine.drain_status() {
+        match s {
+            OutputStatus::Completed { voice_id } => {
+                completed_voice_ids.push(voice_id);
+                output_engine.gc_voice(voice_id);
+            }
+            OutputStatus::Withdrawn { voice_id } => {
+                completed_voice_ids.push(voice_id);
+                withdrawn_voice_ids.push(voice_id);
+            }
+            OutputStatus::Duration {
+                voice_id,
+                duration_ms,
+            } => video_duration_updates.push((voice_id, Duration::from_millis(duration_ms))),
+            OutputStatus::Error { voice_id, message } => {
+                log::warn!("Output voice {voice_id} error: {message}");
+            }
+        }
+    }
+
+    if has_master {
+        let _ = handle.emit(
+            "master-level",
+            serde_json::json!({ "peak_l": master_peak_l, "peak_r": master_peak_r }),
+        );
+    }
+    if has_patch_levels {
+        let levels: Vec<serde_json::Value> = patch_peaks
+            .iter()
+            .enumerate()
+            .filter(|(_, (l, r))| *l > 0.0 || *r > 0.0)
+            .map(|(slot, (l, r))| serde_json::json!({ "slot": slot, "peak_l": l, "peak_r": r }))
+            .collect();
+        let _ = handle.emit("patch-levels", serde_json::json!({ "levels": levels }));
+    }
+
+    // 3b. Audio-freeze detector: see `tick_workspace` for what it does.
+    let cb = audio_engine.callback_count();
+    if cb != global.last_cb_count {
+        global.last_cb_count = cb;
+        global.cb_last_advance = Instant::now();
+    }
+    let frozen_now = global.cb_last_advance.elapsed() >= Duration::from_millis(AUDIO_FREEZE_MS);
+    let freeze = match (frozen_now, global.audio_frozen) {
+        (true, false) => FreezeEdge::Froze,
+        (false, true) => FreezeEdge::Thawed,
+        _ => FreezeEdge::None,
+    };
+    global.audio_frozen = frozen_now;
+
+    TickInputs {
+        tc,
+        midi_messages,
+        completed_voice_ids,
+        withdrawn_voice_ids,
+        video_duration_updates,
+        freeze,
+        acting: crate::cue::action_queue::take_all(),
     }
 }
 
@@ -265,148 +513,86 @@ fn reap_voice_completed_children(
     }
 }
 
+/// One workspace's tick: everything that touches its cues, with updates sent
+/// to its own window. `is_front`: OSC feedback follows the front workspace.
+/// `owns_outputs`: the engines follow this workspace's video outputs.
 #[allow(clippy::too_many_arguments)]
-fn tick(
+fn tick_workspace(
     handle: &tauri::AppHandle,
     audio_engine: &Arc<AudioEngine>,
     output_engine: &Arc<OutputEngine>,
     dmx_engine: &Arc<DmxEngine>,
-    workspace: &Arc<Mutex<Workspace>>,
-    tc_rx: Option<&crossbeam_channel::Receiver<TcEvent>>,
-    midi_listener: &Arc<Mutex<Option<Arc<crate::engine::midi_trigger::MidiTriggerListener>>>>,
-    prev_tc_frame: &mut Option<u64>,
-    prev_group_state: &mut HashMap<CueId, (Option<CueId>, bool)>,
-    prev_running_cues: &mut Vec<CueId>,
-    prev_playhead_cue: &mut Option<CueId>,
-    prev_cue_list_hash: &mut u64,
-    last_cb_count: &mut u64,
-    cb_last_advance: &mut Instant,
-    audio_frozen: &mut bool,
-    auto_paused: &mut std::collections::HashSet<CueId>,
+    slot: &WorkspaceSlot,
+    inputs: &TickInputs,
+    st: &mut SlotLoop,
+    is_front: bool,
+    owns_outputs: bool,
 ) {
+    let workspace = &slot.workspace;
+    let prev_group_state = &mut st.prev_group_state;
+    let prev_running_cues = &mut st.prev_running_cues;
+    let prev_playhead_cue = &mut st.prev_playhead_cue;
+    let prev_cue_list_hash = &mut st.prev_cue_list_hash;
+    let auto_paused = &mut st.auto_paused;
+    let completed_voice_ids = &inputs.completed_voice_ids;
+    let withdrawn_voice_ids = &inputs.withdrawn_voice_ids;
+    let emit = |event: &str, payload: serde_json::Value| emit_to_slot(handle, slot, event, payload);
+
     // ------------------------------------------------------------------
-    // 0. Drain incoming timecode events and fire TC-triggered cues.
+    // 0. Timecode, MIDI and time-of-day triggers of this workspace's lists.
     // ------------------------------------------------------------------
-    // (list_id, cue_id) pairs whose TC trigger was crossed this tick. Fired via
-    // the real GO path further down, once the engine context is assembled.
+    // (list_id, cue_id) pairs fired via the real GO path further down, once
+    // the engine context is assembled.
     let mut tc_fire: Vec<(uuid::Uuid, CueId)> = Vec::new();
-    if let Some(rx) = tc_rx {
-        // Collect all pending TC events without blocking.
-        let mut latest_pos = None;
-        while let Ok(ev) = rx.try_recv() {
-            match ev {
-                TcEvent::Position(pos) | TcEvent::Started(pos) => {
-                    latest_pos = Some(pos);
+    if let Some(tc) = inputs.tc.as_ref().filter(|t| t.advanced || t.jumped_back) {
+        let abs_frame = tc.abs_frame;
+        if let Ok(mut ws) = workspace.try_lock() {
+            for cl in &mut ws.cue_lists {
+                if !cl.tc_config.enabled {
+                    continue;
                 }
-                TcEvent::Stopped => {
-                    // On-Stop policy is applied per-list below when ws is locked.
-                    let _ = handle.emit("timecode-stopped", serde_json::json!({}));
+                // Re-arm on jump back: lower the covered mark to the rewound
+                // position so triggers ahead of it fire again.
+                if tc.jumped_back {
+                    cl.tc_last_triggered_frame = abs_frame;
                 }
-            }
-        }
-
-        if let Some(pos) = latest_pos {
-            let abs_frame = pos.to_frame_number();
-            // Only process when the position has actually advanced (monotone guard).
-            let advanced = prev_tc_frame.map(|prev| abs_frame > prev).unwrap_or(true);
-            // Jump backwards: re-arm all triggers.
-            let jumped_back = prev_tc_frame.map(|prev| abs_frame < prev).unwrap_or(false);
-
-            *prev_tc_frame = Some(abs_frame);
-
-            // Emit the current position for the UI status widget.
-            let _ = handle.emit(
-                "timecode",
-                serde_json::json!({
-                    "h": pos.hours, "m": pos.minutes, "s": pos.seconds, "f": pos.frames,
-                    "rate": pos.rate.to_string(),
-                }),
-            );
-
-            if advanced || jumped_back {
-                if let Ok(mut ws) = workspace.try_lock() {
-                    for cl in &mut ws.cue_lists {
-                        if !cl.tc_config.enabled {
-                            continue;
-                        }
-
-                        // Re-arm on jump back: lower the covered mark to the
-                        // rewound position so triggers ahead of it fire again.
-                        if jumped_back {
-                            cl.tc_last_triggered_frame = abs_frame;
-                        }
-
-                        // Fire every cue whose trigger sits in (last_triggered_frame, abs_frame].
-                        let crossed = cl.tc_triggers_crossed(abs_frame);
-                        // Timecode input overridden off: the position still
-                        // tracks (no burst of cues when it comes back on),
-                        // but nothing fires.
-                        if crossed.is_empty()
-                            || !crate::engine::overrides::enabled(
-                                crate::engine::overrides::Channel::TimecodeIn,
-                            )
-                        {
-                            if !crossed.is_empty() {
-                                cl.tc_last_triggered_frame = abs_frame;
-                            }
-                            continue;
-                        }
+                // Fire every cue whose trigger sits in (last_triggered_frame, abs_frame].
+                let crossed = cl.tc_triggers_crossed(abs_frame);
+                // Timecode input overridden off: the position still tracks (no
+                // burst of cues when it comes back on), but nothing fires.
+                if crossed.is_empty()
+                    || !crate::engine::overrides::enabled(
+                        crate::engine::overrides::Channel::TimecodeIn,
+                    )
+                {
+                    if !crossed.is_empty() {
                         cl.tc_last_triggered_frame = abs_frame;
-
-                        for cue_id in crossed {
-                            // Verify the cue exists, then queue it for the real GO
-                            // path below (the engine context isn't assembled here).
-                            if cl.get_mut_recursive(&cue_id).is_none() {
-                                continue;
-                            };
-                            tc_fire.push((cl.id, cue_id));
-                        }
                     }
+                    continue;
+                }
+                cl.tc_last_triggered_frame = abs_frame;
+                for cue_id in crossed {
+                    if cl.get_mut_recursive(&cue_id).is_none() {
+                        continue;
+                    };
+                    tc_fire.push((cl.id, cue_id));
                 }
             }
         }
     }
 
-    // ------------------------------------------------------------------
-    // 0b. Drain incoming MIDI and fire cues bound to what arrived.
-    // ------------------------------------------------------------------
-    // Joins `tc_fire`: both are "something outside told us to GO", and both go
-    // through the same real GO path in section 9b so playback actually starts
-    // and Auto-Continue / Auto-Follow still chain.
-    //
-    // Unlike TC there is no monotone guard — a MIDI message *is* the event, so
-    // pressing the same key twice fires the cue twice, which is what an
-    // operator with a pad expects.
-    {
-        let (messages, mmc_device) = midi_listener
-            .lock()
-            .ok()
-            .and_then(|slot| slot.as_ref().map(|l| (l.drain(), l.mmc_device())))
-            .unwrap_or_default();
-        // Opt-in MMC transport: handed to the frontend exactly like the
-        // equivalent OSC command, so it takes the same GO / Stop All path.
-        if let Some(device) = mmc_device {
-            for message in &messages {
-                if let Some(cmd) = crate::engine::midi_trigger::decode_mmc(message, device) {
-                    log::info!("[midi] MMC {cmd:?}");
-                    let _ = handle.emit(
-                        "osc-command",
-                        serde_json::json!({ "command": cmd.command_name() }),
-                    );
-                }
-            }
-        }
-        if !messages.is_empty() {
-            if let Ok(ws) = workspace.try_lock() {
-                for message in &messages {
-                    for cl in &ws.cue_lists {
-                        for cue_id in cl.midi_triggers_matching(message) {
-                            // A trigger left behind by a deleted cue fires nothing.
-                            if cl.get_recursive(&cue_id).is_none() {
-                                continue;
-                            }
-                            tc_fire.push((cl.id, cue_id));
+    // MIDI: a message *is* the event (no monotone guard), so pressing the same
+    // key twice fires the cue twice.
+    if !inputs.midi_messages.is_empty() {
+        if let Ok(ws) = workspace.try_lock() {
+            for message in &inputs.midi_messages {
+                for cl in &ws.cue_lists {
+                    for cue_id in cl.midi_triggers_matching(message) {
+                        // A trigger left behind by a deleted cue fires nothing.
+                        if cl.get_recursive(&cue_id).is_none() {
+                            continue;
                         }
+                        tc_fire.push((cl.id, cue_id));
                     }
                 }
             }
@@ -428,97 +614,8 @@ fn tick(
         }
     }
 
-    // ------------------------------------------------------------------
-    // 1. Drain the audio status ring buffer.
-    // ------------------------------------------------------------------
-    let audio_statuses = audio_engine.drain_status();
-
-    let mut completed_voice_ids: Vec<CueId> = Vec::new();
-    let mut master_peak_l = 0.0_f32;
-    let mut master_peak_r = 0.0_f32;
-    let mut has_master = false;
-    // Per-Output-Patch peaks for the mixer VUs, keyed by patch slot.
-    let mut patch_peaks: [(f32, f32); crate::engine::audio_engine::PATCH_VU_SLOTS] =
-        [(0.0, 0.0); crate::engine::audio_engine::PATCH_VU_SLOTS];
-    let mut has_patch_levels = false;
-
-    for s in audio_statuses {
-        match s {
-            AudioStatus::Completed { voice_id } => {
-                completed_voice_ids.push(voice_id);
-            }
-            AudioStatus::MasterLevels { peak_l, peak_r } => {
-                master_peak_l = master_peak_l.max(peak_l);
-                master_peak_r = master_peak_r.max(peak_r);
-                has_master = true;
-            }
-            AudioStatus::PatchLevels {
-                slot,
-                peak_l,
-                peak_r,
-            } => {
-                if let Some(p) = patch_peaks.get_mut(slot as usize) {
-                    p.0 = p.0.max(peak_l);
-                    p.1 = p.1.max(peak_r);
-                    has_patch_levels = true;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // 2. Drain the output engine status channel.
-    // ------------------------------------------------------------------
-    let output_statuses = output_engine.drain_status();
-
-    let mut video_duration_updates: Vec<(CueId, Duration)> = Vec::new();
+    let video_duration_updates = &inputs.video_duration_updates;
     let mut emit_workspace_modified = false;
-    // Voices taken off their output (not ended): their cue resets without
-    // chaining, like a stopped cue.
-    let mut withdrawn_voice_ids: Vec<CueId> = Vec::new();
-
-    for s in output_statuses {
-        match s {
-            OutputStatus::Completed { voice_id } => {
-                completed_voice_ids.push(voice_id);
-                output_engine.gc_voice(voice_id);
-            }
-            OutputStatus::Withdrawn { voice_id } => {
-                completed_voice_ids.push(voice_id);
-                withdrawn_voice_ids.push(voice_id);
-            }
-            OutputStatus::Duration {
-                voice_id,
-                duration_ms,
-            } => {
-                video_duration_updates.push((voice_id, Duration::from_millis(duration_ms)));
-                emit_workspace_modified = true;
-            }
-            OutputStatus::Error { voice_id, message } => {
-                log::warn!("Output voice {voice_id} error: {message}");
-            }
-        }
-    }
-
-    // Emit master-level whenever there is any active signal.
-    if has_master {
-        let _ = handle.emit(
-            "master-level",
-            serde_json::json!({ "peak_l": master_peak_l, "peak_r": master_peak_r }),
-        );
-    }
-
-    // Per-patch levels for the mixer VUs (slot = index in ws.output_patches).
-    if has_patch_levels {
-        let levels: Vec<serde_json::Value> = patch_peaks
-            .iter()
-            .enumerate()
-            .filter(|(_, (l, r))| *l > 0.0 || *r > 0.0)
-            .map(|(slot, (l, r))| serde_json::json!({ "slot": slot, "peak_l": l, "peak_r": r }))
-            .collect();
-        let _ = handle.emit("patch-levels", serde_json::json!({ "levels": levels }));
-    }
 
     // ------------------------------------------------------------------
     // 3. Lock the workspace (non-blocking; skip tick if a command holds it).
@@ -533,8 +630,11 @@ fn tick(
     let ws_default_patch = ws.default_output_patch_id;
     // Keep the engine's projector-alignment mirror in sync with the loaded
     // workspace (no-op unless it actually changed — covers open/new/recovery
-    // without hooking every load path).
-    output_engine.sync_outputs_config(&ws.outputs_config());
+    // without hooking every load path). Only the workspace that owns the
+    // outputs: see `outputs_owner`.
+    if owns_outputs {
+        output_engine.sync_outputs_config(&ws.outputs_config());
+    }
     let ws_osc_patches = ws.osc_patches.clone();
     let ws_fixtures = ws.fixtures.clone();
     let ws_fixture_groups = ws.fixture_groups.clone();
@@ -568,16 +668,9 @@ fn tick(
     //     hits `duration`, and the cue completes while its audio is still
     //     queued and unstoppable.  Resume them when callbacks return.
     // ------------------------------------------------------------------
-    let cb = audio_engine.callback_count();
-    if cb != *last_cb_count {
-        *last_cb_count = cb;
-        *cb_last_advance = Instant::now();
-    }
-    let frozen_now = cb_last_advance.elapsed() >= Duration::from_millis(AUDIO_FREEZE_MS);
-
     let mut just_paused: Vec<CueId> = Vec::new();
     let mut just_resumed: Vec<CueId> = Vec::new();
-    if frozen_now && !*audio_frozen {
+    if inputs.freeze == FreezeEdge::Froze {
         for cl in ws.cue_lists.iter_mut() {
             for cue in cl.cues.iter_mut() {
                 if cue.state() == CueState::Running
@@ -589,7 +682,7 @@ fn tick(
                 }
             }
         }
-    } else if !frozen_now && *audio_frozen {
+    } else if inputs.freeze == FreezeEdge::Thawed {
         for cl in ws.cue_lists.iter_mut() {
             for cue in cl.cues.iter_mut() {
                 if !(auto_paused.contains(&cue.id()) && cue.state() == CueState::Paused) {
@@ -612,16 +705,16 @@ fn tick(
         }
         auto_paused.clear();
     }
-    *audio_frozen = frozen_now;
 
     // ------------------------------------------------------------------
     // 4. Apply video duration updates — search every cue list.
     // ------------------------------------------------------------------
-    'duration_update: for (voice_id, duration) in &video_duration_updates {
+    'duration_update: for (voice_id, duration) in video_duration_updates {
         for cl in ws.cue_lists.iter_mut() {
             for cue in cl.cues.iter_mut() {
                 if cue.playing_voice_id() == Some(*voice_id) {
                     cue.set_runtime_duration(*duration);
+                    emit_workspace_modified = true;
                     continue 'duration_update;
                 }
             }
@@ -731,7 +824,7 @@ fn tick(
         if let Some(cl) = ws.cue_list_by_id_mut(list_id) {
             // Reap nested children whose voice completed first, so a group whose
             // last child just finished can be detected complete this same tick.
-            reap_voice_completed_children(&mut cl.cues, &completed_voice_ids);
+            reap_voice_completed_children(&mut cl.cues, completed_voice_ids);
 
             let current_playhead = cl.playhead_cue_id;
             for cue in cl.cues.iter_mut() {
@@ -950,7 +1043,7 @@ fn tick(
     // 9c. Acting cues (Fade, Stop, Devamp, Start, Goto…) that a Group started
     //     — at once or after a Pre-Wait — queued themselves in their go();
     //     carry out what they do to other cues here, with the list in hand.
-    for acting_id in crate::cue::action_queue::take_all() {
+    for &acting_id in &inputs.acting {
         let Some(cl) = ws
             .cue_lists
             .iter_mut()
@@ -997,8 +1090,10 @@ fn tick(
     // requested) — the common case pays nothing.
     // ------------------------------------------------------------------
     // Non-consuming peek — the inner block still consumes the flags when it sends.
-    let osc_feedback_active = crate::engine::osc_feedback::is_enabled()
-        || crate::engine::osc_feedback::any_request_pending();
+    // OSC feedback describes the front workspace only (one destination).
+    let osc_feedback_active = is_front
+        && (crate::engine::osc_feedback::is_enabled()
+            || crate::engine::osc_feedback::any_request_pending());
     let (running_payload, progress_payload, playhead_payload, cue_list_payload) =
         if !osc_feedback_active {
             (None, None, None, None)
@@ -1105,7 +1200,7 @@ fn tick(
     // ------------------------------------------------------------------
 
     for (cue_id, _, _) in &newly_completed {
-        let _ = handle.emit(
+        emit(
             "cue-state-changed",
             serde_json::json!({
                 "cue_id": cue_id,
@@ -1117,7 +1212,7 @@ fn tick(
 
     // Audio-freeze pause / resume (device-loss timeline guard).
     for cue_id in &just_paused {
-        let _ = handle.emit(
+        emit(
             "cue-state-changed",
             serde_json::json!({
                 "cue_id": cue_id, "old_state": "running", "new_state": "paused",
@@ -1125,7 +1220,7 @@ fn tick(
         );
     }
     for cue_id in &just_resumed {
-        let _ = handle.emit(
+        emit(
             "cue-state-changed",
             serde_json::json!({
                 "cue_id": cue_id, "old_state": "paused", "new_state": "running",
@@ -1135,7 +1230,7 @@ fn tick(
 
     // Cues a crossfade started once its Fade's pre-wait was over.
     for cue_id in &all_crossfade_started {
-        let _ = handle.emit(
+        emit(
             "cue-state-changed",
             serde_json::json!({
                 "cue_id": cue_id, "old_state": "standby", "new_state": "running",
@@ -1145,11 +1240,11 @@ fn tick(
 
     // Emit playhead-moved for each sequential-group completion advance.
     for new_ph in &all_seq_group_playheads {
-        let _ = handle.emit("playhead-moved", serde_json::json!({ "cue_id": new_ph }));
+        emit("playhead-moved", serde_json::json!({ "cue_id": new_ph }));
     }
 
     for (cue_id, elapsed_ms, action_elapsed_ms, remaining_ms) in &time_snapshots {
-        let _ = handle.emit(
+        emit(
             "cue-time-update",
             serde_json::json!({
                 "cue_id": cue_id,
@@ -1162,11 +1257,11 @@ fn tick(
 
     // Emit cue-list-refresh when a sequential group's active child changed.
     if group_child_changed {
-        let _ = handle.emit("cue-list-refresh", serde_json::json!({}));
+        emit("cue-list-refresh", serde_json::json!({}));
     }
 
     for stopped_id in &go_stopped {
-        let _ = handle.emit(
+        emit(
             "cue-state-changed",
             serde_json::json!({
                 "cue_id": stopped_id,
@@ -1178,13 +1273,13 @@ fn tick(
 
     if !go_triggered.is_empty() {
         if let Some(phid) = go_final_playhead {
-            let _ = handle.emit(
+            emit(
                 "playhead-moved",
                 serde_json::json!({ "cue_id": phid.map(|u| u.to_string()) }),
             );
         }
         for (triggered_id, new_state) in &go_triggered {
-            let _ = handle.emit(
+            emit(
                 "cue-state-changed",
                 serde_json::json!({
                     "cue_id": triggered_id,
@@ -1196,13 +1291,8 @@ fn tick(
     }
 
     if emit_workspace_modified {
-        let _ = handle.emit("workspace-modified", serde_json::json!({}));
+        emit("workspace-modified", serde_json::json!({}));
     }
-
-    // ------------------------------------------------------------------
-    // 12. Garbage-collect finished audio voices.
-    // ------------------------------------------------------------------
-    audio_engine.gc_voices();
 }
 
 // ---------------------------------------------------------------------------
@@ -1215,12 +1305,14 @@ fn tick(
 /// Using a separate thread (rather than doing it inside the 30 fps main tick)
 /// lets the millisecond display update smoothly without coupling the refresh
 /// rate to all the other, heavier work the main tick performs.
-fn timer_refresh_loop(workspace: Arc<Mutex<Workspace>>, output_engine: Arc<OutputEngine>) {
+fn timer_refresh_loop(workspaces: Arc<Workspaces>, output_engine: Arc<OutputEngine>) {
     loop {
         std::thread::sleep(Duration::from_millis(TIMER_TICK_MS));
 
+        // The output timer shows the front workspace's running cue.
+        let slot = workspaces.front();
         // Non-blocking lock — skip this frame if a command handler holds the lock.
-        let Ok(ws) = workspace.try_lock() else {
+        let Ok(ws) = slot.workspace.try_lock() else {
             continue;
         };
 

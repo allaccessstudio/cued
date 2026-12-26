@@ -18,7 +18,7 @@ import { TransportBar } from "./components/Transport/TransportBar";
 import { useTauriEvents } from "./hooks/useTauriEvents";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useWorkspaceStore } from "./stores/workspaceStore";
-import { openExternalUrl, openMixerWindow, addCue, goCue, workspaceHookCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, newWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery, setDesktopBlackout } from "./lib/commands";
+import { openExternalUrl, openMixerWindow, addCue, goCue, workspaceHookCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery, setDesktopBlackout, newWorkspaceWindow, openWorkspaceInNewWindow, listOpenWorkspaces, focusWorkspaceWindow, takeWindowOpenRequest, closeAllWorkspaceWindows, type OpenWorkspace } from "./lib/commands";
 import { AboutDialog } from "./components/About/AboutDialog";
 import { UpdateDialog } from "./components/Update/UpdateDialog";
 import { CAN_CHECK_FOR_UPDATES, useUpdateStore } from "./stores/updateStore";
@@ -41,6 +41,12 @@ import type { NativeMenuEntry, NativeTopMenu } from "./lib/types";
 import { movePlayheadToSelection } from "./lib/cueOperations";
 
 const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
+/** This window's label: "main" for the first workspace, "workspace-N" after. */
+const WINDOW_LABEL: string =
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (window as any).__TAURI_INTERNALS__?.metadata?.currentWindow?.label ?? "main";
+/** Once-per-launch work (crash recovery, the update check) runs in the first window. */
+const IS_FIRST_WINDOW = WINDOW_LABEL === "main";
 
 /** On macOS the Edit menu also has the standard text items; the cue items
  *  that share their names are labelled apart. */
@@ -247,7 +253,10 @@ function RecoveryDialog({
         <div style={{ fontSize: 13, color: "var(--wc-text)", marginBottom: 24 }}>
           Recover unsaved work from{" "}
           <span style={{ color: "var(--wc-text-bright)", fontWeight: 500 }}>"{label}"</span>
-          {" "}(last edited {when})?
+          {" "}(last edited {when})
+          {info.other_workspaces
+            ? ` and ${info.other_workspaces} other ${info.other_workspaces === 1 ? "workspace" : "workspaces"} (each opens in its own window)`
+            : ""}?
         </div>
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           <DialogBtn label="Discard" onClick={onDiscard} danger />
@@ -665,7 +674,7 @@ export default function App() {
   // Silent update check shortly after startup (production builds only, and
   // only while "Check for updates when Cued starts" is on in About).
   useEffect(() => {
-    if (!import.meta.env.PROD || !CAN_CHECK_FOR_UPDATES) return;
+    if (!import.meta.env.PROD || !CAN_CHECK_FOR_UPDATES || !IS_FIRST_WINDOW) return;
     if (!useUpdateStore.getState().autoCheck) return;
     const timer = window.setTimeout(() => {
       void useUpdateStore.getState().checkForUpdates({ silent: true });
@@ -725,7 +734,7 @@ export default function App() {
   // it ended abnormally (crash / power loss) with unsaved work. Offer to restore.
   const recoveryPrompted = useRef(false);
   useEffect(() => {
-    if (recoveryPrompted.current) return;
+    if (recoveryPrompted.current || !IS_FIRST_WINDOW) return;
     recoveryPrompted.current = true;
     void checkRecovery()
       .then((info) => { if (info) setRecoveryInfo(info); })
@@ -825,22 +834,84 @@ export default function App() {
     }
   }, []);
 
+  /** Open `path` as QLab does with a workspace already open: bring its
+   *  window forward if it is open already; open it here if this window holds
+   *  an empty, untouched workspace; otherwise in a new window. */
+  const openWorkspaceSomewhere = useCallback(async (path: string) => {
+    const open = await listOpenWorkspaces().catch(() => [] as OpenWorkspace[]);
+    const same = (a: string | null) => !!a && a.replace(/\\/g, "/") === path.replace(/\\/g, "/");
+    const already = open.find((w) => same(w.file_path));
+    if (already) {
+      await focusWorkspaceWindow(already.label).catch(console.error);
+      return;
+    }
+    const info = useWorkspaceStore.getState().workspaceInfo;
+    const pristine = !!info && !info.file_path && !info.is_modified
+      && flattenCues(useWorkspaceStore.getState().cues).length === 0;
+    if (pristine) {
+      await openWorkspacePath(path);
+      return;
+    }
+    try {
+      // The new window finishes the open itself (Script-cue check, the
+      // "on open" cue); Open Recent is this machine's list, kept here.
+      await openWorkspaceInNewWindow(path);
+      setRecentFiles(pushRecentFile(path));
+    } catch (e) {
+      console.error(e);
+      setLoadError(`Couldn't open ${path}: ${String(e)}`);
+    }
+  }, [openWorkspacePath]);
+
   const handleOpen = useCallback(async () => {
     const path = await openDialog({
       multiple: false,
       filters: [{ name: "Cued Workspace", extensions: ["cued", "inkue", "wincue"] }],
     });
-    if (typeof path === "string") {
-      guardUnsaved(() => void openWorkspacePath(path));
-    }
-  }, [openWorkspacePath, guardUnsaved]);
+    if (typeof path === "string") void openWorkspaceSomewhere(path);
+  }, [openWorkspaceSomewhere]);
 
+  /** File → New: an empty workspace in a new window (QLab). */
   const handleNew = useCallback(() => {
-    guardUnsaved(() => {
-      // cue-lists-changed and workspace-modified are emitted by the backend.
-      void newWorkspace().catch(console.error);
-    });
-  }, [guardUnsaved]);
+    void newWorkspaceWindow().catch((e) => setLoadError(`Couldn't open a new workspace: ${String(e)}`));
+  }, []);
+
+  // A window opened for a file (File → Open with another show open) finishes
+  // the open here, as opening in place does.
+  const openRequestTaken = useRef(false);
+  useEffect(() => {
+    if (openRequestTaken.current || IS_FIRST_WINDOW) return;
+    openRequestTaken.current = true;
+    void takeWindowOpenRequest().then(async (path) => {
+      if (!path) return;
+      await refreshCues();
+      await refreshWorkspaceInfo();
+      await confirmScriptCues(path);
+      setRecentFiles(pushRecentFile(path));
+      await runWorkspaceHookCue(true);
+    }).catch(console.error);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Open workspaces, for the Window menu (names and unsaved dots too).
+  const [openWorkspaces, setOpenWorkspaces] = useState<OpenWorkspace[]>([]);
+  const refreshOpenWorkspaces = useCallback(
+    () => void listOpenWorkspaces().then(setOpenWorkspaces).catch(() => {}),
+    [],
+  );
+  useEffect(() => {
+    refreshOpenWorkspaces();
+    const un = listen("workspaces-changed", refreshOpenWorkspaces);
+    window.addEventListener("focus", refreshOpenWorkspaces);
+    return () => { void un.then((u) => u()); window.removeEventListener("focus", refreshOpenWorkspaces); };
+  }, [refreshOpenWorkspaces]);
+  useEffect(refreshOpenWorkspaces, [workspaceInfo?.name, workspaceInfo?.is_modified, refreshOpenWorkspaces]);
+
+  // The OS title bar (Windows / Linux) and the Window menu tell workspaces
+  // apart by name.
+  useEffect(() => {
+    const name = workspaceInfo?.name || "Untitled";
+    void getCurrentWindow().setTitle(`${name}${workspaceInfo?.is_modified ? " •" : ""} — Cued`).catch(() => {});
+  }, [workspaceInfo?.name, workspaceInfo?.is_modified]);
 
   const handleImportQlab = useCallback(async () => {
     const path = await openDialog({
@@ -1277,6 +1348,8 @@ export default function App() {
             : [item("recent.none", "No Recent Workspaces", false)],
         },
         sep,
+        item("file.close", "Close Workspace"),
+        sep,
         item("file.save", "Save"),
         item("file.saveAs", "Save As…"),
         item("file.collect", "Collect and Save…"),
@@ -1365,6 +1438,14 @@ export default function App() {
         item("window.status", "Workspace Status"),
         check("window.overrides", "Override Controls", overridePanelOpen),
         item("window.logs", "Logs"),
+        // The open workspaces: tick on this window's.
+        ...(openWorkspaces.length > 1
+          ? [sep, ...openWorkspaces.map((w) => check(
+              `workspace.${w.number}`,
+              `${w.name || "Untitled"}${w.modified ? " •" : ""}`,
+              w.label === WINDOW_LABEL,
+            ))]
+          : []),
         ...(IS_MAC ? [sep, { kind: "predefined" as const, name: "bring_all_to_front" as const }] : []),
       ],
     },
@@ -1390,9 +1471,11 @@ export default function App() {
     "app.about": () => setShowAbout(true),
     "app.updates": () => { setShowAbout(true); void useUpdateStore.getState().checkForUpdates(); },
     "app.preferences": () => void openPreferencesWindow(),
-    "app.quit": () => void getCurrentWindow().close(),
+    "app.quit": () => void closeAllWorkspaceWindows().catch(() => void getCurrentWindow().close()),
     "file.new": () => void handleNew(),
     "file.open": () => void handleOpen(),
+    // Through the normal close path: the unsaved prompt and "before close" cue.
+    "file.close": () => void getCurrentWindow().close(),
     "recent.clear": () => { setRecentFiles([]); try { localStorage.removeItem(RECENT_FILES_KEY); } catch { /* ignore */ } },
     "file.save": () => void handleSave(),
     "file.saveAs": () => void handleSaveAs(),
@@ -1432,7 +1515,8 @@ export default function App() {
     "help.shortcuts": () => setShortcutsOpen(true),
     "window.status": () => setStatusOpen(true),
   };
-  recentFiles.forEach((p, i) => { menuActions[`recent.${i}`] = () => guardUnsaved(() => void openWorkspacePath(p)); });
+  recentFiles.forEach((p, i) => { menuActions[`recent.${i}`] = () => void openWorkspaceSomewhere(p); });
+  openWorkspaces.forEach((w) => { menuActions[`workspace.${w.number}`] = () => void focusWorkspaceWindow(w.label); });
   addCueItems.forEach((c) => { menuActions[`cue.${c.type}`] = () => c.onAdd(); });
   for (const [section, items] of [["Edit", editSection], ["Action", actionSection]] as const) {
     for (const i of items) {

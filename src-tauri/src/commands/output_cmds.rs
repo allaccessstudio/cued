@@ -6,7 +6,7 @@
 //! Camera / Text cue picks one by id (none = main).
 
 use serde::Serialize;
-use tauri::{Emitter, State};
+use tauri::State;
 use uuid::Uuid;
 
 use crate::engine::output_engine::{OutputConfig, OutputId, OutputTransform, MAIN_OUTPUT};
@@ -58,13 +58,18 @@ fn list(ws: &Workspace) -> Vec<VideoOutputInfo> {
 }
 
 /// Push the workspace's outputs to the engine and tell the UI.
-fn publish(state: &AppState, app_handle: &tauri::AppHandle) {
-    if let Ok(ws) = state.workspace.lock() {
+fn publish(state: &AppState, slot: &crate::state::WorkspaceSlot, app_handle: &tauri::AppHandle) {
+    if let Ok(ws) = slot.workspace.lock() {
         state
             .output_engine
             .sync_outputs_config(&ws.outputs_config());
     }
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        app_handle,
+        slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
 }
 
 fn unknown_output() -> String {
@@ -73,8 +78,12 @@ fn unknown_output() -> String {
 
 /// The main output followed by the show's extra outputs.
 #[tauri::command]
-pub fn list_video_outputs(state: State<'_, AppState>) -> Result<Vec<VideoOutputInfo>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn list_video_outputs(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<VideoOutputInfo>, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(list(&ws))
 }
 
@@ -84,14 +93,16 @@ pub fn add_video_output(
     name: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<VideoOutputInfo, String> {
+    let slot = state.slot(&window);
     let name = name.trim();
     if name.is_empty() {
         return Err("An output needs a name".to_owned());
     }
     let created = OutputConfig::new(name);
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         if ws
             .video_outputs
             .iter()
@@ -102,7 +113,7 @@ pub fn add_video_output(
         ws.video_outputs.push(created.clone());
         ws.mark_modified();
     }
-    publish(&state, &app_handle);
+    publish(&state, &slot, &app_handle);
     Ok(VideoOutputInfo {
         id: created.id.to_string(),
         name: created.name,
@@ -119,14 +130,16 @@ pub fn rename_video_output(
     name: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id = parse_output_id(Some(&output_id))?.ok_or("The main output cannot be renamed")?;
     let name = name.trim();
     if name.is_empty() {
         return Err("An output needs a name".to_owned());
     }
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         if ws
             .video_outputs
             .iter()
@@ -142,7 +155,7 @@ pub fn rename_video_output(
         output.name = name.to_owned();
         ws.mark_modified();
     }
-    publish(&state, &app_handle);
+    publish(&state, &slot, &app_handle);
     Ok(())
 }
 
@@ -154,10 +167,12 @@ pub fn set_video_output_screen(
     screen: Option<u32>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id = parse_output_id(output_id.as_deref())?;
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         match id {
             None => ws.preferences.display.output_screen = screen,
             Some(id) => {
@@ -174,7 +189,7 @@ pub fn set_video_output_screen(
     // Place it first: the engine then already knows the new screen, and the
     // sync that `publish` triggers has nothing left to move.
     state.output_engine.apply_output_screen_of(id, screen);
-    publish(&state, &app_handle);
+    publish(&state, &slot, &app_handle);
     Ok(())
 }
 
@@ -186,10 +201,12 @@ pub fn delete_video_output(
     output_id: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id = parse_output_id(Some(&output_id))?.ok_or("The main output cannot be deleted")?;
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         let before = ws.video_outputs.len();
         ws.video_outputs.retain(|c| c.id != id);
         if ws.video_outputs.len() == before {
@@ -197,7 +214,7 @@ pub fn delete_video_output(
         }
         ws.mark_modified();
     }
-    publish(&state, &app_handle);
+    publish(&state, &slot, &app_handle);
     Ok(())
 }
 
@@ -256,8 +273,12 @@ pub struct VideoShareInfo {
 
 /// Spout / Syphon sharing: platform ("Spout", "Syphon" or none) and outputs.
 #[tauri::command]
-pub fn video_share_status(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn video_share_status(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<serde_json::Value, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let shared = &ws.preferences.display.shared_outputs;
     let outputs: Vec<VideoShareInfo> = list(&ws)
         .into_iter()
@@ -288,13 +309,15 @@ pub fn set_share_ndi(
     on: bool,
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         ws.preferences.display.share_ndi = on;
         ws.mark_modified();
     }
-    publish(&state, &app_handle);
+    publish(&state, &slot, &app_handle);
     Ok(())
 }
 
@@ -305,10 +328,12 @@ pub fn set_output_shared(
     shared: bool,
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id = parse_output_id(output_id.as_deref())?.unwrap_or(MAIN_OUTPUT);
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         if id != MAIN_OUTPUT && !ws.video_outputs.iter().any(|c| c.id == id) {
             return Err(unknown_output());
         }
@@ -319,6 +344,6 @@ pub fn set_output_shared(
         }
         ws.mark_modified();
     }
-    publish(&state, &app_handle);
+    publish(&state, &slot, &app_handle);
     Ok(())
 }
