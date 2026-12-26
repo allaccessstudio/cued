@@ -515,7 +515,9 @@ export interface ImageCueData extends CueSummary {
 /** Where a Camera Cue's live feed comes from (matches the Rust enum tagging). */
 export type CameraSource =
   | { kind: "device"; id: string; name: string }
-  | { kind: "url"; url: string };
+  | { kind: "url"; url: string }
+  /** An NDI® source on the network, by name ("MACHINE (Source)"). */
+  | { kind: "ndi"; name: string };
 
 /** One connected capture device (from list_camera_devices). */
 export interface CameraDeviceInfo {

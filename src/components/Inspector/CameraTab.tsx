@@ -1,10 +1,10 @@
 // Camera tab: pick the live source — a connected capture device (webcam,
 // USB camera, HDMI capture card) or a network stream URL (IP camera, phone
-// camera app via RTSP/HTTP).
+// camera app via RTSP/HTTP), or an NDI® source on the network.
 
 import { useEffect, useState } from "react";
 import type { CameraCueData, CameraDeviceInfo, CameraSource } from "../../lib/types";
-import { listCameraDevices } from "../../lib/commands";
+import { listCameraDevices, listNdiSources, openExternalUrl, type NdiSources } from "../../lib/commands";
 import { Field, inputStyle } from "./Field";
 import { Select } from "../common/Select";
 
@@ -20,6 +20,20 @@ export function CameraTab({
 
   const source: CameraSource = cue.source ?? { kind: "device", id: "", name: "" };
   const isUrl = source.kind === "url";
+  const isNdi = source.kind === "ndi";
+  const [ndi, setNdi] = useState<NdiSources | null>(null);
+  const [ndiLoading, setNdiLoading] = useState(false);
+  const refreshNdi = () => {
+    setNdiLoading(true);
+    listNdiSources()
+      .then(setNdi)
+      .catch((e) => setNdi({ sources: [], error: String(e), download_url: null }))
+      .finally(() => setNdiLoading(false));
+  };
+  useEffect(() => {
+    if (isNdi && ndi === null) refreshNdi();
+  }, [isNdi]);
+  const ndiName = source.kind === "ndi" ? source.name : "";
 
   const refresh = () => {
     setLoading(true);
@@ -43,7 +57,7 @@ export function CameraTab({
           <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
             <input
               type="radio"
-              checked={!isUrl}
+              checked={!isUrl && !isNdi}
               onChange={() => onSave({ source: { kind: "device", id: "", name: "" } })}
               style={{ cursor: "pointer" }}
             />
@@ -58,10 +72,99 @@ export function CameraTab({
             />
             <span style={{ fontSize: 13 }}>Network URL</span>
           </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+            <input
+              type="radio"
+              checked={isNdi}
+              onChange={() => onSave({ source: { kind: "ndi", name: "" } })}
+              style={{ cursor: "pointer" }}
+            />
+            <span style={{ fontSize: 13 }}>NDI®</span>
+          </label>
         </div>
       </Field>
 
-      {!isUrl && (
+      {isNdi && (
+        <>
+          <Field label="NDI source">
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <Select
+                style={{ ...inputStyle, cursor: "pointer" }}
+                value={ndiName}
+                onChange={(e) => onSave({ source: { kind: "ndi", name: e.target.value } })}
+              >
+                <option value="">{ndiLoading ? "Looking for sources…" : "— select a source —"}</option>
+                {ndiName && !(ndi?.sources ?? []).includes(ndiName) && (
+                  <option value={ndiName}>{ndiName}{ndi && !ndiLoading ? " (not found now)" : ""}</option>
+                )}
+                {(ndi?.sources ?? []).map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </Select>
+              <button
+                title="Look for NDI sources again"
+                onClick={refreshNdi}
+                disabled={ndiLoading}
+                style={{
+                  padding: "3px 10px",
+                  fontSize: 13,
+                  borderRadius: 4,
+                  border: "1px solid var(--wc-border-strong)",
+                  background: "var(--wc-bg-surface)",
+                  color: "var(--wc-text)",
+                  cursor: ndiLoading ? "default" : "pointer",
+                }}
+              >
+                ↺
+              </button>
+            </div>
+          </Field>
+          <Field label="Or by name">
+            <input
+              style={inputStyle}
+              type="text"
+              key={`ndi-name-${ndiName}`}
+              defaultValue={ndiName}
+              placeholder="MACHINE (Source name)"
+              onBlur={(e) => {
+                const v = e.target.value.trim();
+                if (v !== ndiName) onSave({ source: { kind: "ndi", name: v } });
+              }}
+            />
+          </Field>
+          {ndi?.error && !ndiLoading && (
+            <div role="status" style={{ fontSize: 11, color: "#f59e0b", marginBottom: 10 }}>
+              {ndi.download_url ? (
+                <>
+                  NDI needs the free NDI Runtime on this computer.{" "}
+                  <a
+                    href={ndi.download_url}
+                    onClick={(e) => { e.preventDefault(); void openExternalUrl(ndi.download_url!); }}
+                    style={{ color: "inherit" }}
+                  >
+                    Get it from ndi.video
+                  </a>
+                  , then hit ↺.
+                </>
+              ) : (
+                ndi.error
+              )}
+            </div>
+          )}
+          {ndi && !ndi.error && !ndiLoading && ndi.sources.length === 0 && (
+            <div style={{ fontSize: 11, color: "var(--wc-text-faint)", marginBottom: 10 }}>
+              No NDI sources found. Check the sender is on the same network,
+              then hit ↺ — or type its name.
+            </div>
+          )}
+          <div style={{ fontSize: 11, color: "var(--wc-text-faint)", marginBottom: 10 }}>
+            Video only; a source with transparency is shown without it. NDI® is a
+            registered trademark of Vizrt NDI AB.
+          </div>
+        </>
+      )}
+
+      {!isUrl && !isNdi && (
         <>
           <Field label="Camera">
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>

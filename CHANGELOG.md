@@ -3,6 +3,21 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.56 (2026-12-27)
+
+### Added
+- **NDI® input on Camera cues** (as in QLab): Camera tab → Source → *NDI®*
+  lists the NDI sources on the network (↺ looks again), or takes a source's
+  name. The feed is a layer like any other camera — fades, geometry, blend
+  modes and outputs all work. It uses the free NDI Runtime, which Cued finds
+  if it is installed (the same one NDI output uses); without it the tab says
+  so and links to the download.
+  - If the source drops out, the last picture stays up and the feed carries
+    on when the source comes back (NDI reconnects by itself). Stop works at
+    once, even while waiting for a source.
+  - Video only: a source's sound isn't played, and a source with
+    transparency is shown without it.
+
 ## 1.5.55 (2026-12-26)
 
 ### Added

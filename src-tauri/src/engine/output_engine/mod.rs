@@ -26,6 +26,7 @@ mod mask;
 mod motion;
 mod mpv_events;
 pub mod ndi;
+pub mod ndi_stream;
 mod output;
 mod overlay;
 mod render;
