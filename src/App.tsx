@@ -51,13 +51,7 @@ const MAC_CUE_LABELS: Record<string, string> = {
 };
 
 /** Move the Playhead one cue forward (1) or back (-1) in the active list. */
-async function stepPlayhead(dir: 1 | -1) {
-  const { cues, playheadCueId } = useWorkspaceStore.getState();
-  if (cues.length === 0) return;
-  const idx = cues.findIndex((c) => c.id === playheadCueId);
-  const next = cues[Math.min(cues.length - 1, Math.max(0, idx < 0 ? 0 : idx + dir))];
-  if (next) await setPlayhead(next.id).catch(console.error);
-}
+import { stepPlayhead } from "./lib/playhead";
 import type { CollectReport, ImportReport, RecoveryInfo, CueType } from "./lib/types";
 import { QlabImportDialog } from "./components/Import/QlabImportDialog";
 import { confirmScriptCues } from "./lib/scriptTrust";
@@ -608,6 +602,8 @@ export default function App() {
   const [inspectorReload, setInspectorReload]     = useState(0);
   const [editorReload, setEditorReload]           = useState(0);
   const [showMode, setShowMode]                   = useState(false);
+  const showModeRef = useRef(showMode);
+  showModeRef.current = showMode;
   // Non-null while an unsaved-changes confirmation is pending; the function is
   // the action to run once the user chooses Save or Don't Save (Cancel just
   // clears this). Shared by window-close, New, Open and Import QLab so none
@@ -1010,6 +1006,7 @@ export default function App() {
     () => void handleToggleSurface(),
     () => setShowMode((v) => !v),
     () => handleToggleSearch(),
+    () => showModeRef.current,
   );
 
   const selectedCue = findCueRecursive(cues, selectedCueId) ?? null;
@@ -1786,6 +1783,12 @@ export default function App() {
         inspectorOpen={inspectorOpen}
         onToggleInspector={() => setInspectorOpen((v) => !v)}
         onPreferences={() => void openPreferencesWindow()}
+        onRevealCue={(id) => {
+          const st = useWorkspaceStore.getState();
+          st.setSelectedCueIds([id]);
+          st.setSelectedCueId(id);
+          setInspectorOpen(true);
+        }}
       />
     </div>
   );

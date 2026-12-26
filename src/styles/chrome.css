@@ -119,7 +119,7 @@
   min-height: 30px; padding: 3px 8px 3px 12px; font-size: 12px;
   border-bottom: 1px solid var(--wc-border);
 }
-.cued-health[data-level="warning"] { background: var(--wc-warn-bg); color: var(--wc-warn-fg); }
+.cued-health[data-level="warning"] { background: var(--wc-warn-bg); color: #fbbf24; }
 .cued-health[data-level="error"] { background: var(--wc-error-bg); color: var(--wc-error-fg); }
 .cued-health[data-level="info"] { background: var(--wc-info-bg); color: var(--wc-info-fg); }
 .cued-health .msg { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -405,3 +405,34 @@ button.cued-standby-notes:hover { border-color: var(--wc-border-strong); }
 .cued-cell > * { flex: 1 1 auto; min-width: 0; }
 .cued-mini-wave { width: 100%; height: 22px; display: block; }
 .cued-mini-wave-empty { height: 22px; font-size: 11px; color: var(--wc-text-faint); display: flex; align-items: center; }
+
+/* Footer problems list */
+.cued-problems {
+  position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 9500;
+  width: min(460px, calc(100vw - 24px)); max-height: 50vh; overflow-y: auto;
+  background: var(--wc-bg-surface); border: 1px solid var(--wc-border-strong);
+  border-radius: 10px; box-shadow: var(--wc-shadow-pop); padding: 6px;
+}
+.cued-problems-head { font-size: 12px; font-weight: 600; color: var(--wc-text); padding: 6px 8px; }
+.cued-problems ul { list-style: none; margin: 0; padding: 0; }
+.cued-problems li button {
+  display: grid; grid-template-columns: 16px 40px minmax(0, 1fr); grid-template-rows: auto auto;
+  column-gap: 6px; align-items: center; width: 100%; text-align: left;
+  padding: 6px 8px; border: none; border-radius: 6px; background: transparent; cursor: pointer; font: inherit;
+}
+.cued-problems li button:hover, .cued-problems li button:focus-visible { background: var(--wc-bg-hover); outline: none; }
+.cued-problems .num { font-family: var(--wc-font-mono, monospace); font-size: 12px; color: var(--wc-text-secondary); }
+.cued-problems .name { font-size: 13px; color: var(--wc-text-bright); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cued-problems .why { grid-column: 3; font-size: 12px; color: var(--wc-warn-fg); }
+.cued-problems-foot { font-size: 11px; color: var(--wc-text-faint); padding: 6px 8px 4px; border-top: 1px solid var(--wc-border); margin-top: 4px; }
+
+/* Inspector: what is wrong with the selected cue */
+.cued-inspector-problem {
+  display: flex; align-items: center; gap: 8px; margin: 10px 12px 0;
+  padding: 7px 10px; border-radius: 6px; font-size: 12.5px;
+  color: var(--wc-warn-fg); background: rgba(245, 158, 11, 0.10);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+.cued-inspector-problem.broken { color: #fca5a5; background: rgba(239, 68, 68, 0.10); border-color: rgba(239, 68, 68, 0.30); }
+[data-theme="light"] .cued-inspector-problem.broken { color: #991b1b; }
+.cued-inspector-problem.inline { margin: 6px 10px 6px auto; padding: 3px 10px; align-self: center; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }

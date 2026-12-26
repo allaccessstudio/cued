@@ -1,6 +1,7 @@
 // Global keyboard shortcut handler, mirroring QLab's key bindings.
 
 import { useEffect, useRef } from "react";
+import { stepPlayhead } from "../lib/playhead";
 
 const isMac = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
 const cmdOrCtrl = (e: KeyboardEvent) => isMac ? e.metaKey : e.ctrlKey;
@@ -12,7 +13,6 @@ import {
   pauseCue,
   resumeCue,
   addCue,
-  setPlayhead,
   goCue,
   listHotkeyTriggers,
   moveCues,
@@ -44,6 +44,8 @@ export function useKeyboardShortcuts(
   onToggleOutputWindow?: () => void,
   onToggleShowMode?: () => void,
   onToggleSearch?: () => void,
+  /** True while Show mode is on: plain ↑ / ↓ then move the Playhead. */
+  isShowMode?: () => boolean,
 ) {
   const lastEscapeRef = useRef<number>(0);
   const lastGoRef = useRef<number>(0);
@@ -194,15 +196,10 @@ export function useKeyboardShortcuts(
             onRefresh();
             break;
           }
-          if (cmdOrCtrl(e)) {
+          if (cmdOrCtrl(e) || (isShowMode?.() && !e.shiftKey && !e.altKey)) {
             e.preventDefault();
-            const { cues, playheadCueId } = useWorkspaceStore.getState();
-            const idx = cues.findIndex((c) => c.id === playheadCueId);
-            const prevCue = idx > 0 ? cues[idx - 1] : cues[0];
-            if (prevCue) {
-              await setPlayhead(prevCue.id).catch(console.error);
-              onRefresh();
-            }
+            await stepPlayhead(-1);
+            onRefresh();
           }
           break;
         }
@@ -214,15 +211,10 @@ export function useKeyboardShortcuts(
             onRefresh();
             break;
           }
-          if (cmdOrCtrl(e)) {
+          if (cmdOrCtrl(e) || (isShowMode?.() && !e.shiftKey && !e.altKey)) {
             e.preventDefault();
-            const { cues, playheadCueId } = useWorkspaceStore.getState();
-            const idx = cues.findIndex((c) => c.id === playheadCueId);
-            const nextCue = idx < cues.length - 1 ? cues[idx + 1] : cues[cues.length - 1];
-            if (nextCue) {
-              await setPlayhead(nextCue.id).catch(console.error);
-              onRefresh();
-            }
+            await stepPlayhead(1);
+            onRefresh();
           }
           break;
         }
