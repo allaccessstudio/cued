@@ -44,6 +44,22 @@ pub fn apply(enabled: bool, host: String, port: u16, progress_hz: u8) {
     ENABLED.store(enabled, Ordering::Relaxed);
 }
 
+/// The workspace feedback describes, by name; empty = the front one.
+static WORKSPACE: Mutex<String> = Mutex::new(String::new());
+
+/// Set which open workspace feedback describes (name or file name; empty =
+/// the one in front).
+pub fn set_workspace(name: &str) {
+    if let Ok(mut w) = WORKSPACE.lock() {
+        *w = name.trim().to_string();
+    }
+}
+
+/// The workspace feedback describes, by name; empty = the front one.
+pub fn workspace() -> String {
+    WORKSPACE.lock().map(|w| w.clone()).unwrap_or_default()
+}
+
 /// Whether OSC feedback is currently enabled.  A relaxed atomic read — cheap
 /// enough to call every event-loop tick to skip building feedback payloads.
 pub fn is_enabled() -> bool {

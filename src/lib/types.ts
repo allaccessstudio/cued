@@ -898,6 +898,9 @@ export interface OscReceiveConfig {
   /** Send rate (Hz) for /cued/cue/{i}/progress|elapsed|remaining|duration.
    *  0 disables progress feedback. */
   feedback_progress_hz: number;
+  /** Which open workspace feedback describes, by name. Empty / absent: the
+   *  one in front. */
+  feedback_workspace?: string;
 }
 
 /** One IPv4-capable network interface (Preferences → Network). */

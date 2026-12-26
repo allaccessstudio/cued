@@ -3,6 +3,22 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.54 (2026-12-26)
+
+Several workspaces, stage 3.
+
+### Added
+- **The phone remote can pick a workspace.** With more than one show open,
+  the page shows a row of workspaces: *In front* (follows the window used
+  last on the computer) or a particular show, which it then controls
+  whatever is in front. If that show is closed, the page says so and goes
+  back to *In front* — a GO is never sent to a different show.
+- **OSC feedback can describe a particular workspace**: Preferences → OSC →
+  Feedback → *Describes*. It is chosen by name, so it holds the next time the
+  show is opened; while that show isn't open, feedback describes the one in
+  front. Switching sends the new show's cue list, playhead and running cues
+  straight away.
+
 ## 1.5.53 (2026-12-26)
 
 Several workspaces, stage 2.

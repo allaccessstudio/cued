@@ -330,6 +330,10 @@ pub struct OscReceiveConfig {
     /// `0` disables progress feedback (cue number/name still sent on change).
     #[serde(default = "OscReceiveConfig::default_feedback_progress_hz")]
     pub feedback_progress_hz: u8,
+    /// Which open workspace OSC feedback describes, by name (or file name).
+    /// Empty: the workspace in front.
+    #[serde(default)]
+    pub feedback_workspace: String,
 }
 
 fn yes() -> bool {
@@ -364,6 +368,7 @@ impl Default for OscReceiveConfig {
             feedback_host: Self::default_feedback_host(),
             feedback_port: Self::default_feedback_port(),
             feedback_progress_hz: Self::default_feedback_progress_hz(),
+            feedback_workspace: String::new(),
         }
     }
 }

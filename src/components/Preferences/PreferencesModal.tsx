@@ -21,6 +21,7 @@ import {
   getPreferences,
   identifyOutputScreen,
   listAudioDevices,
+  listOpenWorkspaces,
   listSystemFonts,
   listVideoOutputs,
   listVideoScreens,
@@ -918,6 +919,20 @@ function OscContent({
   config: OscReceiveConfig;
   onChange: (c: OscReceiveConfig) => void;
 }) {
+  // Open workspaces, for "Feedback describes" (by name, so the choice still
+  // holds the next time the show is opened).
+  const [openNames, setOpenNames] = useState<string[]>([]);
+  useEffect(() => {
+    const load = () =>
+      void listOpenWorkspaces()
+        .then((ws) => setOpenNames([...new Set(ws.map((w) => w.name).filter(Boolean))]))
+        .catch(() => {});
+    load();
+    const un = listen("workspaces-changed", load);
+    return () => void un.then((f) => f());
+  }, []);
+  const chosen = config.feedback_workspace ?? "";
+  const names = chosen && !openNames.includes(chosen) ? [...openNames, chosen] : openNames;
   return (
     <>
       <Section title="OSC Receive">
@@ -1047,6 +1062,21 @@ function OscContent({
                 style={{ ...inputStyle, width: 80 }}
               />
             </Row>
+            <Row label="Describes">
+              <Select
+                style={{ ...inputStyle, flex: 1 }}
+                value={chosen}
+                onChange={(e) => onChange({ ...config, feedback_workspace: e.target.value })}
+              >
+                <option value="">The workspace in front</option>
+                {names.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                    {openNames.includes(n) ? "" : " (not open — uses the one in front)"}
+                  </option>
+                ))}
+              </Select>
+            </Row>
             <Row label="Progress rate">
               <DragNumber
                 min={0}
@@ -1124,7 +1154,7 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
   const [theme, setTheme] = useState({ ...DEFAULT_DISPLAY_PREFS });
   const [draftTheme, setDraftTheme] = useState({ ...DEFAULT_DISPLAY_PREFS });
   const [availableBackends, setAvailableBackends] = useState<string[]>(["wasapi_shared", "wasapi_exclusive"]);
-  const [oscConfig, setOscConfig_] = useState<OscReceiveConfig>({ enabled: false, port: 53001, allowed_ips: [], passcode: "", allow_control: true, allow_edit: true, feedback_enabled: false, feedback_host: "127.0.0.1", feedback_port: 53000, feedback_progress_hz: 10 });
+  const [oscConfig, setOscConfig_] = useState<OscReceiveConfig>({ enabled: false, port: 53001, allowed_ips: [], passcode: "", allow_control: true, allow_edit: true, feedback_enabled: false, feedback_host: "127.0.0.1", feedback_port: 53000, feedback_progress_hz: 10, feedback_workspace: "" });
   const [applyError, setApplyError] = useState<string | null>(null);
   const [justApplied, setJustApplied] = useState(false);
   const [initFailed, setInitFailed] = useState(false);

@@ -184,6 +184,7 @@ pub fn set_osc_config(config: OscReceiveConfig, state: State<'_, AppState>) -> R
         config.feedback_port,
         config.feedback_progress_hz,
     );
+    crate::engine::osc_feedback::set_workspace(&config.feedback_workspace);
     crate::machine_config::save_osc(&config).map_err(|e| e.to_string())?;
     state.osc_server.reconfigure(config);
     Ok(())

@@ -76,6 +76,8 @@ pub fn run(
         audio_frozen: false,
     };
     let mut per_slot: HashMap<u32, SlotLoop> = HashMap::new();
+    // The workspace OSC feedback described last tick (window label).
+    let mut feedback_label = String::new();
 
     loop {
         std::thread::sleep(Duration::from_millis(TICK_MS));
@@ -99,6 +101,18 @@ pub fn run(
             &output_engine,
             false,
         );
+        // OSC feedback describes one workspace: the one chosen in
+        // Preferences → OSC if it is open, else the one in front.
+        let feedback = feedback_target(&workspaces, &front);
+        if feedback != feedback_label {
+            feedback_label = feedback.clone();
+            // Another show: send everything about it straight away.
+            crate::engine::osc_feedback::request_cue_list();
+            crate::engine::osc_feedback::request_playhead();
+            if let Some(n) = slots.iter().find(|s| s.label == feedback).map(|s| s.number) {
+                per_slot.entry(n).or_default().prev_running_cues = vec![CueId::nil()];
+            }
+        }
         for slot in &slots {
             let st = per_slot.entry(slot.number).or_default();
             tick_workspace(
@@ -109,12 +123,28 @@ pub fn run(
                 slot,
                 &inputs,
                 st,
-                slot.label == front.label,
+                slot.label == feedback,
             );
         }
         // 12. Garbage-collect finished audio voices.
         audio_engine.gc_voices();
     }
+}
+
+/// The window label of the workspace OSC feedback describes: the one named
+/// in Preferences → OSC when it is open, else the front one.
+fn feedback_target(
+    workspaces: &crate::state::Workspaces,
+    front: &crate::state::WorkspaceSlot,
+) -> String {
+    let chosen = crate::engine::osc_feedback::workspace();
+    if chosen.is_empty() {
+        return front.label.clone();
+    }
+    workspaces
+        .find(&chosen)
+        .map(|s| s.label.clone())
+        .unwrap_or_else(|| front.label.clone())
 }
 
 /// Loop state that belongs to the machine (one for all workspaces).
@@ -503,7 +533,8 @@ fn reap_voice_completed_children(
 }
 
 /// One workspace's tick: everything that touches its cues, with updates sent
-/// to its own window. `is_front`: OSC feedback follows the front workspace.
+/// to its own window. `is_feedback`: this is the workspace OSC feedback
+/// describes (see `feedback_target`).
 #[allow(clippy::too_many_arguments)]
 fn tick_workspace(
     handle: &tauri::AppHandle,
@@ -513,7 +544,7 @@ fn tick_workspace(
     slot: &WorkspaceSlot,
     inputs: &TickInputs,
     st: &mut SlotLoop,
-    is_front: bool,
+    is_feedback: bool,
 ) {
     let workspace = &slot.workspace;
     let prev_group_state = &mut st.prev_group_state;
@@ -1076,8 +1107,8 @@ fn tick_workspace(
     // requested) — the common case pays nothing.
     // ------------------------------------------------------------------
     // Non-consuming peek — the inner block still consumes the flags when it sends.
-    // OSC feedback describes the front workspace only (one destination).
-    let osc_feedback_active = is_front
+    // OSC feedback describes one workspace (one destination).
+    let osc_feedback_active = is_feedback
         && (crate::engine::osc_feedback::is_enabled()
             || crate::engine::osc_feedback::any_request_pending());
     let (running_payload, progress_payload, playhead_payload, cue_list_payload) =
@@ -1513,5 +1544,29 @@ mod tests {
         assert!((elapsed - 5.0).abs() < 1e-3);
         assert_eq!(remaining, -1.0);
         assert_eq!(duration, -1.0);
+    }
+}
+
+#[cfg(test)]
+mod feedback_tests {
+    use super::feedback_target;
+    use crate::show::workspace::Workspace;
+    use crate::state::Workspaces;
+
+    #[test]
+    fn feedback_follows_the_chosen_workspace_when_open() {
+        let w = Workspaces::new(Workspace::new("Main Show"));
+        let b = w.open(Workspace::new("Preshow"));
+        let front = w.front();
+        crate::engine::osc_feedback::set_workspace("preshow");
+        assert_eq!(feedback_target(&w, &front), b.label);
+        crate::engine::osc_feedback::set_workspace("Not open");
+        assert_eq!(
+            feedback_target(&w, &front),
+            front.label,
+            "else the front one"
+        );
+        crate::engine::osc_feedback::set_workspace("");
+        assert_eq!(feedback_target(&w, &front), front.label);
     }
 }
