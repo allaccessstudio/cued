@@ -442,8 +442,9 @@ impl EditorVersions {
 }
 
 fn build_snapshot(state: &AppState) -> Result<(String, Vec<MediaEntry>, u64)> {
+    let slot = state.front();
     let (json, rev) = {
-        let ws = state
+        let ws = slot
             .workspace
             .lock()
             .map_err(|_| anyhow::anyhow!("workspace lock poisoned"))?;
@@ -1180,6 +1181,7 @@ pub(crate) fn apply_snapshot(app: &tauri::AppHandle, workspace_json: &str, root:
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
+    let slot = state.front();
     let mut doc: serde_json::Value = match serde_json::from_str(workspace_json) {
         Ok(d) => d,
         Err(e) => return log::warn!("[sync] bad snapshot: {e}"),
@@ -1201,7 +1203,7 @@ pub(crate) fn apply_snapshot(app: &tauri::AppHandle, workspace_json: &str, root:
     // Keep playing cues and hold on to every old cue until the new ones have
     // their audio (the shared decode cache hands it over without re-decoding).
     let keep_alive = {
-        let Ok(mut ws) = state.workspace.lock() else {
+        let Ok(mut ws) = slot.workspace.lock() else {
             return;
         };
         let before = crate::cue::script_cue::script_fingerprint(&ws.cue_lists);
@@ -1224,7 +1226,9 @@ pub(crate) fn apply_snapshot(app: &tauri::AppHandle, workspace_json: &str, root:
             .map(|l| std::mem::take(&mut l.cues))
             .collect::<Vec<_>>()
     };
-    if let Err(e) = crate::commands::workspace_cmds::install_workspace(state.inner(), app, loaded) {
+    if let Err(e) =
+        crate::commands::workspace_cmds::install_workspace(state.inner(), &slot, app, loaded)
+    {
         log::warn!("[sync] installing snapshot: {e}");
     }
     std::thread::spawn(move || {
@@ -1240,26 +1244,56 @@ fn apply_transport(app: &tauri::AppHandle, event: TransportEvent) {
     let result: Result<(), String> = (|| match event {
         TransportEvent::GoCue { list_id, cue_id } => {
             ensure_active_list(app, list_id)?;
-            transport_cmds::go_cue(cue_id.to_string(), app.clone(), state())
+            transport_cmds::go_cue(
+                cue_id.to_string(),
+                app.clone(),
+                state(),
+                crate::state::workspaces::front_window(app)?,
+            )
         }
-        TransportEvent::StopAll => transport_cmds::stop_all(app.clone(), state()),
-        TransportEvent::HardStopAll => transport_cmds::hard_stop_all(app.clone(), state()),
-        TransportEvent::StopCue { cue_id } => {
-            transport_cmds::stop_cue(cue_id.to_string(), app.clone(), state())
-        }
-        TransportEvent::PauseCue { cue_id } => {
-            transport_cmds::pause_cue(cue_id.to_string(), app.clone(), state())
-        }
-        TransportEvent::ResumeCue { cue_id } => {
-            transport_cmds::resume_cue(cue_id.to_string(), app.clone(), state())
-        }
+        TransportEvent::StopAll => transport_cmds::stop_all(
+            app.clone(),
+            state(),
+            crate::state::workspaces::front_window(app)?,
+        ),
+        TransportEvent::HardStopAll => transport_cmds::hard_stop_all(
+            app.clone(),
+            state(),
+            crate::state::workspaces::front_window(app)?,
+        ),
+        TransportEvent::StopCue { cue_id } => transport_cmds::stop_cue(
+            cue_id.to_string(),
+            app.clone(),
+            state(),
+            crate::state::workspaces::front_window(app)?,
+        ),
+        TransportEvent::PauseCue { cue_id } => transport_cmds::pause_cue(
+            cue_id.to_string(),
+            app.clone(),
+            state(),
+            crate::state::workspaces::front_window(app)?,
+        ),
+        TransportEvent::ResumeCue { cue_id } => transport_cmds::resume_cue(
+            cue_id.to_string(),
+            app.clone(),
+            state(),
+            crate::state::workspaces::front_window(app)?,
+        ),
         TransportEvent::Playhead { list_id, cue_id } => {
             ensure_active_list(app, list_id)?;
-            cue_cmds::set_playhead(cue_id.map(|c| c.to_string()), state(), app.clone())
+            cue_cmds::set_playhead(
+                cue_id.map(|c| c.to_string()),
+                state(),
+                app.clone(),
+                crate::state::workspaces::front_window(app)?,
+            )
         }
-        TransportEvent::ActiveList { list_id } => {
-            cue_list_cmds::set_active_cue_list(state(), app.clone(), list_id.to_string())
-        }
+        TransportEvent::ActiveList { list_id } => cue_list_cmds::set_active_cue_list(
+            state(),
+            app.clone(),
+            list_id.to_string(),
+            crate::state::workspaces::front_window(app)?,
+        ),
     })();
     APPLYING_REMOTE.with(|c| c.set(false));
     if let Err(e) = result {
@@ -1269,7 +1303,8 @@ fn apply_transport(app: &tauri::AppHandle, event: TransportEvent) {
 
 fn ensure_active_list(app: &tauri::AppHandle, list_id: uuid::Uuid) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let active = state
+    let slot = state.front();
+    let active = slot
         .workspace
         .lock()
         .map_err(|e| e.to_string())?
@@ -1279,6 +1314,7 @@ fn ensure_active_list(app: &tauri::AppHandle, list_id: uuid::Uuid) -> Result<(),
             state,
             app.clone(),
             list_id.to_string(),
+            crate::state::workspaces::front_window(app)?,
         )?;
     }
     Ok(())

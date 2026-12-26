@@ -3,6 +3,36 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.52 (2026-12-26)
+
+### Added
+- **Several workspaces open at once, each in its own window** (as in QLab).
+  Each has its own cue lists, Playhead, GO, undo and unsaved state; they all
+  play through the same audio, video and lighting outputs.
+  - **File → New** opens a new workspace in a new window ("Untitled 2"…).
+  - **File → Open** / **Open Recent** opens the show in a new window — or in
+    this one if it holds an empty, untouched workspace. A show that is already
+    open just comes to the front.
+  - **File → Close Workspace** closes this window (asking about unsaved
+    changes first) and stops its cues; the other workspaces carry on. Quit
+    closes every window, each with its own prompt.
+  - **Window** menu lists the open workspaces; pick one to bring it forward.
+  - Keyboard GO, Stop and the rest act on the window you are in. OSC without
+    a workspace address, MIDI and timecode triggers, the phone remote and
+    Main/Backup sync act on the workspace in front (the one used last).
+  - **Panic** (Esc Esc) stops every open workspace — it cuts the outputs they
+    share. **Stop All** stops only this workspace.
+  - **Crash recovery** covers every open workspace: after a crash, Recover
+    reopens each one with its unsaved work, the extra ones in their own
+    windows.
+  - Window titles show the workspace name (Windows / Linux).
+
+### Known limits (next stages)
+- Video outputs, screens and DMX outputs follow one workspace: the first
+  open workspace with a show in it.
+- OSC `/workspace/{id}/…` addressing of a particular workspace, and
+  Main/Backup sync of more than the front workspace, are not in yet.
+
 ## 1.5.51 (2026-12-26)
 
 ### Added

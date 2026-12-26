@@ -1,6 +1,6 @@
 //! Tauri commands for OSC Patch management and OSC receive configuration.
 
-use tauri::{Emitter, State};
+use tauri::State;
 use uuid::Uuid;
 
 use crate::{
@@ -14,8 +14,12 @@ use crate::{
 
 /// Return all OSC patches in the active workspace.
 #[tauri::command]
-pub fn list_osc_patches(state: State<'_, AppState>) -> Result<Vec<OscPatch>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn list_osc_patches(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<OscPatch>, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(ws.osc_patches.clone())
 }
 
@@ -27,12 +31,19 @@ pub fn add_osc_patch(
     port: u16,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<OscPatch, String> {
+    let slot = state.slot(&window);
     let patch = OscPatch::new(name, ip, port);
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.osc_patches.push(patch.clone());
     ws.mark_modified();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(patch)
 }
 
@@ -42,12 +53,19 @@ pub fn update_osc_patch(
     patch: OscPatch,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     if let Some(existing) = ws.osc_patches.iter_mut().find(|p| p.id == patch.id) {
         *existing = patch;
         ws.mark_modified();
-        let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            &slot,
+            "workspace-modified",
+            serde_json::json!({}),
+        );
         Ok(())
     } else {
         Err(format!("OSC patch {} not found", patch.id))
@@ -60,16 +78,23 @@ pub fn remove_osc_patch(
     patch_id: String,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: Uuid = patch_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let before = ws.osc_patches.len();
     ws.osc_patches.retain(|p| p.id != id);
     if ws.osc_patches.len() == before {
         return Err(format!("OSC patch {id} not found"));
     }
     ws.mark_modified();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -89,13 +114,19 @@ pub fn get_osc_config() -> OscReceiveConfig {
 /// without firing a GO.  Returns `"OK: sent N bytes to ip:port"` on success or
 /// an error description on failure.
 #[tauri::command]
-pub fn send_osc_test(patch_id: String, message: OscMessage, state: State<'_, AppState>) -> String {
+pub fn send_osc_test(
+    patch_id: String,
+    message: OscMessage,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> String {
+    let slot = state.slot(&window);
     let id: Uuid = match patch_id.parse() {
         Ok(u) => u,
         Err(e) => return format!("Error: invalid patch_id — {e}"),
     };
 
-    let ws = match state.workspace.lock() {
+    let ws = match slot.workspace.lock() {
         Ok(w) => w,
         Err(e) => return format!("Error: workspace lock — {e}"),
     };

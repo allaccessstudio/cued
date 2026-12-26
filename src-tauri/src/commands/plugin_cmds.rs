@@ -321,13 +321,16 @@ pub fn apply_target(
 
 /// Load every chain in the open show off the UI thread (show open / new),
 /// and stop helpers whose chains are gone.
-pub fn apply_in_background(app: tauri::AppHandle) {
+pub fn apply_in_background(
+    app: tauri::AppHandle,
+    slot: std::sync::Arc<crate::state::WorkspaceSlot>,
+) {
     std::thread::spawn(move || {
         let Some(state) = app.try_state::<AppState>() else {
             return;
         };
         let (targets, chains) = {
-            let Ok(ws) = state.workspace.lock() else {
+            let Ok(ws) = slot.workspace.lock() else {
                 return;
             };
             let t = targets_with_chains(&ws);
@@ -345,7 +348,7 @@ pub fn apply_in_background(app: tauri::AppHandle) {
                 log::warn!("[plugins] {t:?}: {e}");
             }
         }
-        if let Ok(ws) = state.workspace.lock() {
+        if let Ok(ws) = slot.workspace.lock() {
             rebuild_insert_buses(&ws);
         }
         let _ = app.emit("plugins-changed", serde_json::json!({}));
@@ -381,8 +384,10 @@ pub async fn scan_plugins() -> Result<ScanResult, String> {
 pub fn get_inserts(
     target: Target,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<serde_json::Value, String> {
-    let chain = chain_of(&*state.workspace.lock().map_err(|e| e.to_string())?, target);
+    let slot = state.slot(&window);
+    let chain = chain_of(&*slot.workspace.lock().map_err(|e| e.to_string())?, target);
     let bus = helper_for(target);
     let reply = reply_for(target);
     Ok(serde_json::json!({
@@ -402,18 +407,20 @@ pub async fn set_inserts(
     target: Target,
     chain: Vec<InsertSpec>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<serde_json::Value, String> {
+    let slot = app_handle.state::<AppState>().slot(&window);
     let app = app_handle.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         match target {
             Target::Output => {
-                let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+                let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
                 ws.output_inserts = chain.clone();
                 ws.mark_modified();
             }
             Target::Patch(id) => {
-                let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+                let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
                 let p = ws
                     .output_patches
                     .iter_mut()
@@ -428,14 +435,20 @@ pub async fn set_inserts(
                     serde_json::json!({ "inserts": chain }),
                     state.clone(),
                     app.clone(),
+                    window.clone(),
                 )?;
             }
         }
         let r = apply_target(&state, target, &chain);
-        if let Ok(ws) = state.workspace.lock() {
+        if let Ok(ws) = slot.workspace.lock() {
             rebuild_insert_buses(&ws);
         }
-        let _ = app.emit("workspace-modified", serde_json::json!({}));
+        crate::state::workspaces::emit_to_slot(
+            &app,
+            &slot,
+            "workspace-modified",
+            serde_json::json!({}),
+        );
         r
     })
     .await
@@ -454,13 +467,14 @@ fn helper_slot(target: Target, slot: usize) -> Result<usize, String> {
 
 fn edit_spec(
     state: &AppState,
+    ws_slot: &crate::state::WorkspaceSlot,
     target: Target,
     slot: usize,
     f: impl FnOnce(&mut InsertSpec),
 ) -> Result<(), String> {
     match target {
         Target::Output | Target::Patch(_) => {
-            let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+            let mut ws = ws_slot.workspace.lock().map_err(|e| e.to_string())?;
             let list = match target {
                 Target::Output => &mut ws.output_inserts,
                 Target::Patch(id) => {
@@ -480,7 +494,7 @@ fn edit_spec(
         Target::Cue(id) => {
             // Cue chains are stored on the cue; edit through its JSON.
             let registry = state.registry.lock().map_err(|e| e.to_string())?;
-            let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+            let mut ws = ws_slot.workspace.lock().map_err(|e| e.to_string())?;
             let mut chain = chain_of(&ws, target);
             f(chain.get_mut(slot).ok_or("No such insert")?);
             crate::commands::cue_cmds::apply_cue_properties(
@@ -505,8 +519,10 @@ pub fn set_insert_param(
     id: u32,
     value: f64,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    edit_spec(&state, target, slot, |s| {
+    let ws_slot = state.slot(&window);
+    edit_spec(&state, &ws_slot, target, slot, |s| {
         s.params.insert(id, value);
     })?;
     if let Ok(mut r) = replies().lock() {
@@ -533,8 +549,10 @@ pub fn set_insert_bypass(
     slot: usize,
     on: bool,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    edit_spec(&state, target, slot, |s| s.bypass = on)?;
+    let ws_slot = state.slot(&window);
+    edit_spec(&state, &ws_slot, target, slot, |s| s.bypass = on)?;
     let hs = helper_slot(target, slot)?;
     if let Some(bus) = helper_for(target) {
         bus.set_bypass(hs, on).map_err(|e| e.to_string())?;
@@ -556,7 +574,11 @@ pub async fn open_insert_editor(target: Target, slot: usize) -> Result<(), Strin
 
 /// Restart crashed helpers and reload every chain.
 #[tauri::command]
-pub async fn restart_plugins(app_handle: tauri::AppHandle) -> Result<(), String> {
+pub async fn restart_plugins(
+    app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = app_handle.state::<AppState>().slot(&window);
     if crate::plugins::OUTPUT_BUS
         .load()
         .as_ref()
@@ -567,7 +589,7 @@ pub async fn restart_plugins(app_handle: tauri::AppHandle) -> Result<(), String>
     if let Ok(mut h) = helpers().lock() {
         h.retain(|_, b| b.is_alive());
     }
-    apply_in_background(app_handle);
+    apply_in_background(app_handle, slot);
     Ok(())
 }
 

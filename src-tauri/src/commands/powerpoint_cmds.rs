@@ -15,7 +15,9 @@ pub async fn import_powerpoint(
     options: Option<ImportOptions>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<usize, String> {
+    let slot = state.slot(&window);
     let deck = std::path::PathBuf::from(&path);
     let opts = options.unwrap_or_default();
     let progress_handle = app_handle.clone();
@@ -38,7 +40,7 @@ pub async fn import_powerpoint(
         .unwrap_or_default();
     let cues_json = powerpoint::cue_json_for(&deck_name, &slides);
 
-    super::undo_cmds::push_current_snapshot(&state)?;
+    super::undo_cmds::push_current_snapshot(&slot)?;
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
     let mut built = Vec::with_capacity(cues_json.len());
     for v in cues_json {
@@ -46,7 +48,7 @@ pub async fn import_powerpoint(
     }
     drop(registry);
 
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.mark_modified();
     let list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     let n = built.len();
@@ -56,7 +58,12 @@ pub async fn import_powerpoint(
         }
         list.push(cue);
     }
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(n)
 }
 

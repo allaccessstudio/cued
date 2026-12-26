@@ -46,7 +46,8 @@ const EDIT_DEBOUNCE: Duration = Duration::from_millis(150);
 /// Folder for files editors add to the show: beside the show when it has been
 /// saved (so it travels with it), else in Cued's settings folder.
 fn upload_root(state: &AppState) -> PathBuf {
-    let show_dir = state.workspace.lock().ok().and_then(|ws| {
+    let slot = state.front();
+    let show_dir = slot.workspace.lock().ok().and_then(|ws| {
         ws.file_path
             .as_ref()
             .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -832,13 +833,14 @@ fn adopt_upload(e: &mut EditorState, root: &Path, u: &Uploaded) {
 
 /// Media copied from the main has arrived: decode what still needs it.
 fn decode_arrived_media(state: &AppState, app: &tauri::AppHandle) {
+    let slot = state.front();
     let loading: HashSet<uuid::Uuid> = state
         .loading_cues
         .lock()
         .map(|l| l.iter().copied().collect())
         .unwrap_or_default();
     let todo: Vec<_> = {
-        let Ok(ws) = state.workspace.lock() else {
+        let Ok(ws) = slot.workspace.lock() else {
             return;
         };
         ws.cue_lists
@@ -849,7 +851,7 @@ fn decode_arrived_media(state: &AppState, app: &tauri::AppHandle) {
             .collect()
     };
     for (id, ty, path) in todo {
-        crate::commands::preflight_cmds::spawn_media_preload(state, app, id, ty, path);
+        crate::commands::preflight_cmds::spawn_media_preload(state, &slot, app, id, ty, path);
     }
 }
 

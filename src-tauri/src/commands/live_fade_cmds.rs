@@ -59,9 +59,14 @@ pub fn live_levels(json: &serde_json::Value) -> Option<LiveLevels> {
 /// Apply a Fade cue's levels to its playing targets now. Returns how many
 /// voices changed (0 when none of its targets is playing).
 #[tauri::command]
-pub fn live_fade_preview(cue_id: String, state: State<'_, AppState>) -> Result<u32, String> {
+pub fn live_fade_preview(
+    cue_id: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<u32, String> {
+    let slot = state.slot(&window);
     let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let list = ws.active_cue_list().ok_or("No active cue list")?;
     let fade = list.get_recursive(&id).ok_or("Cue not found")?;
     let Some(levels) = live_levels(&fade.serialize()) else {

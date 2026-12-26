@@ -752,6 +752,8 @@ export interface RecoveryInfo {
   name: string;
   original_path: string | null;
   modified_at: string | null;
+  /** Other workspaces with unsaved work (each reopens in its own window). */
+  other_workspaces?: number;
 }
 
 // --- Preflight (Check Workspace) -------------------------------------------

@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { useOverrideStore } from "../stores/overrideStore";
 import { useRecordStore } from "../stores/recordStore";
 import type { OverrideState } from "../lib/types";
-import { listen } from "@tauri-apps/api/event";
+import { listenHere as listen } from "../lib/windowEvents";
 import { useWorkspaceStore } from "../stores/workspaceStore";
 import { useTransportStore } from "../stores/transportStore";
 import { useTimingStore } from "../stores/timingStore";

@@ -1,0 +1,292 @@
+//! Open workspaces (QLab: several workspaces open at once, each in its own
+//! window, each with its own cue lists, Playhead and GO).
+//!
+//! A [`WorkspaceSlot`] is one open workspace and the window showing it. The
+//! engines (audio, video, DMX, OSC) are shared by every slot — as in QLab,
+//! where every open workspace plays through the same machine.
+//!
+//! Routing:
+//! - A command acts on the workspace of the window that sent it
+//!   ([`Workspaces::for_label`]). Windows that belong to no workspace
+//!   (Preferences, Mixer, Lighting) act on the **front** workspace: the one
+//!   whose window was focused last.
+//! - Show control with no workspace of its own — OSC without a
+//!   `/workspace/{id}` prefix, MIDI, timecode, the phone remote, the menu bar
+//!   on macOS — goes to the front workspace too, as QLab does.
+//! - Updates go to the slot's own window (see [`emit_to_slot`]), so a window
+//!   never shows another workspace's state.
+
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
+use crate::show::{undo_stack::UndoHistory, Workspace};
+
+/// Label of the first workspace's window (declared in `tauri.conf.json`).
+pub const MAIN_LABEL: &str = "main";
+/// Labels of the workspace windows opened later: `workspace-2`, `workspace-3`…
+pub const WINDOW_PREFIX: &str = "workspace-";
+
+/// One open workspace and its window.
+pub struct WorkspaceSlot {
+    /// 1 for the first workspace, then 2, 3… (never reused in a session).
+    pub number: u32,
+    /// Stable id for OSC (`/workspace/{id}/…`) and the phone remote.
+    pub uid: String,
+    /// Label of the window showing it.
+    pub label: String,
+    /// The workspace itself.
+    pub workspace: Arc<Mutex<Workspace>>,
+    /// Undo / redo history, one stack per cue list.
+    pub undo_stack: Arc<Mutex<UndoHistory>>,
+    /// Last GO in ms since the Unix epoch (double-GO protection, per workspace).
+    pub last_go_at: Arc<AtomicU64>,
+    /// File this workspace's window was opened for (File → Open with another
+    /// workspace open): its UI takes it once to run the same steps as opening
+    /// in place — the Script-cue check, Open Recent, the "on open" cue.
+    pub opened_from: Mutex<Option<String>>,
+}
+
+impl WorkspaceSlot {
+    fn new(number: u32, label: String, workspace: Workspace) -> Self {
+        Self {
+            number,
+            uid: uuid::Uuid::new_v4().to_string(),
+            label,
+            workspace: Arc::new(Mutex::new(workspace)),
+            undo_stack: Arc::new(Mutex::new(UndoHistory::new())),
+            last_go_at: Arc::new(AtomicU64::new(0)),
+            opened_from: Mutex::new(None),
+        }
+    }
+
+    /// Whether this is the first workspace (the window from `tauri.conf.json`).
+    pub fn is_main(&self) -> bool {
+        self.label == MAIN_LABEL
+    }
+}
+
+/// All open workspaces. There is always at least one.
+pub struct Workspaces {
+    slots: RwLock<Vec<Arc<WorkspaceSlot>>>,
+    /// Label of the workspace window focused last.
+    front: Mutex<String>,
+    next_number: AtomicU32,
+}
+
+impl Workspaces {
+    /// Start with one workspace, shown in the main window.
+    pub fn new(first: Workspace) -> Self {
+        let slot = Arc::new(WorkspaceSlot::new(1, MAIN_LABEL.to_string(), first));
+        Self {
+            slots: RwLock::new(vec![slot]),
+            front: Mutex::new(MAIN_LABEL.to_string()),
+            next_number: AtomicU32::new(2),
+        }
+    }
+
+    /// Every open workspace, first opened first.
+    pub fn all(&self) -> Vec<Arc<WorkspaceSlot>> {
+        self.slots.read().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// The workspace shown in window `label`, if it is a workspace window.
+    pub fn for_label(&self, label: &str) -> Option<Arc<WorkspaceSlot>> {
+        self.slots
+            .read()
+            .ok()?
+            .iter()
+            .find(|s| s.label == label)
+            .cloned()
+    }
+
+    /// The workspace with OSC id `uid` (or its number, `"2"`).
+    pub fn for_uid(&self, uid: &str) -> Option<Arc<WorkspaceSlot>> {
+        self.slots
+            .read()
+            .ok()?
+            .iter()
+            .find(|s| s.uid == uid || s.number.to_string() == uid)
+            .cloned()
+    }
+
+    /// The front workspace: the one whose window was focused last (or the
+    /// first one, if that window has closed).
+    pub fn front(&self) -> Arc<WorkspaceSlot> {
+        let label = self.front.lock().map(|l| l.clone()).unwrap_or_default();
+        let slots = self.slots.read().unwrap_or_else(|e| e.into_inner());
+        slots
+            .iter()
+            .find(|s| s.label == label)
+            .or_else(|| slots.first())
+            .cloned()
+            // The last workspace window can't close without quitting, so a
+            // slot is always there; this is only a fallback.
+            .unwrap_or_else(|| {
+                Arc::new(WorkspaceSlot::new(
+                    0,
+                    MAIN_LABEL.to_string(),
+                    Workspace::new("Untitled"),
+                ))
+            })
+    }
+
+    /// Window `label` was focused: if it shows a workspace, that one is now in
+    /// front. Other windows (Preferences, Mixer…) leave the front alone.
+    pub fn focused(&self, label: &str) {
+        if self.for_label(label).is_some() {
+            if let Ok(mut f) = self.front.lock() {
+                *f = label.to_string();
+            }
+        }
+    }
+
+    /// The workspace for a command sent from window `label`: its own, or the
+    /// front one for a window that shows no workspace.
+    pub fn for_window(&self, label: &str) -> Arc<WorkspaceSlot> {
+        self.for_label(label).unwrap_or_else(|| self.front())
+    }
+
+    /// Add a workspace; returns its slot (its window is made by the caller,
+    /// with `slot.label`).
+    pub fn open(&self, workspace: Workspace) -> Arc<WorkspaceSlot> {
+        let number = self.next_number.fetch_add(1, Ordering::SeqCst);
+        let slot = Arc::new(WorkspaceSlot::new(
+            number,
+            format!("{WINDOW_PREFIX}{number}"),
+            workspace,
+        ));
+        if let Ok(mut s) = self.slots.write() {
+            s.push(Arc::clone(&slot));
+        }
+        slot
+    }
+
+    /// Remove the workspace shown in window `label` (its window closed).
+    /// Returns it, or None if it wasn't open or is the last one.
+    pub fn close(&self, label: &str) -> Option<Arc<WorkspaceSlot>> {
+        let mut s = self.slots.write().ok()?;
+        if s.len() <= 1 {
+            return None;
+        }
+        let i = s.iter().position(|x| x.label == label)?;
+        Some(s.remove(i))
+    }
+
+    /// How many workspaces are open.
+    pub fn len(&self) -> usize {
+        self.slots.read().map(|s| s.len()).unwrap_or(0)
+    }
+
+    /// Never true: there is always a workspace (for clippy's `len` rule).
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// The window of the front workspace — for show control that calls the
+/// commands without a window of its own (OSC, the phone remote, sync).
+pub fn front_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
+    use tauri::Manager;
+    let state = app
+        .try_state::<crate::state::AppState>()
+        .ok_or("Cued is still starting")?;
+    let label = state.front().label.clone();
+    app.get_webview_window(&label)
+        .ok_or_else(|| format!("the workspace window {label} is gone"))
+}
+
+/// Tell every window the set of open workspaces changed (Window menu).
+pub fn announce(app: &tauri::AppHandle) {
+    use tauri::Emitter;
+    let _ = app.emit("workspaces-changed", serde_json::json!({}));
+}
+
+/// Whether window `label` shows a workspace (`main` or `workspace-N`).
+pub fn is_workspace_window(label: &str) -> bool {
+    label == MAIN_LABEL || label.starts_with(WINDOW_PREFIX)
+}
+
+/// Send `event` to the slot's window and to every window that shows no
+/// workspace (Preferences, Mixer…, which follow the front workspace) — never
+/// to another workspace's window.
+pub fn emit_to_slot<S: serde::Serialize + Clone>(
+    app: &tauri::AppHandle,
+    slot: &WorkspaceSlot,
+    event: &str,
+    payload: S,
+) {
+    emit_to_label(app, &slot.label, event, payload);
+}
+
+/// [`emit_to_slot`] by window label.
+pub fn emit_to_label<S: serde::Serialize + Clone>(
+    app: &tauri::AppHandle,
+    label: &str,
+    event: &str,
+    payload: S,
+) {
+    use tauri::{Emitter, EventTarget};
+    let own = label.to_string();
+    let _ = app.emit_filter(event, payload, |target| match target {
+        EventTarget::WebviewWindow { label }
+        | EventTarget::Webview { label }
+        | EventTarget::Window { label } => *label == own || !is_workspace_window(label),
+        // App-level listeners (Rust side) and anything else: deliver.
+        _ => true,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opens_and_closes_and_keeps_one() {
+        let w = Workspaces::new(Workspace::new("A"));
+        assert_eq!(w.len(), 1);
+        let b = w.open(Workspace::new("B"));
+        assert_eq!(b.label, "workspace-2");
+        assert_eq!(b.number, 2);
+        assert_eq!(w.len(), 2);
+        assert!(w.close("workspace-2").is_some());
+        assert!(w.close(MAIN_LABEL).is_none(), "the last workspace stays");
+        assert_eq!(w.len(), 1);
+        // Numbers are not reused.
+        assert_eq!(w.open(Workspace::new("C")).number, 3);
+    }
+
+    #[test]
+    fn routes_by_window_and_front() {
+        let w = Workspaces::new(Workspace::new("A"));
+        let b = w.open(Workspace::new("B"));
+        assert!(w.front().is_main());
+        w.focused(&b.label);
+        assert_eq!(w.front().label, b.label);
+        // A window with no workspace leaves the front alone…
+        w.focused("preferences");
+        assert_eq!(w.front().label, b.label);
+        // …and its commands go to the front workspace.
+        assert_eq!(w.for_window("preferences").label, b.label);
+        assert!(w.for_window(MAIN_LABEL).is_main());
+        // Closing the front one falls back to the first.
+        w.close(&b.label);
+        assert!(w.front().is_main());
+    }
+
+    #[test]
+    fn finds_by_osc_id_or_number() {
+        let w = Workspaces::new(Workspace::new("A"));
+        let b = w.open(Workspace::new("B"));
+        assert_eq!(w.for_uid(&b.uid).unwrap().label, b.label);
+        assert_eq!(w.for_uid("2").unwrap().label, b.label);
+        assert!(w.for_uid("nope").is_none());
+    }
+
+    #[test]
+    fn workspace_windows() {
+        assert!(is_workspace_window("main"));
+        assert!(is_workspace_window("workspace-7"));
+        assert!(!is_workspace_window("preferences"));
+        assert!(!is_workspace_window("mixer"));
+    }
+}

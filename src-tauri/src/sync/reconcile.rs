@@ -15,7 +15,6 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
-use tauri::Emitter;
 use uuid::Uuid;
 
 use super::collab::{self, EditPatch};
@@ -33,7 +32,8 @@ pub type Held = HashMap<Uuid, (Uuid, Option<Value>)>;
 
 /// The current show as JSON (absolute media paths).
 pub fn current_doc(state: &AppState) -> Result<Value, String> {
-    let json = state
+    let slot = state.front();
+    let json = slot
         .workspace
         .lock()
         .map_err(|e| e.to_string())?
@@ -76,9 +76,10 @@ fn apply_with(
     skip: &HashSet<String>,
     make_target: impl FnOnce(&Value) -> Value,
 ) -> Result<Held, String> {
+    let slot = state.front();
     // Lock order: registry → workspace.
     let registry = state.registry.lock().map_err(|e| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let current: Value = serde_json::from_str(&ws.to_recovery_json().map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     let target = make_target(&current);
@@ -233,7 +234,7 @@ fn apply_with(
     crate::cue::script_cue::guard_remote_scripts(&scripts_before, &scripts_after, app, "sync");
     crate::commands::plugin_cmds::rebuild_insert_buses(&ws);
     if lists_changed {
-        crate::commands::cue_list_cmds::emit_cue_lists_changed(app, &ws);
+        crate::commands::cue_list_cmds::emit_cue_lists_changed(app, &slot, &ws);
     }
     let outputs_config = ws.outputs_config();
     let dmx = ws.universe_outputs.clone();
@@ -250,13 +251,16 @@ fn apply_with(
         state.dmx_engine.set_outputs(dmx);
     }
     if chains_changed {
-        crate::commands::plugin_cmds::apply_in_background(app.clone());
+        crate::commands::plugin_cmds::apply_in_background(
+            app.clone(),
+            std::sync::Arc::clone(&slot),
+        );
     }
     for (id, ty, path) in to_decode {
-        crate::commands::preflight_cmds::spawn_media_preload(state, app, id, ty, path);
+        crate::commands::preflight_cmds::spawn_media_preload(state, &slot, app, id, ty, path);
     }
-    let _ = app.emit("workspace-modified", serde_json::json!({}));
-    let _ = app.emit("cue-list-refresh", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(app, &slot, "workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(app, &slot, "cue-list-refresh", serde_json::json!({}));
     Ok(held)
 }
 
@@ -313,13 +317,14 @@ pub(crate) fn playhead_after_merge(
 }
 
 pub fn apply_held(state: &AppState, app: &tauri::AppHandle, mut held: Held) -> Held {
+    let slot = state.front();
     if held.is_empty() {
         return held;
     }
     let Ok(registry) = state.registry.lock() else {
         return held;
     };
-    let Ok(mut ws) = state.workspace.lock() else {
+    let Ok(mut ws) = slot.workspace.lock() else {
         return held;
     };
     let mut done = Vec::new();
@@ -365,10 +370,10 @@ pub fn apply_held(state: &AppState, app: &tauri::AppHandle, mut held: Held) -> H
     drop(ws);
     drop(registry);
     for (id, ty, path) in to_decode {
-        crate::commands::preflight_cmds::spawn_media_preload(state, app, id, ty, path);
+        crate::commands::preflight_cmds::spawn_media_preload(state, &slot, app, id, ty, path);
     }
-    let _ = app.emit("workspace-modified", serde_json::json!({}));
-    let _ = app.emit("cue-list-refresh", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(app, &slot, "workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(app, &slot, "cue-list-refresh", serde_json::json!({}));
     held
 }
 

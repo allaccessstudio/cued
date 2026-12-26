@@ -52,7 +52,11 @@ pub(super) fn make_context_ws(
     )
 }
 
-pub(super) fn make_context(state: &AppState, stop_fade_ms: u32) -> CueContext {
+pub(super) fn make_context(
+    state: &AppState,
+    slot: &crate::state::WorkspaceSlot,
+    stop_fade_ms: u32,
+) -> CueContext {
     let (tx, _rx) = crossbeam_channel::unbounded::<CueEvent>();
     let (
         patches,
@@ -62,7 +66,7 @@ pub(super) fn make_context(state: &AppState, stop_fade_ms: u32) -> CueContext {
         groups,
         input_patches,
         audio_buffer_size,
-    ) = state
+    ) = slot
         .workspace
         .try_lock()
         .map(|ws| {
@@ -143,7 +147,9 @@ pub fn stop_sequence_recording(
     keep: bool,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<Option<String>, String> {
+    let slot = state.slot(&window);
     let group = crate::show::recorder::stop(keep);
     let _ = app_handle.emit(
         "sequence-recording",
@@ -153,14 +159,19 @@ pub fn stop_sequence_recording(
     let Some(mut group) = group else {
         return Ok(None);
     };
-    super::undo_cmds::push_current_snapshot(&state)?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    super::undo_cmds::push_current_snapshot(&slot)?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     group.set_number(list.new_cue_number());
     let id = group.id();
     list.push(Box::new(group));
     ws.mark_modified();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     log::info!("Record Cue Sequence: added group {id}");
     Ok(Some(id.to_string()))
 }
@@ -186,7 +197,12 @@ pub(crate) fn note_recorded_go(
 }
 
 #[tauri::command]
-pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
+pub fn go(
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
     // A backup following its main runs the main's GOs, not its own.
     if !crate::sync::local_go_allowed() {
         log::info!("[sync] GO ignored: this backup is following its main");
@@ -201,15 +217,15 @@ pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<()
         .unwrap_or_default()
         .as_millis() as u64;
 
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let protection_ms = ws.preferences.general.double_go_protection_ms as u64;
     if protection_ms > 0 {
-        let last = state.last_go_at.load(Ordering::Relaxed);
+        let last = slot.last_go_at.load(Ordering::Relaxed);
         if now_ms.saturating_sub(last) < protection_ms {
             return Ok(());
         }
     }
-    state.last_go_at.store(now_ms, Ordering::Relaxed);
+    slot.last_go_at.store(now_ms, Ordering::Relaxed);
 
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
 
@@ -272,7 +288,9 @@ pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<()
 
     // Emit state changes for cues stopped by a Stop Cue action.
     for id in &result.stopped {
-        let _ = app_handle.emit(
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            &slot,
             "cue-state-changed",
             serde_json::json!({
                 "cue_id": id,
@@ -285,7 +303,9 @@ pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<()
     // Emit state changes for chained cues (skip the primary — the frontend
     // already shows it as triggered via playhead-moved + cue-list-refresh).
     for &id in result.triggered.iter().skip(1) {
-        let _ = app_handle.emit(
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            &slot,
             "cue-state-changed",
             serde_json::json!({
                 "cue_id": id,
@@ -296,14 +316,21 @@ pub fn go(state: State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<()
     }
 
     // Always emit — even when playhead_cue_id is None (cue was last in list).
-    let _ = app_handle.emit(
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
         "playhead-moved",
         serde_json::json!({
             "cue_id": cue_list.playhead_cue_id.map(|u| u.to_string())
         }),
     );
     // Refresh the cue list so the frontend sees updated group inner-playhead state.
-    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "cue-list-refresh",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -317,8 +344,10 @@ pub fn go_cue(
     cue_id: String,
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    fire_cue(cue_id, app_handle, state, false)
+    let slot = state.slot(&window);
+    fire_cue(cue_id, app_handle, state, &slot, false)
 }
 
 /// Start a specific cue and leave the Playhead where it is — QLab's
@@ -328,14 +357,17 @@ pub fn start_cue(
     cue_id: String,
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    fire_cue(cue_id, app_handle, state, true)
+    let slot = state.slot(&window);
+    fire_cue(cue_id, app_handle, state, &slot, true)
 }
 
 fn fire_cue(
     cue_id: String,
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    slot: &crate::state::WorkspaceSlot,
     keep_playhead: bool,
 ) -> Result<(), String> {
     if !crate::sync::local_go_allowed() {
@@ -343,7 +375,7 @@ fn fire_cue(
         return Ok(());
     }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let context = make_context_ws(&state, &ws, stop_fade_ms);
     let mut transport = Transport::new(context);
@@ -382,7 +414,9 @@ fn fire_cue(
     }
 
     for stopped_id in &result.stopped {
-        let _ = app_handle.emit(
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            slot,
             "cue-state-changed",
             serde_json::json!({
                 "cue_id": stopped_id,
@@ -392,7 +426,9 @@ fn fire_cue(
         );
     }
     for &triggered_id in result.triggered.iter().skip(1) {
-        let _ = app_handle.emit(
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            slot,
             "cue-state-changed",
             serde_json::json!({
                 "cue_id": triggered_id,
@@ -401,23 +437,35 @@ fn fire_cue(
             }),
         );
     }
-    let _ = app_handle.emit(
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        slot,
         "playhead-moved",
         serde_json::json!({
             "cue_id": cue_list.playhead_cue_id.map(|u| u.to_string())
         }),
     );
-    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        slot,
+        "cue-list-refresh",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
 /// Stop all running cues with a soft fade-out.
 #[tauri::command]
-pub fn stop_all(app_handle: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+pub fn stop_all(
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
     crate::sync::publish(crate::sync::protocol::TransportEvent::StopAll);
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
-    let context = make_context(&state, stop_fade_ms);
+    let context = make_context(&state, &slot, stop_fade_ms);
     let mut transport = Transport::new(context);
     // Stop All must reach every cue list, not just the one on screen — a cue
     // list tab is a UI concept, cues in a non-active list keep playing in the
@@ -434,7 +482,9 @@ pub fn stop_all(app_handle: tauri::AppHandle, state: State<'_, AppState>) -> Res
         transport.stop_all(cue_list).map_err(|e| e.to_string())?;
     }
     for id in stopping {
-        let _ = app_handle.emit(
+        crate::state::workspaces::emit_to_slot(
+            &app_handle,
+            &slot,
             "cue-state-changed",
             serde_json::json!({
                 "cue_id": id,
@@ -451,35 +501,46 @@ pub fn stop_all(app_handle: tauri::AppHandle, state: State<'_, AppState>) -> Res
 pub fn hard_stop_all(
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let _ = window; // Panic is machine-wide: see below.
     crate::sync::publish(crate::sync::protocol::TransportEvent::HardStopAll);
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
-    let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
-    let context = make_context(&state, stop_fade_ms);
-    let mut transport = Transport::new(context);
-    // See stop_all: cover every cue list, not just the active one.
-    let mut stopping: Vec<_> = Vec::new();
-    for cue_list in ws.cue_lists.iter_mut() {
-        stopping.extend(
-            cue_list
-                .cues
-                .iter()
-                .filter(|c| c.is_running() || c.is_paused())
-                .map(|c| c.id()),
-        );
-        transport
-            .hard_stop_all(cue_list)
-            .map_err(|e| e.to_string())?;
-    }
-    for id in stopping {
-        let _ = app_handle.emit(
-            "cue-state-changed",
-            serde_json::json!({
-                "cue_id": id,
-                "old_state": "running",
-                "new_state": "standby",
-            }),
-        );
+    // Panic cuts everything the engines are outputting (the backstop in
+    // `Transport::hard_stop_all`), so it stops every open workspace's cues —
+    // otherwise another workspace's cues would show RUNNING with their sound
+    // gone. It is the emergency button; Stop All stays per workspace.
+    for slot in state.workspaces.all() {
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
+        let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
+        let context = make_context(&state, &slot, stop_fade_ms);
+        let mut transport = Transport::new(context);
+        // See stop_all: cover every cue list, not just the active one.
+        let mut stopping: Vec<_> = Vec::new();
+        for cue_list in ws.cue_lists.iter_mut() {
+            stopping.extend(
+                cue_list
+                    .cues
+                    .iter()
+                    .filter(|c| c.is_running() || c.is_paused())
+                    .map(|c| c.id()),
+            );
+            transport
+                .hard_stop_all(cue_list)
+                .map_err(|e| e.to_string())?;
+        }
+        drop(ws);
+        for id in stopping {
+            crate::state::workspaces::emit_to_slot(
+                &app_handle,
+                &slot,
+                "cue-state-changed",
+                serde_json::json!({
+                    "cue_id": id,
+                    "old_state": "running",
+                    "new_state": "standby",
+                }),
+            );
+        }
     }
     Ok(())
 }
@@ -490,20 +551,24 @@ pub fn stop_cue(
     cue_id: String,
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     if let Ok(id) = cue_id.parse() {
         crate::sync::publish(crate::sync::protocol::TransportEvent::StopCue { cue_id: id });
     }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
-    let context = make_context(&state, stop_fade_ms);
+    let context = make_context(&state, &slot, stop_fade_ms);
     let mut transport = Transport::new(context);
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     transport
         .stop_cue(cue_list, &id)
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit(
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
         "cue-state-changed",
         serde_json::json!({
             "cue_id": cue_id,
@@ -513,7 +578,12 @@ pub fn stop_cue(
     );
     // A group's children changed state too, and they get no event of their
     // own: resync the list so the Active Cues panel doesn't freeze on them.
-    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "cue-list-refresh",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -523,19 +593,23 @@ pub fn hard_stop_cue(
     cue_id: String,
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
     // Backups have no hard-stop-one-cue message; they stop it (with the
     // usual short fade), which keeps them in step.
     crate::sync::publish(crate::sync::protocol::TransportEvent::StopCue { cue_id: id });
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
-    let context = make_context(&state, 0);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
+    let context = make_context(&state, &slot, 0);
     let mut transport = Transport::new(context);
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     transport
         .hard_stop_cue(cue_list, &id)
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit(
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
         "cue-state-changed",
         serde_json::json!({
             "cue_id": cue_id,
@@ -543,7 +617,12 @@ pub fn hard_stop_cue(
             "new_state": "standby",
         }),
     );
-    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "cue-list-refresh",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -553,20 +632,24 @@ pub fn pause_cue(
     cue_id: String,
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     if let Ok(id) = cue_id.parse() {
         crate::sync::publish(crate::sync::protocol::TransportEvent::PauseCue { cue_id: id });
     }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
-    let context = make_context(&state, stop_fade_ms);
+    let context = make_context(&state, &slot, stop_fade_ms);
     let mut transport = Transport::new(context);
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
     transport
         .pause_cue(cue_list, &id)
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit(
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
         "cue-state-changed",
         serde_json::json!({
             "cue_id": cue_id,
@@ -576,7 +659,12 @@ pub fn pause_cue(
     );
     // A group's children changed state too, and they get no event of their
     // own: resync the list so the Active Cues panel doesn't freeze on them.
-    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "cue-list-refresh",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -601,12 +689,14 @@ pub fn resume_cue(
     cue_id: String,
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     if let Ok(id) = cue_id.parse() {
         crate::sync::publish(crate::sync::protocol::TransportEvent::ResumeCue { cue_id: id });
     }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let context = make_context_ws(&state, &ws, stop_fade_ms);
     let mut transport = Transport::new(context);
@@ -614,7 +704,9 @@ pub fn resume_cue(
     transport
         .resume_cue(cue_list, &id)
         .map_err(|e| e.to_string())?;
-    let _ = app_handle.emit(
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
         "cue-state-changed",
         serde_json::json!({
             "cue_id": cue_id,
@@ -624,7 +716,12 @@ pub fn resume_cue(
     );
     // A group's children changed state too, and they get no event of their
     // own: resync the list so the Active Cues panel doesn't freeze on them.
-    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "cue-list-refresh",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -638,9 +735,11 @@ pub fn seek_cue(
     cue_id: String,
     position_ms: u64,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let context = make_context_ws(&state, &ws, stop_fade_ms);
     let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
@@ -660,12 +759,14 @@ pub fn load_cue_to_time(
     position_ms: u64,
     app_handle: tauri::AppHandle,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     if !crate::sync::local_go_allowed() {
         return Ok(());
     }
     let id: uuid::Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
     let context = make_context_ws(&state, &ws, stop_fade_ms);
     let mut transport = Transport::new(context.clone());
@@ -688,11 +789,18 @@ pub fn load_cue_to_time(
     if let Some(cue) = cue_list.get_mut_recursive(&id) {
         cue.seek(position_ms, &context);
     }
-    let _ = app_handle.emit(
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
         "cue-state-changed",
         serde_json::json!({ "cue_id": cue_id, "old_state": "standby", "new_state": "paused" }),
     );
-    let _ = app_handle.emit("cue-list-refresh", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "cue-list-refresh",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 

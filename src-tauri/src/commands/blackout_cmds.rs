@@ -38,8 +38,9 @@ fn label_for(x: i32, y: i32) -> String {
 #[tauri::command]
 pub async fn set_desktop_blackout(app: tauri::AppHandle, enabled: bool) -> Result<u32, String> {
     let monitors = app.available_monitors().map_err(|e| e.to_string())?;
-    let main_monitor = app
-        .get_webview_window("main")
+    // The operator's screen: the front workspace's window.
+    let main_monitor = crate::state::workspaces::front_window(&app)
+        .ok()
         .and_then(|w| w.current_monitor().ok().flatten())
         .map(|m| *m.position());
 
@@ -96,7 +97,7 @@ pub async fn set_desktop_blackout(app: tauri::AppHandle, enabled: bool) -> Resul
     // back. Only for new ones — the frontend re-runs this on focus, and
     // focusing every time would loop.
     if created > 0 {
-        if let Some(main) = app.get_webview_window("main") {
+        if let Ok(main) = crate::state::workspaces::front_window(&app) {
             let _ = main.set_focus();
         }
     }

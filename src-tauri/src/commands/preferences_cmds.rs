@@ -81,8 +81,12 @@ pub(crate) fn list_asio_drivers_from_registry() -> Vec<crate::engine::device_man
 
 /// Return the full preferences tree from the active workspace.
 #[tauri::command]
-pub fn get_preferences(state: State<'_, AppState>) -> Result<AppPreferences, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn get_preferences(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<AppPreferences, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(ws.preferences.clone())
 }
 
@@ -108,7 +112,9 @@ pub fn update_machine_audio_config(
     config: MachineAudioConfig,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     crate::machine_config::save(&config).map_err(|e| e.to_string())?;
 
     // Record this as the operator's desired device (clears any auto-fallback +
@@ -126,7 +132,7 @@ pub fn update_machine_audio_config(
 
     let new_buffer_size = config.buffer_size;
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         // Keep the runtime buffer-size hint in sync with the new machine config.
         // Running cues are NOT reset: voices are preserved across the device
         // switch and keep playing on the new output.
@@ -137,7 +143,12 @@ pub fn update_machine_audio_config(
     // Output Patches panel to refetch its device list immediately, so patches
     // pointing into the old universe show their warning without a reopen.
     let _ = app_handle.emit("device-changed", serde_json::json!({}));
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -148,11 +159,18 @@ pub fn update_audio_preferences(
     prefs: AudioPreferences,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.preferences.audio = prefs;
     ws.mark_modified();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -164,13 +182,20 @@ pub fn update_general_preferences(
     prefs: GeneralPreferences,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
-    let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let slot = state.slot(&window);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     ws.preferences.general = prefs;
     // Keep each cue list's runtime auto-renumber flag in sync with the pref.
     ws.sync_auto_renumber();
     ws.mark_modified();
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -178,8 +203,12 @@ pub fn update_general_preferences(
 ///
 /// `None` means floating windowed; `Some(n)` means fullscreen on monitor n.
 #[tauri::command]
-pub fn get_output_screen(state: State<'_, AppState>) -> Result<Option<u32>, String> {
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+pub fn get_output_screen(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<Option<u32>, String> {
+    let slot = state.slot(&window);
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     Ok(ws.preferences.display.output_screen)
 }
 
@@ -193,14 +222,21 @@ pub fn set_output_screen(
     screen: Option<u32>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         ws.preferences.display.output_screen = screen;
         ws.mark_modified();
     }
     state.output_engine.apply_output_screen(screen);
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -210,9 +246,11 @@ pub fn set_output_screen(
 pub fn get_output_transform(
     output_id: Option<String>,
     state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
 ) -> Result<crate::engine::output_engine::OutputTransform, String> {
+    let slot = state.slot(&window);
     let id = super::output_cmds::parse_output_id(output_id.as_deref())?;
-    let ws = state.workspace.lock().map_err(|e| e.to_string())?;
+    let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     match id {
         None => Ok(ws.preferences.display.output_transform.clone()),
         Some(id) => ws
@@ -235,10 +273,12 @@ pub fn set_output_transform(
     output_id: Option<String>,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let id = super::output_cmds::parse_output_id(output_id.as_deref())?;
     {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         match id {
             None => ws.preferences.display.output_transform = transform.clone(),
             Some(id) => {
@@ -252,7 +292,12 @@ pub fn set_output_transform(
         ws.mark_modified();
     }
     state.output_engine.set_output_transform(id, transform);
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 
@@ -291,9 +336,11 @@ pub fn update_display_preferences(
     prefs: DisplayPreferences,
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    let slot = state.slot(&window);
     let (font, font_size, position, margin, show_floating) = {
-        let mut ws = state.workspace.lock().map_err(|e| e.to_string())?;
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         // Preserve output_screen (managed by set_output_screen).
         ws.preferences.display.theme = prefs.theme;
         ws.preferences.display.show_output_timer = prefs.show_output_timer;
@@ -329,7 +376,12 @@ pub fn update_display_preferences(
         .set_floating_timer_visible(show_floating);
     // Clear any active preview — live cue timer takes over from here.
     state.output_engine.set_timer_preview(None);
-    let _ = app_handle.emit("workspace-modified", serde_json::json!({}));
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
     Ok(())
 }
 

@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "Default capability for Cued main window",
   "windows": [
-    "main"
+    "main",
+    "workspace-*"
   ],
   "permissions": [
     "core:default",
@@ -16,6 +17,7 @@
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized",
     "core:window:allow-show",
+    "core:window:allow-set-title",
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-ask",

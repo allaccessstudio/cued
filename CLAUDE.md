@@ -53,6 +53,31 @@ accelerators** except keys nothing else handles (⌘Q): shortcuts are handled in
 `useKeyboardShortcuts`, and a native accelerator would fire them twice. On
 macOS the Edit menu keeps the predefined text items so ⌘C/⌘V work in fields.
 
+## Several workspaces open at once (QLab)
+
+Each open workspace is a `WorkspaceSlot` (`state/workspaces.rs`): its own
+`Workspace`, undo history, GO debounce and window (`main`, then
+`workspace-N`). Engines are shared. Rules:
+
+- **A command acts on its window's workspace**: take `window: tauri::WebviewWindow`
+  and `let slot = state.slot(&window);` — never a single "the workspace".
+  Windows that show no workspace (Preferences, Mixer…) get the **front** one
+  (focused last). Show control with no workspace of its own (OSC without a
+  prefix, MIDI, timecode, the phone remote, sync) uses `state.front()`, and
+  calls commands with `workspaces::front_window(app)`.
+- **Workspace updates go to their own window**: `emit_to_slot` /
+  `emit_to_label`, and the frontend listens with `listenHere`
+  (`lib/windowEvents.ts`) — a plain `listen()` hears every window's updates.
+- **The event loop reads machine inputs once per tick** (`gather_inputs`:
+  timecode, MIDI, engine reports, the audio-freeze edge, the action queue)
+  and ticks each workspace (`tick_workspace`). Never drain a shared queue per
+  workspace: the first one would swallow everyone's.
+- The engines hold **one** video-output layout: only `outputs_owner` pushes
+  its outputs config. Panic is machine-wide (it cuts the engines), so it stops
+  every workspace's cues; Stop All is per workspace.
+- Crash recovery: one snapshot per workspace (`recovery.cued`,
+  `recovery-N.cued`); restoring reopens each in its own window.
+
 ## Key behavioral rules
 
 - Stop on audio cue = short fade-out (default 0.5 s). Hard Stop = immediate cut.

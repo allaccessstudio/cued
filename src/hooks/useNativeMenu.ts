@@ -2,8 +2,8 @@
 // structure changes (labels, recent files), ticks / enables items in place
 // otherwise, and runs the matching action when an item is clicked.
 
-import { useEffect, useRef } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useEffect, useRef, useState } from "react";
+import { listenHere as listen } from "../lib/windowEvents";
 import { menuInstall, menuUpdate } from "../lib/commands";
 import type { NativeMenuEntry, NativeTopMenu } from "../lib/types";
 
@@ -27,13 +27,32 @@ function structure(menus: NativeTopMenu[]): string {
   return JSON.stringify(menus, (k, v) => (k === "checked" || k === "enabled" ? undefined : v));
 }
 
+/** macOS has one menu bar for every window: the window in front owns it.
+ *  Windows / Linux give each workspace window its own. */
+const SHARED_MENU_BAR = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
+
 export function useNativeMenu(menus: NativeTopMenu[], actions: Record<string, () => void>) {
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const installed = useRef<{ structure: string; flat: Flat } | null>(null);
 
+  // With a shared bar, (re)install whenever this window comes to the front:
+  // another workspace's window may have put its own menus there meanwhile.
+  const [, setFronted] = useState(0);
+  useEffect(() => {
+    if (!SHARED_MENU_BAR) return;
+    const onFocus = () => { installed.current = null; setFronted((n) => n + 1); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
   const shape = structure(menus);
   useEffect(() => {
+    if (SHARED_MENU_BAR && !document.hasFocus()) {
+      // Not in front: leave the bar to the window that is; reinstall on focus.
+      installed.current = null;
+      return;
+    }
     const flat = flatten(menus);
     const prev = installed.current;
     if (!prev || prev.structure !== shape) {
