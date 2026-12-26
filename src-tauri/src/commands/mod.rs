@@ -57,7 +57,9 @@ pub(crate) fn clear_decode_failure(cue_id: Uuid) {
     health::clear(&decode_alert_key(cue_id));
 }
 
+pub mod always_audition_cmds;
 pub mod batch_edit_cmds;
+pub mod blackout_cmds;
 pub mod cue_cmds;
 pub mod cue_list_cmds;
 pub mod device_cmds;
@@ -65,6 +67,7 @@ pub mod health_cmds;
 pub mod input_cmds;
 pub mod light_cmds;
 pub mod link_cmds;
+pub mod live_fade_cmds;
 pub mod log_cmds;
 pub mod menu_cmds;
 pub mod midi_cmds;

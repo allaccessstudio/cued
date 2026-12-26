@@ -702,6 +702,9 @@ impl AudioEngine {
     /// mis-patched cue must stay audible in a show — and a health alert tells
     /// the operator.
     pub fn play_voice_routed(&self, voice: Voice, device_id: Option<&str>) -> Result<VoiceId> {
+        if let Some(dev) = crate::engine::audition::target() {
+            return self.play_on_audition(voice, &dev, true);
+        }
         if self.routes_to_main(device_id) {
             // Routing is healthy again — retire any stale device alert so the
             // banner always matches the latest GO.
@@ -748,6 +751,9 @@ impl AudioEngine {
         voice: Voice,
         device_id: Option<&str>,
     ) -> Result<VoiceId> {
+        if let Some(dev) = crate::engine::audition::target() {
+            return self.play_on_audition(voice, &dev, false);
+        }
         if self.routes_to_main(device_id) {
             crate::health::clear("output-patch-device");
             return self.play_voice_paused(voice);
@@ -769,6 +775,33 @@ impl AudioEngine {
                 self.play_voice_paused(voice)
             }
         }
+    }
+
+    /// Always Audition: play `voice` on the audition device, on its first two
+    /// channels, and never on the show outputs — if the device can't be used
+    /// the cue stays silent rather than sound in the house.
+    fn play_on_audition(&self, mut voice: Voice, device_id: &str, start: bool) -> Result<VoiceId> {
+        if self.routes_to_main(Some(device_id)) {
+            return Err(anyhow!(
+                "Always Audition: the audition output is the main show output"
+            ));
+        }
+        // The cue's patch channels belong to the show outputs, not to the
+        // headphones: fold it onto the audition device's first pair.
+        voice.out_l = 0;
+        voice.out_r = 1;
+        voice.patched = true;
+        voice.patch_id = None;
+        voice.patch_slot = None;
+        self.submit_to_aux(voice, device_id, start)
+            .map_err(|(_, e)| {
+                crate::health::set(crate::health::HealthAlert::new(
+                    "always-audition",
+                    crate::health::HealthLevel::Warning,
+                    format!("Always Audition: the audition output can't be used ({e})"),
+                ));
+                e
+            })
     }
 
     /// Push `voice` into the aux stream for `device_id` (opening it if

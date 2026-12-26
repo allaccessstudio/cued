@@ -19,7 +19,10 @@ pub mod state;
 pub mod sync;
 
 use crate::engine::osc_query::set_osc_selection;
+use commands::always_audition_cmds::{get_always_audition, set_always_audition};
+use commands::blackout_cmds::set_desktop_blackout;
 use commands::link_cmds::open_external_url;
+use commands::live_fade_cmds::live_fade_preview;
 use commands::menu_cmds::{menu_install, menu_update};
 use commands::override_cmds::{get_overrides, set_override};
 use commands::update_cmds::{check_latest_release, download_update, install_update};
@@ -563,6 +566,10 @@ pub fn run() {
             start_sequence_recording,
             stop_sequence_recording,
             get_overrides,
+            set_desktop_blackout,
+            get_always_audition,
+            set_always_audition,
+            live_fade_preview,
             menu_install,
             menu_update,
             set_override,

@@ -3,6 +3,7 @@
 // saved — see engine/overrides.rs.
 
 import { useEffect } from "react";
+import { useAlwaysAuditionStore } from "../../stores/alwaysAuditionStore";
 import {
   OVERRIDE_HINTS,
   OVERRIDE_LABELS,
@@ -109,6 +110,34 @@ export function OverridesBanner() {
         Overridden off: {names.join(", ")}.
       </span>
       <button onClick={() => setPanelOpen(true)}>Override Controls</button>
+    </div>
+  );
+}
+
+/** While Always Audition is on: say so, and offer the way back. */
+export function AlwaysAuditionBanner() {
+  const on = useAlwaysAuditionStore((s) => s.on);
+  const error = useAlwaysAuditionStore((s) => s.error);
+  const setOn = useAlwaysAuditionStore((s) => s.set);
+  const clearError = useAlwaysAuditionStore((s) => s.clearError);
+  if (error) {
+    return (
+      <div className="cued-health" data-level="warning" role="alert">
+        <span aria-hidden style={{ flexShrink: 0, fontSize: 10 }}>⚠</span>
+        <span className="msg">Always Audition couldn't start: {error}</span>
+        <button onClick={clearError}>Dismiss</button>
+      </div>
+    );
+  }
+  if (!on) return null;
+  return (
+    <div className="cued-health" data-level="warning" role="status">
+      <span aria-hidden style={{ flexShrink: 0, fontSize: 10 }}>🎧</span>
+      <span className="msg">
+        Always Audition is on: cue sound plays on the audition output only, not the show outputs.
+        Pictures, lights and network still go out.
+      </span>
+      <button onClick={() => void setOn(false)}>Turn off</button>
     </div>
   );
 }

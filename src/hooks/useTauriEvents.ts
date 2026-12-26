@@ -1,6 +1,7 @@
 // Hook that subscribes to backend Tauri events and updates the Zustand stores.
 // Set up once at the App level.
 
+import { useAlwaysAuditionStore } from "../stores/alwaysAuditionStore";
 import { useEffect } from "react";
 import { useOverrideStore } from "../stores/overrideStore";
 import { useRecordStore } from "../stores/recordStore";
@@ -158,6 +159,12 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
           useRecordStore.getState().apply(e.payload.recording, e.payload.count);
         })
       );
+      unlisteners.push(
+        await (async () => { void useAlwaysAuditionStore.getState().load(); return listen<{ on: boolean }>("always-audition-changed", (e) => {
+          useAlwaysAuditionStore.getState().apply(e.payload.on);
+        }); })()
+      );
+
       unlisteners.push(
         await listen<OverrideState[]>("overrides-changed", (e) => {
           useOverrideStore.getState().apply(e.payload);

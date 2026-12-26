@@ -63,7 +63,9 @@ const COLOR_SWATCHES: Record<string, string> = {
  *  drowning out the text in "full row" cue colour style. */
 function hexToRgba(hex: string, alpha: number): string {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return hex;
+  // A CSS variable (theme-aware colours): mix it with transparency instead
+  // of returning it solid.
+  if (!m) return `color-mix(in srgb, ${hex} ${Math.round(alpha * 100)}%, transparent)`;
   const n = parseInt(m[1], 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }

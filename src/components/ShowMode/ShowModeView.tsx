@@ -265,17 +265,20 @@ function ShowListTabs({ onRefresh }: { onRefresh: () => void }) {
 
 export function ShowModeView({ onRefresh }: { onRefresh: () => void }) {
   const { cues, playheadCueId } = useWorkspaceStore();
+  const wentPastEnd = useWorkspaceStore((s) => s.playheadPastEnd);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const flatCues  = useMemo(() => flattenAll(cues), [cues]);
   const armedIds  = useMemo(() => computeArmedIds(cues, playheadCueId ?? null), [cues, playheadCueId]);
 
+  // Cues before the armed one count as played. With no Playhead (GO ran past
+  // the last cue) every cue has been played — unless nothing has run yet.
   const boundaryIndex = useMemo(() => {
     for (let i = 0; i < flatCues.length; i++) {
       if (armedIds.has(flatCues[i].id)) return i;
     }
-    return -1;
-  }, [flatCues, armedIds]);
+    return playheadCueId ? -1 : (wentPastEnd ? flatCues.length : -1);
+  }, [flatCues, armedIds, playheadCueId, wentPastEnd]);
 
   // Scroll armed cue into center when playhead changes.
   useEffect(() => {

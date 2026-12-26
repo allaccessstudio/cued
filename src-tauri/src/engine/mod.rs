@@ -20,6 +20,7 @@ pub mod timecode_types;
 
 pub use timecode_receiver::TcSource;
 pub use timecode_types::{CueListTcConfig, TcEvent, TcOnStop, TcPosition, TcRate, TcTrigger};
+pub mod audition;
 pub mod dmx_engine;
 pub mod dmx_sink;
 pub mod engine_traits;

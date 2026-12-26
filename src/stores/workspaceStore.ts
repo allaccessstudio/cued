@@ -40,6 +40,9 @@ interface WorkspaceState {
   setSelectedCueIds: (ids: CueId[]) => void;
   setPlayheadCueId: (id: CueId | null) => void;
   updateCueState: (cueId: CueId, state: CueSummary["state"]) => void;
+  /** GO carried the Playhead off the end of the list (so every cue has been
+   *  played). False for a list that has never run. */
+  playheadPastEnd: boolean;
   loadGeneralPrefs: () => Promise<void>;
   setGeneralPrefs: (p: GeneralPreferences) => void;
   loadDisplayPrefs: () => Promise<void>;
@@ -89,6 +92,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, _get) => ({
   selectedCueId: null,
   selectedCueIds: [],
   playheadCueId: null,
+  playheadPastEnd: false,
   workspaceInfo: null,
   validation: [],
   brokenCueIds: new Set<CueId>(),
@@ -204,3 +208,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, _get) => ({
 
   setDisplayPrefs: (p) => set({ displayPrefs: p }),
 }));
+
+// Track "past the end": the Playhead went from a cue to none.
+useWorkspaceStore.subscribe((s, prev) => {
+  if (s.playheadCueId === prev.playheadCueId) return;
+  const past = s.playheadCueId ? false : prev.playheadCueId ? true : s.playheadPastEnd;
+  if (past !== s.playheadPastEnd) useWorkspaceStore.setState({ playheadPastEnd: past });
+});
