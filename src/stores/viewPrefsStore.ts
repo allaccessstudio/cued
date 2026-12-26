@@ -31,7 +31,17 @@ interface ViewPrefs {
   setHighlightRelated: (on: boolean) => void;
   layout: Layout;
   setLayout: (layout: Layout) => void;
+  /** View → Black Out Desktop Backgrounds (per computer: it is about its screens). */
+  blackoutDesktops: boolean;
+  setBlackoutDesktops: (on: boolean) => void;
+  /** Fade cue → Live preview (QLab's "Live fade preview"). Off by default. */
+  liveFadePreview: boolean;
+  setLiveFadePreview: (on: boolean) => void;
 }
+
+const LIVE_FADE_KEY = "cued.view.liveFadePreview";
+
+const BLACKOUT_KEY = "cued.view.blackoutDesktops";
 
 export const useViewPrefsStore = create<ViewPrefs>((set) => ({
   highlightRelated: read(),
@@ -51,5 +61,27 @@ export const useViewPrefsStore = create<ViewPrefs>((set) => ({
       /* storage unavailable: lasts this session */
     }
     set({ layout });
+  },
+  blackoutDesktops: (() => {
+    try { return localStorage.getItem(BLACKOUT_KEY) === "on"; } catch { return false; }
+  })(),
+  setBlackoutDesktops: (on) => {
+    try {
+      localStorage.setItem(BLACKOUT_KEY, on ? "on" : "off");
+    } catch {
+      /* storage unavailable: lasts this session */
+    }
+    set({ blackoutDesktops: on });
+  },
+  liveFadePreview: (() => {
+    try { return localStorage.getItem(LIVE_FADE_KEY) === "on"; } catch { return false; }
+  })(),
+  setLiveFadePreview: (on) => {
+    try {
+      localStorage.setItem(LIVE_FADE_KEY, on ? "on" : "off");
+    } catch {
+      /* storage unavailable: lasts this session */
+    }
+    set({ liveFadePreview: on });
   },
 }));

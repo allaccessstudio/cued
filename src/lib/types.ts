@@ -43,8 +43,8 @@ export const CUE_TYPE_COLORS: Record<CueType, string> = {
   light:    "#fbbf24",
   mic:      "#22d3ee",          // cyan
   timecode: "#ff2d9c",          // hot pink
-  text:     "#e2e8f0",
-  memo:     "#e2e8f0",
+  text:     "var(--wc-text-secondary)", // neutral: readable on dark and light
+  memo:     "var(--wc-text-secondary)",
   camera:   "#34d399",          // emerald
   devamp:   "#facc15",          // amber — the "release the vamp" action
   // Command cues: one hue family so they read as a group in the cue list,

@@ -3,6 +3,43 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.50 (2026-12-26)
+
+### Added
+- **Window → Workspace Status**: one place that says whether the show is
+  ready to run. It lists cues with problems, each Output Patch and whether
+  its audio device is connected, each video output and whether its screen
+  is there, OSC and MIDI inputs, Override Controls that are off, Always
+  Audition, and Main / Backup sync. Click a line to go to the cue or the
+  setting. It refreshes when devices change.
+- **View → Black Out Desktop Backgrounds**: every screen except the one
+  Cued's window is on shows black, so the audience never sees a desktop,
+  icons or a notification between video cues. The black screens sit below
+  the video outputs and ignore the mouse, so Space stays GO. Remembered on
+  this computer.
+- **Live fade preview** (Fade cue → Fade → Live preview): while a target is
+  playing, it takes the level, pan and brightness you set as you change
+  them. The fade still starts from wherever the target is when you GO.
+- **Tools → Always Audition**: run the show with every cue's sound on the
+  audition output (Preferences → Audio → Audition Output), not the show
+  outputs. If the audition output can't be used the cue stays silent rather
+  than play in the house. Pictures, lights and network still go out. It is
+  always off when Cued starts, and a banner shows while it's on.
+
+### Fixed
+- **Preferences → Apply threw everything away if one part failed.** With an
+  audio device unplugged, changing the theme (or anything else) did
+  nothing. Each part now applies on its own, errors name the part, and the
+  audio device is only re-sent when it changed, so Apply no longer restarts
+  the audio engine for a theme change.
+- **Light theme with the modern layout**: the standby card stayed dark, and
+  pale cue-type icons (Text, Memo, Image, Group) were hard to see.
+- Show Mode dims played cues once the Playhead has gone past the end.
+- MIDI cues' type pill was drawn solid instead of tinted.
+
+### Changed
+- `windows-sys` 0.101 and `windows` 0.101 (Dependabot #61, #63).
+
 ## 1.5.49 (2026-12-26)
 
 ### Fixed

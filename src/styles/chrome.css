@@ -436,3 +436,34 @@ button.cued-standby-notes:hover { border-color: var(--wc-border-strong); }
 .cued-inspector-problem.broken { color: #fca5a5; background: rgba(239, 68, 68, 0.10); border-color: rgba(239, 68, 68, 0.30); }
 [data-theme="light"] .cued-inspector-problem.broken { color: #991b1b; }
 .cued-inspector-problem.inline { margin: 6px 10px 6px auto; padding: 3px 10px; align-self: center; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Window → Workspace Status */
+.cued-status { width: min(620px, calc(100vw - 32px)); max-height: 82vh; overflow-y: auto; }
+.cued-status-summary { font-weight: 600; }
+.cued-status-summary.good { color: #4ade80; }
+.cued-status-summary.warn { color: var(--wc-warn-fg); }
+.cued-status-summary.bad { color: #f87171; }
+[data-theme="light"] .cued-status-summary.good { color: #15803d; }
+[data-theme="light"] .cued-status-summary.bad { color: #b91c1c; }
+.cued-status-section { margin-top: 14px; }
+.cued-status-section h3 { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--wc-text-muted); margin: 0 0 4px; }
+.cued-status-section ul { list-style: none; margin: 0; padding: 0; }
+.cued-status-section li > button, .cued-status-section li > div {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; column-gap: 8px;
+  width: 100%; padding: 5px 8px; border: none; border-radius: 6px; background: transparent; font: inherit; text-align: left; color: inherit;
+}
+.cued-status-section li > button { cursor: pointer; }
+.cued-status-section li > button:hover, .cued-status-section li > button:focus-visible { background: var(--wc-bg-hover); outline: none; }
+.cued-status-section .what { color: var(--wc-text-bright); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cued-status-section .why { font-size: 12px; color: var(--wc-text-secondary); text-align: right; }
+.cued-status-section .why.warn { color: var(--wc-warn-fg); }
+.cued-status-section .why.error { color: #f87171; }
+[data-theme="light"] .cued-status-section .why.error { color: #b91c1c; }
+.cued-status-dot { width: 8px; height: 8px; border-radius: 50%; justify-self: center; background: #22c55e; }
+.cued-status-dot.warn { background: #f59e0b; }
+.cued-status-dot.error { background: #ef4444; }
+.cued-status-dot.off { background: var(--wc-border-strong); }
+
+/* Light theme: the cue-type colours are tuned for dark panels; pale ones
+   (Image, Group, Light) vanish on cream, so darken them a step. */
+:root[data-theme="light"] .cued-type-icon { filter: brightness(0.72) saturate(1.4); }

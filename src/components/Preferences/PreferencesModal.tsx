@@ -1284,13 +1284,22 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
       timer_margin: draftTimerMargin,
     } as DisplayPreferences;
     try {
-      await Promise.all([
-        updateMachineAudioConfig(draftMachineConfig),
+      // Each part is applied on its own: one that fails (an audio device
+      // that isn't connected) must not throw away the others — or keep the
+      // main window from picking them up. The audio device is only re-sent
+      // when it changed: re-applying it restarts the audio engine.
+      const machineChanged = JSON.stringify(draftMachineConfig) !== JSON.stringify(machineConfig);
+      const results = await Promise.allSettled([
+        machineChanged ? updateMachineAudioConfig(draftMachineConfig) : Promise.resolve(),
         updateAudioPreferences(draft.audio),
         updateGeneralPreferences(draft.general),
         setOutputScreen(draftOutputScreen),
         updateDisplayPreferences(displayPayload),
       ]);
+      const failed = results
+        .map((r, i) => (r.status === "rejected" ? `${["Audio device", "Audio", "General", "Output screen", "Display"][i]}: ${String(r.reason)}` : null))
+        .filter((m): m is string => m !== null);
+      if (failed.length) setApplyError(failed.join(" · "));
       if (standalone) {
         await emit("preferences-applied");
       } else {
@@ -1310,7 +1319,8 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
         });
       }
       setPrefs(draft);
-      setMachineConfig(draftMachineConfig);
+      // A device that failed stays "changed", so the next Apply tries it again.
+      if (results[0].status === "fulfilled") setMachineConfig(draftMachineConfig);
       setOutputScreen_(draftOutputScreen);
       setShowOutputTimer(draftShowOutputTimer);
       setTimerCountDown(draftTimerCountDown);
@@ -1323,8 +1333,10 @@ export function PreferencesModal({ onClose, standalone = false }: Props) {
       setTheme(draftTheme);
       // Stay open: the operator often iterates (backend switch → re-patch →
       // test).  Show a brief confirmation instead of closing.
-      setJustApplied(true);
-      window.setTimeout(() => setJustApplied(false), 1600);
+      if (!failed.length) {
+        setJustApplied(true);
+        window.setTimeout(() => setJustApplied(false), 1600);
+      }
     } catch (e) {
       setApplyError(String(e));
     }

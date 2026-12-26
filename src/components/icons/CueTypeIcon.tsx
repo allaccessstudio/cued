@@ -51,6 +51,7 @@ export function CueTypeIcon({ type, size = 16, color, style, title }: {
 }) {
   return (
     <svg
+      className="cued-type-icon"
       width={size}
       height={size}
       viewBox="0 0 16 16"

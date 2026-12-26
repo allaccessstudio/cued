@@ -18,7 +18,7 @@ import { TransportBar } from "./components/Transport/TransportBar";
 import { useTauriEvents } from "./hooks/useTauriEvents";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useWorkspaceStore } from "./stores/workspaceStore";
-import { openExternalUrl, openMixerWindow, addCue, goCue, workspaceHookCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, newWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery } from "./lib/commands";
+import { openExternalUrl, openMixerWindow, addCue, goCue, workspaceHookCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, newWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery, setDesktopBlackout } from "./lib/commands";
 import { AboutDialog } from "./components/About/AboutDialog";
 import { UpdateDialog } from "./components/Update/UpdateDialog";
 import { CAN_CHECK_FOR_UPDATES, useUpdateStore } from "./stores/updateStore";
@@ -26,12 +26,14 @@ import { CuedMark } from "./components/common/CuedMark";
 import { PreflightModal } from "./components/Preflight/PreflightModal";
 import { LogViewerModal } from "./components/Logs/LogViewerModal";
 import { HealthBanner } from "./components/Health/HealthBanner";
-import { OverridesBanner, OverridesPanel } from "./components/Overrides/OverridesPanel";
+import { AlwaysAuditionBanner, OverridesBanner, OverridesPanel } from "./components/Overrides/OverridesPanel";
+import { useAlwaysAuditionStore } from "./stores/alwaysAuditionStore";
 import { useOverrideStore } from "./stores/overrideStore";
 import { RecordBanner } from "./components/CueList/RecordBanner";
 import { useViewPrefsStore } from "./stores/viewPrefsStore";
 import { PanicButton, WallClock } from "./components/Header/HeaderClock";
 import { ShortcutsDialog } from "./components/Dialogs/ShortcutsDialog";
+import { WorkspaceStatusDialog } from "./components/Dialogs/WorkspaceStatusDialog";
 import { useNativeMenu } from "./hooks/useNativeMenu";
 import { clickSectionItem, useNativeMenuStore } from "./stores/nativeMenuStore";
 import type { MenuBarItem } from "./components/MenuBar/MenuBarMenu";
@@ -990,6 +992,17 @@ export default function App() {
 
   const highlightRelated = useViewPrefsStore((s) => s.highlightRelated);
   const layout = useViewPrefsStore((s) => s.layout);
+  const blackoutDesktops = useViewPrefsStore((s) => s.blackoutDesktops);
+  const alwaysAudition = useAlwaysAuditionStore((s) => s.on);
+  // Keep the black windows in step with the setting, and re-check when Cued
+  // comes back to the front (a screen plugged in, the window moved screens).
+  useEffect(() => {
+    const apply = () => { void setDesktopBlackout(blackoutDesktops).catch(console.error); };
+    apply();
+    if (!blackoutDesktops) return;
+    window.addEventListener("focus", apply);
+    return () => window.removeEventListener("focus", apply);
+  }, [blackoutDesktops]);
   const setLayout = useViewPrefsStore((s) => s.setLayout);
   const setHighlightRelated = useViewPrefsStore((s) => s.setHighlightRelated);
   const overridePanelOpen = useOverrideStore((s) => s.panelOpen);
@@ -1202,6 +1215,14 @@ export default function App() {
   const actionSection = useNativeMenuStore((s) => s.sections.Action ?? []);
   const hasSelectionForMenu = useWorkspaceStore((s) => s.selectedCueId !== null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  /** Select a cue and bring the Inspector up on it (footer, Workspace Status). */
+  const revealCue = useCallback((id: string) => {
+    const st = useWorkspaceStore.getState();
+    st.setSelectedCueIds([id]);
+    st.setSelectedCueId(id);
+    setInspectorOpen(true);
+  }, []);
   // Edit's Undo / Redo availability is asked for when the workspace changes
   // (there is no "menu opened" signal from a native menu).
   const cuesForMenu = useWorkspaceStore((s) => s.cues);
@@ -1307,6 +1328,7 @@ export default function App() {
         ...fromSection("Action", actionSection),
         sep,
         check("tools.highlightRelated", "Highlight Related Cues", highlightRelated),
+        check("tools.alwaysAudition", "Always Audition", alwaysAudition),
       ],
     },
     {
@@ -1321,6 +1343,7 @@ export default function App() {
         check("view.active", "Active Cues Strip (Classic Layout)", showActiveCues),
         check("view.search", "Search Bar", showSearchBar),
         check("view.classic", "Classic Layout", layout === "classic"),
+        check("view.blackout", "Black Out Desktop Backgrounds", blackoutDesktops),
         sep,
         item("view.playheadNext", "Move Playhead to Next Cue"),
         item("view.playheadPrev", "Move Playhead to Previous Cue"),
@@ -1339,6 +1362,7 @@ export default function App() {
         item("window.mixer", "Mixer"),
         item("window.osc", "OSC Monitor"),
         item("window.lighting", "Lighting"),
+        item("window.status", "Workspace Status"),
         check("window.overrides", "Override Controls", overridePanelOpen),
         item("window.logs", "Logs"),
         ...(IS_MAC ? [sep, { kind: "predefined" as const, name: "bring_all_to_front" as const }] : []),
@@ -1383,6 +1407,7 @@ export default function App() {
       if (id) document.dispatchEvent(new CustomEvent("cued:load-to-time", { detail: { cueId: id } }));
     },
     "tools.highlightRelated": () => setHighlightRelated(!highlightRelated),
+    "tools.alwaysAudition": () => void useAlwaysAuditionStore.getState().set(!alwaysAudition),
     "view.edit": () => setShowMode(false),
     "view.show": () => setShowMode(true),
     "view.inspector": () => setInspectorOpen((v) => !v),
@@ -1391,6 +1416,7 @@ export default function App() {
     "view.active": () => setShowActiveCues((v) => !v),
     "view.search": handleToggleSearch,
     "view.classic": () => setLayout(layout === "classic" ? "modern" : "classic"),
+    "view.blackout": () => useViewPrefsStore.getState().setBlackoutDesktops(!blackoutDesktops),
     "view.playheadNext": () => void stepPlayhead(1).then(handleRefresh),
     "view.playheadPrev": () => void stepPlayhead(-1).then(handleRefresh),
     "view.playheadToSel": () => void movePlayheadToSelection(handleRefresh),
@@ -1404,6 +1430,7 @@ export default function App() {
     "help.releases": () => void openExternalUrl("https://github.com/allaccessstudio/cued/releases"),
     "help.issue": () => void openExternalUrl("https://github.com/allaccessstudio/cued/issues/new"),
     "help.shortcuts": () => setShortcutsOpen(true),
+    "window.status": () => setStatusOpen(true),
   };
   recentFiles.forEach((p, i) => { menuActions[`recent.${i}`] = () => guardUnsaved(() => void openWorkspacePath(p)); });
   addCueItems.forEach((c) => { menuActions[`cue.${c.type}`] = () => c.onAdd(); });
@@ -1567,6 +1594,15 @@ export default function App() {
       {preflightOpen && <PreflightModal onClose={() => setPreflightOpen(false)} />}
       {logsOpen && <LogViewerModal onClose={() => setLogsOpen(false)} />}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+      {statusOpen && (
+        <WorkspaceStatusDialog
+          onClose={() => setStatusOpen(false)}
+          onRevealCue={revealCue}
+          onOpenPreferences={() => void openPreferencesWindow()}
+          onOpenOverrides={() => setOverridePanelOpen(true)}
+          onCheckWorkspace={() => setPreflightOpen(true)}
+        />
+      )}
 
       {/* Header — one row: window controls and menus, the draggable workspace
           title (flex: 1, never squeezed below 120 px so the window stays
@@ -1629,6 +1665,7 @@ export default function App() {
       {/* Runtime health banner (device/network faults) */}
       <HealthBanner />
       <OverridesBanner />
+      <AlwaysAuditionBanner />
       <RecordBanner onRefresh={handleRefresh} />
       <OverridesPanel />
 
@@ -1783,12 +1820,7 @@ export default function App() {
         inspectorOpen={inspectorOpen}
         onToggleInspector={() => setInspectorOpen((v) => !v)}
         onPreferences={() => void openPreferencesWindow()}
-        onRevealCue={(id) => {
-          const st = useWorkspaceStore.getState();
-          st.setSelectedCueIds([id]);
-          st.setSelectedCueId(id);
-          setInspectorOpen(true);
-        }}
+        onRevealCue={revealCue}
       />
     </div>
   );

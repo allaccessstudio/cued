@@ -260,7 +260,7 @@ fn set_plain_fade(
 /// The audio voices a target owns: its own (recursively, for a group) and the
 /// sound track of each of its videos.  `pictures` are its visual voices, which
 /// `all_voice_ids` also reports but which carry no sound themselves.
-fn audio_voices_of(
+pub(crate) fn audio_voices_of(
     target: &dyn crate::cue::traits::Cue,
     ctx: &CueContext,
     pictures: &[VoiceId],

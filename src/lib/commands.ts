@@ -696,3 +696,16 @@ export const openInsertEditor = (target: InsertTarget, slot: number) =>
 /** Tell the other people editing which cue is selected here (main/editor only). */
 export const collabSelect = (cueId: string | null): Promise<void> =>
   invoke("collab_select", { cueId });
+
+/** Black out every screen but the main window's (View → Black Out Desktop
+ *  Backgrounds). Returns how many screens are blacked out. */
+export const setDesktopBlackout = (enabled: boolean) => invoke<number>("set_desktop_blackout", { enabled });
+
+/** Live fade preview: give a Fade cue's playing targets its levels now.
+ *  Resolves to how many voices changed. */
+export const liveFadePreview = (cueId: string) => invoke<number>("live_fade_preview", { cueId });
+
+/** Tools → Always Audition: all cue sound on the audition output. */
+export interface AlwaysAudition { on: boolean; device_id: string | null }
+export const getAlwaysAudition = () => invoke<AlwaysAudition>("get_always_audition");
+export const setAlwaysAudition = (enabled: boolean) => invoke<AlwaysAudition>("set_always_audition", { enabled });

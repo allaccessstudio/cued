@@ -3,7 +3,8 @@
 
 import { useEffect, useState } from "react";
 import type { CueSummary, CurveGeometry, FadeCueData, FadeShapes, ScreenInfo } from "../../lib/types";
-import { listVideoScreens } from "../../lib/commands";
+import { listVideoScreens, liveFadePreview } from "../../lib/commands";
+import { useViewPrefsStore } from "../../stores/viewPrefsStore";
 import { CurveEditor } from "../Curve/CurveEditor";
 
 /** Locked S-Curve — what a fade has always done, for a cue saved before
@@ -24,16 +25,31 @@ const NO_GEOMETRY: CurveGeometry = { translation: null, scale: null, rotation_de
 
 const hintStyle = { fontSize: 11, color: "var(--wc-text-faint)", margin: "6px 0 10px", lineHeight: 1.5 } as const;
 
+/** Fields whose change a live preview should apply at once. */
+const LIVE_KEYS = ["target_volume_db", "fade_volume", "target_pan", "target_brightness_pct", "fade_opacity", "target_cue_ids"];
+
 export function FadeCueTab({
   cue,
-  onSave,
+  onSave: saveCue,
   onOpenCurveEditor,
 }: {
   cue: FadeCueData;
-  onSave: (p: Partial<FadeCueData>) => void;
+  onSave: (p: Partial<FadeCueData>) => void | Promise<void>;
   /** Opens the full-size curve editor in the dock under the cue list. */
   onOpenCurveEditor?: () => void;
 }) {
+  // Live fade preview: while a target is playing, it takes the levels being
+  // set here straight away (QLab's "Live fade preview").
+  const livePreview = useViewPrefsStore((st) => st.liveFadePreview);
+  const setLivePreview = useViewPrefsStore((st) => st.setLiveFadePreview);
+  const onSave = (p: Partial<FadeCueData>) => {
+    void Promise.resolve(saveCue(p)).then(() => {
+      if (useViewPrefsStore.getState().liveFadePreview && Object.keys(p).some((k) => LIVE_KEYS.includes(k))) {
+        liveFadePreview(cue.id).catch(console.error);
+      }
+    });
+  };
+
   const allCues = useWorkspaceStore((s) => s.cues);
   const videoOutputs = useWorkspaceStore((s) => s.videoOutputs);
   const [screens, setScreens] = useState<ScreenInfo[]>([]);
@@ -125,6 +141,14 @@ export function FadeCueTab({
       )}
 
       <Section title="Fade">
+        <ToggleRow
+          label="Live preview: playing targets take these levels as you change them"
+          checked={livePreview}
+          onToggle={(v) => {
+            setLivePreview(v);
+            if (v) liveFadePreview(cue.id).catch(console.error);
+          }}
+        />
         <Grid2>
           <MiniField label="Time (s)">
             <NumberInput
