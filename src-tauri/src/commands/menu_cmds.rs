@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use serde::Deserialize;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, Runtime, State};
 
 /// One entry of a menu, as the frontend describes it.
 #[derive(Debug, Deserialize)]
@@ -182,6 +182,7 @@ pub fn menu_install(
     }
     #[cfg(not(target_os = "macos"))]
     {
+        use tauri::Manager;
         // Only the main window gets a menu bar (not Preferences, the Mixer…).
         let main = app.get_webview_window("main").ok_or("no main window")?;
         main.set_menu(bar).map_err(|e| e.to_string())?;
