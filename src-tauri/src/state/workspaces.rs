@@ -109,8 +109,45 @@ impl Workspaces {
             .cloned()
     }
 
+    /// The workspace an OSC address names (`/workspace/{id}/…`): its unique
+    /// id, its number, or its name — QLab accepts a name or unique id there.
+    /// Names match without regard to case, a file's name with or without
+    /// `.cued`.
+    pub fn find(&self, id: &str) -> Option<Arc<WorkspaceSlot>> {
+        if let Some(s) = self.for_uid(id) {
+            return Some(s);
+        }
+        let want = id.to_lowercase();
+        self.all().into_iter().find(|s| {
+            s.workspace.lock().is_ok_and(|w| {
+                let stem = w
+                    .file_path
+                    .as_ref()
+                    .and_then(|p| p.file_stem())
+                    .map(|n| n.to_string_lossy().to_lowercase());
+                w.metadata.name.to_lowercase() == want
+                    || stem.as_deref() == Some(want.as_str())
+                    || stem.is_some_and(|n| format!("{n}.cued") == want)
+            })
+        })
+    }
+
     /// The front workspace: the one whose window was focused last (or the
     /// first one, if that window has closed).
+    /// The first open workspace (the one opened earliest that is still
+    /// open). Main/Backup sync mirrors this one, not the front one, so moving
+    /// between windows on the main machine never sends another show to the
+    /// backup.
+    pub fn primary(&self) -> Arc<WorkspaceSlot> {
+        let first = self
+            .slots
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .first()
+            .cloned();
+        first.unwrap_or_else(|| self.front())
+    }
+
     pub fn front(&self) -> Arc<WorkspaceSlot> {
         let label = self.front.lock().map(|l| l.clone()).unwrap_or_default();
         let slots = self.slots.read().unwrap_or_else(|e| e.into_inner());
@@ -191,6 +228,17 @@ pub fn front_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, Stri
         .try_state::<crate::state::AppState>()
         .ok_or("Cued is still starting")?;
     let label = state.front().label.clone();
+    app.get_webview_window(&label)
+        .ok_or_else(|| format!("the workspace window {label} is gone"))
+}
+
+/// The primary workspace's window (see [`Workspaces::primary`]).
+pub fn primary_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
+    use tauri::Manager;
+    let state = app
+        .try_state::<crate::state::AppState>()
+        .ok_or("Cued is still starting")?;
+    let label = state.workspaces.primary().label.clone();
     app.get_webview_window(&label)
         .ok_or_else(|| format!("the workspace window {label} is gone"))
 }
@@ -280,6 +328,31 @@ mod tests {
         assert_eq!(w.for_uid(&b.uid).unwrap().label, b.label);
         assert_eq!(w.for_uid("2").unwrap().label, b.label);
         assert!(w.for_uid("nope").is_none());
+    }
+
+    #[test]
+    fn finds_by_name_too() {
+        let w = Workspaces::new(Workspace::new("Main Show"));
+        let b = w.open(Workspace::new("Preshow"));
+        assert_eq!(w.find("preshow").unwrap().label, b.label);
+        assert!(w.find("Main Show").unwrap().is_main());
+        assert_eq!(w.find(&b.uid).unwrap().label, b.label);
+        assert!(w.find("nothing").is_none());
+    }
+
+    #[test]
+    fn sync_follows_the_first_workspace_not_the_front_one() {
+        let w = Workspaces::new(Workspace::new("Main Show"));
+        let b = w.open(Workspace::new("Preshow"));
+        w.focused(&b.label);
+        assert_eq!(w.front().label, b.label);
+        assert!(
+            w.primary().is_main(),
+            "focus never moves sync to another show"
+        );
+        let main = w.primary().label.clone();
+        w.close(&main);
+        assert_eq!(w.primary().label, b.label, "the next open one takes over");
     }
 
     #[test]

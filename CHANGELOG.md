@@ -3,6 +3,28 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.53 (2026-12-26)
+
+Several workspaces, stage 2.
+
+### Added
+- **Every open workspace's outputs at once**: each show's extra video outputs
+  and DMX universes are live together, and come and go as shows open and
+  close. The main output's screen and alignment still come from the first
+  open workspace with a show in it.
+- **OSC to a particular workspace** (as in QLab): `/workspace/{id}/…` where
+  `{id}` is the workspace's unique ID, its number or its name
+  (`/workspace/Preshow/go`). `/workspaces` lists the open ones. Replies carry
+  the full address asked and a `workspace_id`, as QLab's do; an unknown
+  workspace gets an error reply.
+
+### Fixed
+- **Main/Backup sync could send the wrong show**: it followed the workspace in
+  front, so clicking into a second show on the main machine would mirror that
+  show onto the backup. Sync now always mirrors the first open workspace, and
+  GO / Stop / Stop All from other workspaces are no longer sent to the backup
+  (Panic still is).
+
 ## 1.5.52 (2026-12-26)
 
 ### Added

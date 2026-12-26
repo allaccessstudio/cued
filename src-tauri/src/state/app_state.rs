@@ -99,6 +99,11 @@ impl AppState {
     pub fn front(&self) -> Arc<WorkspaceSlot> {
         self.workspaces.front()
     }
+
+    /// The workspace Main/Backup sync mirrors: the first open one.
+    pub fn primary(&self) -> Arc<WorkspaceSlot> {
+        self.workspaces.primary()
+    }
 }
 
 /// Every cue type Cued knows, registered with its factory.

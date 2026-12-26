@@ -55,10 +55,11 @@ pub fn dmx_set_outputs(
     let slot = state.slot(&window);
     {
         let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
-        ws.universe_outputs = outputs.clone();
+        ws.universe_outputs = outputs;
         ws.mark_modified();
     }
-    state.dmx_engine.set_outputs(outputs);
+    // Every open workspace's universes, this one's new ones included.
+    super::workspace_window_cmds::sync_dmx_outputs(&state);
     crate::state::workspaces::emit_to_slot(
         &app_handle,
         &slot,

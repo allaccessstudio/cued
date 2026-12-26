@@ -168,6 +168,9 @@ pub fn run() {
                         Some(slot) => {
                             crate::commands::workspace_window_cmds::stop_everything(&state, &slot);
                             crate::recovery::delete_n(slot.number);
+                            // Its DMX universes go with it (video outputs
+                            // follow on the event loop's next tick).
+                            crate::commands::workspace_window_cmds::sync_dmx_outputs(&state);
                             log::info!("[workspaces] closed workspace {}", slot.number);
                             crate::state::workspaces::announce(app);
                         }
