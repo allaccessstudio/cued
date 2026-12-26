@@ -1330,3 +1330,17 @@ export interface OverrideState {
   channel: OverrideChannel;
   enabled: boolean;
 }
+
+/** One entry of a native menu (commands/menu_cmds.rs). */
+export type NativeMenuEntry =
+  | { kind: "item"; id: string; label: string; enabled?: boolean; accelerator?: string }
+  | { kind: "check"; id: string; label: string; checked: boolean; enabled?: boolean }
+  | { kind: "separator" }
+  | { kind: "submenu"; label: string; items: NativeMenuEntry[] }
+  | { kind: "predefined"; name: "about" | "services" | "hide" | "hide_others" | "show_all" | "minimize" | "maximize" | "fullscreen" | "close_window" | "bring_all_to_front" | "undo" | "redo" | "cut" | "copy" | "paste" | "select_all" };
+
+/** A top-level menu. On macOS the first is the application menu. */
+export interface NativeTopMenu {
+  label: string;
+  items: NativeMenuEntry[];
+}

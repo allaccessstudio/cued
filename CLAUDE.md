@@ -43,6 +43,16 @@ Apple's `NSKeyedArchiver`. Keep the trademark disclaimer in About.
 
 **Workspace** (not project) · **Cue List** · **Playhead** (next GO target) · **GO** (not play) · **Pre-Wait** / **Post-Wait** (post-wait starts at the same time as the action) · **Auto-Continue** / **Auto-Follow** · **Output Patch** (not bus/output) · **Cue Number** (string — "1", "1.5", "Intro" are all valid)
 
+## Menus
+
+The menus are native (`commands/menu_cmds.rs`): the macOS menu bar, the main
+window's menu bar on Windows / Linux (the main window gets the OS frame there).
+App.tsx describes them (`useNativeMenu`); Edit and Action items come from their
+components via `MenuBarMenu` → `nativeMenuStore`. Native items carry **no
+accelerators** except keys nothing else handles (⌘Q): shortcuts are handled in
+`useKeyboardShortcuts`, and a native accelerator would fire them twice. On
+macOS the Edit menu keeps the predefined text items so ⌘C/⌘V work in fields.
+
 ## Key behavioral rules
 
 - Stop on audio cue = short fade-out (default 0.5 s). Hard Stop = immediate cut.

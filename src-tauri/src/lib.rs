@@ -20,6 +20,7 @@ pub mod sync;
 
 use crate::engine::osc_query::set_osc_selection;
 use commands::link_cmds::open_external_url;
+use commands::menu_cmds::{menu_install, menu_update};
 use commands::override_cmds::{get_overrides, set_override};
 use commands::update_cmds::{check_latest_release, download_update, install_update};
 use std::sync::Arc;
@@ -145,8 +146,20 @@ pub fn run() {
                 std::process::exit(0);
             }
         })
+        .on_menu_event(|app, event| {
+            crate::commands::menu_cmds::on_menu_event(app, event.id().as_ref());
+        })
+        .manage(crate::commands::menu_cmds::MenuRegistry::default())
         .setup(|app| {
             crate::engine::net_log::install(app.handle().clone());
+            // The menus live in the system menu bar. On macOS that is the bar at
+            // the top of the screen (the window keeps its own title strip); on
+            // Windows and Linux it sits in the window frame, so the main window
+            // gets the standard OS frame there.
+            #[cfg(not(target_os = "macos"))]
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.set_decorations(true);
+            }
             // ----------------------------------------------------------------
             // Initialise engines and managed state.
             // OutputEngine creates the persistent Win32 window + libmpv context
@@ -550,6 +563,8 @@ pub fn run() {
             start_sequence_recording,
             stop_sequence_recording,
             get_overrides,
+            menu_install,
+            menu_update,
             set_override,
             download_update,
             install_update,

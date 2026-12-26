@@ -279,6 +279,18 @@ export function TransportBar({ onRefresh, toolbar, layout = "top" }: Props) {
     return () => cancelAnimationFrame(rafId.current);
   }, []); // runs once on mount
 
+  // Window → OSC Monitor / Lighting in the system menu bar.
+  useEffect(() => {
+    const osc = () => setOscMonitorOpen((v) => !v);
+    const light = () => setLightingOpen((v) => !v);
+    document.addEventListener("cued:toggle-osc-monitor", osc);
+    document.addEventListener("cued:toggle-lighting", light);
+    return () => {
+      document.removeEventListener("cued:toggle-osc-monitor", osc);
+      document.removeEventListener("cued:toggle-lighting", light);
+    };
+  }, []);
+
   // ---- OSC activity flash ----
   useEffect(() => {
     if (oscActivityAt == null) return;
