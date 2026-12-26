@@ -1,7 +1,7 @@
 // Bottom transport bar: GO / STOP + running cue info + horizontal VU-meter + volume slider.
 
 import { useEffect, useRef, useState } from "react";
-import { go, stopAll, pauseCue, resumeCue, setMasterVolume, getPreferences, openMixerWindow, updateCue } from "../../lib/commands";
+import { go, stopAll, pauseCue, resumeCue, setMasterVolume, getPreferences, openMixerWindow, updateCue, setPlayhead } from "../../lib/commands";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { flattenCues } from "../../lib/cueTree";
 import { useTransportStore } from "../../stores/transportStore";
@@ -411,9 +411,12 @@ export function TransportBar({ onRefresh, toolbar, layout = "top" }: Props) {
               <StandbyNotes cueId={nextCue.id} notes={nextCue.notes ?? ""} onSaved={onRefresh} />
             </>
           ) : (
-            <div className="cued-sidebar-standby">
-              <span className="name faint">{cues.length === 0 ? "Add a cue to get started" : "End of the cue list"}</span>
-            </div>
+            <>
+              <div className="cued-sidebar-standby">
+                <span className="name faint">{cues.length === 0 ? "Add a cue to get started" : "End of the cue list"}</span>
+              </div>
+              {cues.length > 0 && <BackToTop onDone={onRefresh} />}
+            </>
           )}
         </section>
 
@@ -476,6 +479,7 @@ export function TransportBar({ onRefresh, toolbar, layout = "top" }: Props) {
         ) : (
           <div className="cued-standby-name">
             <span className="name faint">{cues.length === 0 ? "Add a cue to get started" : "End of the cue list"}</span>
+            {cues.length > 0 && <BackToTop onDone={onRefresh} />}
           </div>
         )}
         {runningCues.length > 0 && (
@@ -560,6 +564,24 @@ export function TransportBar({ onRefresh, toolbar, layout = "top" }: Props) {
     </div>
     {toolbar}
     </div>
+  );
+}
+
+/** At the end of the list: stand the first cue by again (or click any cue). */
+function BackToTop({ onDone }: { onDone: () => void }) {
+  return (
+    <button
+      className="cued-quick outlined"
+      style={{ marginTop: 6, height: 26, fontSize: 12 }}
+      title="Move the Playhead back to the first cue (or click any cue in the list)"
+      onClick={(e) => {
+        e.currentTarget.blur(); // Space must stay GO
+        const first = useWorkspaceStore.getState().cues[0];
+        if (first) void setPlayhead(first.id).then(onDone).catch(console.error);
+      }}
+    >
+      Back to the first cue
+    </button>
   );
 }
 

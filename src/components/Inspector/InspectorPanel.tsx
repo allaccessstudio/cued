@@ -6,8 +6,9 @@
 // type are shown.
 
 import { CUE_TYPE_COLORS } from "../../lib/types";
-import { CueTypeIcon } from "../icons/CueTypeIcon";
+import { CueTypeIcon, StatusGlyph } from "../icons/CueTypeIcon";
 import { useEffect, useState } from "react";
+import { problemText } from "../../lib/cueProblems";
 import type { ScriptCueData, AudioCueData, CameraCueData, CueSummary, CueType, DevampCueData, FadeCueData, ImageCueData, LightCueData, MemoCueData, PowerPointCueData, MicCueData, MidiCueData, MidiFileCueData, OscCueData, StopCueData, TextCueData, TimecodeCueData, VideoCueData, WaitCueData } from "../../lib/types";
 import { isCommandCueType } from "../../lib/types";
 import { getCue, updateCue, setAudioFile, setVideoFile, setImageFile, setMidiFile } from "../../lib/commands";
@@ -259,6 +260,12 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
               </button>
             ))}
           </div>
+          {problemText(selectedCue) && (
+            <span className={selectedCue.is_broken ? "cued-inspector-problem inline broken" : "cued-inspector-problem inline"} role="status">
+              <StatusGlyph state={selectedCue.is_broken ? "broken" : "warning"} />
+              <span>{problemText(selectedCue)}</span>
+            </span>
+          )}
         </div>
       ) : (
         <>
@@ -293,6 +300,13 @@ export function InspectorPanel({ selectedCue, selectedCueIds, onRefresh, onOpenE
           ))}
         </div>
         </>
+      )}
+
+      {docked !== "bottom" && problemText(selectedCue) && (
+        <div className={selectedCue.is_broken ? "cued-inspector-problem broken" : "cued-inspector-problem"} role="status">
+          <StatusGlyph state={selectedCue.is_broken ? "broken" : "warning"} />
+          <span>{problemText(selectedCue)}</span>
+        </div>
       )}
 
       {/* Tab content — docked at the bottom, sections flow into columns

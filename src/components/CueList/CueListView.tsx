@@ -240,6 +240,32 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
     });
   }
 
+  // Selecting a cue from outside the list (the footer's problems list, Find,
+  // the flagged button) must show it: open the Groups it sits in, then
+  // scroll it into view.
+  const revealedRef = useRef<string | null>(null);
+  useEffect(() => {
+    // Only when the selection changes — collapsing a Group by hand must stick.
+    if (!selectedCueId || revealedRef.current === selectedCueId) return;
+    const path: string[] = [];
+    const find = (list: CueSummary[], trail: string[]): boolean => {
+      for (const c of list) {
+        if (c.id === selectedCueId) { path.push(...trail); return true; }
+        if (c.children?.length && find(c.children, [...trail, c.id])) return true;
+      }
+      return false;
+    };
+    find(cues, []);
+    if (path.some((id) => !expandedGroupIds.has(id))) {
+      setExpandedGroupIds((prev) => new Set([...prev, ...path]));
+      return; // scrolls on the next run, once the row exists
+    }
+    revealedRef.current = selectedCueId;
+    const el = rowsScrollRef.current?.querySelector(`[data-cue-id="${selectedCueId}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCueId, expandedGroupIds]);
+
   // Flatten nested cue tree into a display list respecting expansion state.
   const flatItems = useMemo(() => {
     function flatten(

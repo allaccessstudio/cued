@@ -46,6 +46,41 @@ interface WorkspaceState {
   setDisplayPrefs: (p: DisplayPreferences) => void;
 }
 
+// State changes from `cue-state-changed`, numbered as they arrive. A refresh
+// that was asked for before a change must not undo it: right after GO the
+// frontend reloads the list, and a cue that finishes at once (an empty Group,
+// a Memo) would otherwise come back as "running" from the older snapshot and
+// stay that way.
+let stateSeq = 0;
+const stateEvents = new Map<CueId, { seq: number; state: CueSummary["state"] }>();
+
+/** Set one cue's state, wherever it sits in the tree (Group children too). */
+function withState(cues: CueSummary[], cueId: CueId, state: CueSummary["state"]): CueSummary[] {
+  let changed = false;
+  const out = cues.map((c) => {
+    if (c.id === cueId) {
+      if (c.state === state) return c;
+      changed = true;
+      return { ...c, state };
+    }
+    if (c.children?.length) {
+      const kids = withState(c.children, cueId, state);
+      if (kids !== c.children) { changed = true; return { ...c, children: kids }; }
+    }
+    return c;
+  });
+  return changed ? out : cues;
+}
+
+/** Re-apply state changes that arrived after a snapshot was asked for. */
+function applyNewerStates(cues: CueSummary[], since: number): CueSummary[] {
+  let out = cues;
+  for (const [id, ev] of stateEvents) {
+    if (ev.seq > since) out = withState(out, id, ev.state);
+  }
+  return out;
+}
+
 export const useWorkspaceStore = create<WorkspaceState>((set, _get) => ({
   cues: [],
   cueLists: [],
@@ -64,7 +99,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, _get) => ({
 
   refreshCues: async () => {
     try {
-      const cues = await getAllCues();
+      const since = stateSeq;
+      const cues = applyNewerStates(await getAllCues(), since);
       const playheadCueId = await getPlayhead();
       const flaggedIds = new Set(await listFlaggedCues().catch(() => [] as string[]));
       // Reuse unchanged cue objects so only changed rows re-render.
@@ -137,9 +173,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, _get) => ({
   setPlayheadCueId: (id) => set({ playheadCueId: id }),
 
   updateCueState: (cueId, state) => {
-    set((prev) => ({
-      cues: prev.cues.map((c) => (c.id === cueId ? { ...c, state } : c)),
-    }));
+    stateEvents.set(cueId, { seq: ++stateSeq, state });
+    // Keep the map small: only changes newer than any refresh in flight matter.
+    if (stateEvents.size > 512) {
+      const cutoff = stateSeq - 256;
+      for (const [id, ev] of stateEvents) if (ev.seq < cutoff) stateEvents.delete(id);
+    }
+    set((prev) => ({ cues: withState(prev.cues, cueId, state) }));
   },
 
   loadGeneralPrefs: async () => {

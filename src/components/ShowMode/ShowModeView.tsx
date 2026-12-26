@@ -3,7 +3,7 @@
 import { useEffect, useRef, useMemo } from "react";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useTimingStore } from "../../stores/timingStore";
-import { setActiveCueList } from "../../lib/commands";
+import { setActiveCueList, setPlayhead } from "../../lib/commands";
 import type { CueSummary } from "../../lib/types";
 
 // ---------------------------------------------------------------------------
@@ -19,7 +19,10 @@ function flattenAll(cues: CueSummary[]): CueSummary[] {
   const out: CueSummary[] = [];
   for (const c of cues) {
     if (c.cue_type === "group") {
+      // A group shows as its children — or as itself when it has none, so it
+      // is still there to click (and its problem still shows).
       if (c.children?.length) out.push(...flattenAll(c.children));
+      else out.push(c);
     } else {
       out.push(c);
     }
@@ -46,6 +49,9 @@ function computeArmedIds(cues: CueSummary[], playheadId: string | null): Set<str
           // Every child fires together — arm them all.
           if (atPlayhead || running) for (const child of cue.children ?? []) result.add(child.id);
         }
+        // A group with nothing to arm inside (empty, or Start Random) shows
+        // as armed itself — it is what the next GO fires.
+        if (atPlayhead && !(cue.children ?? []).some((k) => result.has(k.id))) result.add(cue.id);
         if (cue.children?.length) walk(cue.children);
       } else if (atPlayhead) {
         result.add(cue.id);
@@ -64,9 +70,11 @@ interface CardProps {
   cue: CueSummary;
   isArmed: boolean;
   isCompleted: boolean;
+  /** Click: stand this cue by (move the Playhead to it), as in QLab. */
+  onStandBy: () => void;
 }
 
-function ShowCard({ cue, isArmed, isCompleted }: CardProps) {
+function ShowCard({ cue, isArmed, isCompleted, onStandBy }: CardProps) {
   const timing    = useTimingStore((s) => s.timings[cue.id]);
   const isRunning = cue.state === "running";
   const isPaused  = cue.state === "paused";
@@ -99,6 +107,12 @@ function ShowCard({ cue, isArmed, isCompleted }: CardProps) {
     statusColor = "#22d3ee";
     borderColor = "#06b6d4";
     bgTint      = "rgba(6, 182, 212, 0.06)";
+  } else if (cue.is_broken || cue.is_warning) {
+    statusLabel = cue.is_broken ? "Can't play" : (cue.warning_message ?? "Warning");
+    statusColor = cue.is_broken ? "#f87171" : "#fbbf24";
+    borderColor = "var(--wc-border)";
+    bgTint      = "transparent";
+    opacity     = isCompleted ? 0.6 : 1;
   } else if (isCompleted) {
     statusLabel = "Completed";
     statusColor = "var(--wc-text-faint)";
@@ -122,8 +136,11 @@ function ShowCard({ cue, isArmed, isCompleted }: CardProps) {
       data-cue-id={cue.id}
       data-armed={isArmed ? "true" : undefined}
       data-running={isRunning ? "true" : undefined}
+      onClick={onStandBy}
+      title={isArmed ? "Standing by — press GO" : "Click to stand by this cue (moves the Playhead here)"}
       style={{
         position: "relative",
+        cursor: "pointer",
         border: `1px solid ${borderColor}`,
         borderRadius: 8,
         padding: "10px 16px",
@@ -296,6 +313,9 @@ export function ShowModeView({ onRefresh }: { onRefresh: () => void }) {
             cue={cue}
             isArmed={isArmed}
             isCompleted={isCompleted}
+            onStandBy={() => {
+              void setPlayhead(cue.id).then(onRefresh).catch(console.error);
+            }}
           />
         );
       })}
