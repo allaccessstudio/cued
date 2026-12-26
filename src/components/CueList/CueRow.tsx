@@ -1,6 +1,7 @@
 // A single row in the cue list table.
 
 import { memo, useState } from "react";
+import { MiniWaveform } from "./MiniWaveform";
 import { namesOnCue, peerColor, usePresenceStore } from "../../stores/presenceStore";
 import { cueTimeline, timelinePosition } from "../../lib/timeline";
 import { PlayheadIndicator } from "./PlayheadIndicator";
@@ -456,6 +457,21 @@ function CueRowImpl({
             style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", height: "100%", paddingRight: 8, cursor: "text", color: "var(--wc-text-secondary)", fontSize: 12 }}
           >
             {cue.post_wait_ms ? `${(cue.post_wait_ms / 1000).toFixed(1)}s` : ""}
+          </div>
+        );
+
+      case "waveform":
+        if (cue.cue_type !== "audio" || !cue.file_path || cue.is_broken) return <span />;
+        return (
+          <div style={{ display: "flex", alignItems: "center", height: "100%", padding: "0 6px" }}>
+            <MiniWaveform
+              cueId={cue.id}
+              filePath={cue.file_path}
+              durationMs={cue.file_duration_ms}
+              isLoading={cue.is_loading}
+              isRunning={isRunning}
+              color={isDisabled ? "var(--wc-text-faint)" : CUE_TYPE_COLORS.audio}
+            />
           </div>
         );
 

@@ -3,6 +3,27 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.47 (2026-12-26)
+
+### Added
+- **Waveform column** in the cue list: every Audio Cue with a file shows its
+  waveform, drawn from the real audio as soon as the file is decoded — when
+  you add a file, change it, or open a workspace. While the cue plays, the
+  part already heard is drawn brighter. Missing files show nothing. The
+  column sits next to Name (right-click the header to hide it).
+- OSC `/cue/{n}/fileTarget` (QLab): read a media cue's file, or send a path
+  to point Audio, Video, Image and MIDI File cues at another file (needs
+  "Allow editing" in OSC preferences).
+- OSC reads: `percentActionElapsed`, `cueTargetNumber`, `hasFileTargets`,
+  `hasCueTargets` and `flagged`.
+
+### Fixed
+- **File → Open Recent** replaced the open show without asking to save
+  unsaved changes (and skipped the "before workspace closes" cue).
+- OSC `isBroken` always answered false; it now reports a missing file.
+- OSC cue dictionaries (`/cueLists`, `children`) always said
+  `flagged: false`.
+
 ## 1.5.46 (2026-12-26)
 
 ### Changed — a modern main window

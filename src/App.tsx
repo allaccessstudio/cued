@@ -1562,7 +1562,7 @@ export default function App() {
           onPreferences={() => void openPreferencesWindow()}
           onAbout={() => setShowAbout(true)}
           recentFiles={recentFiles}
-          onOpenRecent={(p) => void openWorkspacePath(p)}
+          onOpenRecent={(p) => guardUnsaved(() => void openWorkspacePath(p))}
         />
         <EditMenu onRefresh={handleRefresh} />
         <ViewMenu

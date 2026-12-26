@@ -403,3 +403,5 @@ button.cued-standby-notes:hover { border-color: var(--wc-border-strong); }
    pill whatever the row height. */
 .cued-cell { display: flex; align-items: center; }
 .cued-cell > * { flex: 1 1 auto; min-width: 0; }
+.cued-mini-wave { width: 100%; height: 22px; display: block; }
+.cued-mini-wave-empty { height: 22px; font-size: 11px; color: var(--wc-text-faint); display: flex; align-items: center; }

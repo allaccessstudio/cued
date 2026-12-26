@@ -59,6 +59,7 @@ pub fn is_cue_property(property: &str) -> bool {
             | "number"
             | "displayName"
             | "notes"
+            | "fileTarget"
             | "uniqueID"
             | "type"
             | "colorName"
@@ -66,6 +67,11 @@ pub fn is_cue_property(property: &str) -> bool {
             | "isRunning"
             | "isPaused"
             | "isBroken"
+            | "percentActionElapsed"
+            | "flagged"
+            | "cueTargetNumber"
+            | "hasFileTargets"
+            | "hasCueTargets"
             | "preWait"
             | "postWait"
             | "duration"
@@ -134,13 +140,49 @@ pub fn cue_property(cue: &dyn Cue, property: &str) -> QueryResult {
         "number" => json!(cue.number().unwrap_or("")),
         "displayName" => json!(display_name(cue)),
         "notes" => json!(cue.notes()),
+        // The media file (Audio, Video, Image, MIDI File); "" when none.
+        "fileTarget" => json!(cue
+            .serialize()
+            .get("file_path")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")),
         "uniqueID" => json!(cue.id().to_string()),
         "type" => json!(cue.cue_type().to_string()),
         "colorName" => serde_json::to_value(cue.color()).unwrap_or(json!("none")),
         "armed" => json!(!cue.is_disabled()),
         "isRunning" => json!(cue.is_running()),
         "isPaused" => json!(cue.is_paused()),
-        "isBroken" => json!(false),
+        // A media cue whose file is gone (same test as the list's red cue).
+        "isBroken" => json!(cue
+            .media_file_path()
+            .is_some_and(|p| !p.as_os_str().is_empty() && p.is_absolute() && !p.exists())),
+        "percentActionElapsed" => {
+            let total = cue
+                .duration()
+                .or_else(|| cue.file_duration())
+                .map(secs)
+                .unwrap_or(0.0);
+            json!(if total > 0.0 {
+                (secs(cue.action_elapsed()) / total).clamp(0.0, 1.0)
+            } else {
+                0.0
+            })
+        }
+        "cueTargetNumber" => json!(cue
+            .serialize()
+            .get("target_cue_numbers")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|v| v.as_str())
+            .unwrap_or("")),
+        "hasFileTargets" => json!(matches!(
+            cue.cue_type(),
+            crate::cue::types::CueType::Audio
+                | crate::cue::types::CueType::Video
+                | crate::cue::types::CueType::Image
+                | crate::cue::types::CueType::MidiFile
+        )),
+        "hasCueTargets" => json!(cue.serialize().get("target_cue_numbers").is_some()),
         "preWait" => json!(secs(cue.pre_wait())),
         "postWait" => json!(secs(cue.post_wait())),
         "duration" | "currentDuration" => json!(cue
@@ -155,6 +197,8 @@ pub fn cue_property(cue: &dyn Cue, property: &str) -> QueryResult {
             ContinueMode::AutoContinue => 1,
             ContinueMode::AutoFollow => 2,
         }),
+        // Answered from the cue list in `cue_query` (flags aren't on the cue).
+        "flagged" => json!(false),
         "pathLoop" => path_flag(cue, "loop_path").ok_or(NotFound)?,
         "pathSmooth" => path_flag(cue, "smooth").ok_or(NotFound)?,
         "children" => Value::Array(
@@ -183,16 +227,62 @@ fn all_cues(list: &CueList) -> Vec<&dyn Cue> {
     out
 }
 
+/// Set `"flagged": true` on every cue dictionary in `v` whose cue is flagged.
+fn mark_flagged(v: &mut Value, flagged: &std::collections::HashSet<crate::cue::types::CueId>) {
+    match v {
+        Value::Array(items) => items.iter_mut().for_each(|i| mark_flagged(i, flagged)),
+        Value::Object(map) => {
+            let is_flagged = map
+                .get("uniqueID")
+                .and_then(|id| id.as_str())
+                .and_then(|id| id.parse().ok())
+                .is_some_and(|id| flagged.contains(&id));
+            if is_flagged && map.contains_key("flagged") {
+                map.insert("flagged".into(), json!(true));
+            }
+            if let Some(kids) = map.get_mut("cues") {
+                mark_flagged(kids, flagged);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Answer `/cue/{who}/{property}` from the active list.
 pub fn cue_query(ws: &Workspace, who: &str, property: &str) -> QueryResult {
     let list = ws.active_cue_list().ok_or(NotFound)?;
     let cues = all_cues(list);
+    // Flags live on the cue list, not the cue: answer `flagged` and fill
+    // the `flagged` field of cue dictionaries (children) from it.
+    let prop = |c: &dyn Cue| -> QueryResult {
+        if property == "flagged" {
+            return Ok(json!(list.flagged.contains(&c.id())));
+        }
+        // Targets are kept by id (numbers are optional): look the number up.
+        if property == "cueTargetNumber" {
+            let v = c.serialize();
+            let by_id = v
+                .get("target_cue_ids")
+                .and_then(|a| a.as_array())
+                .and_then(|a| a.first())
+                .and_then(|id| id.as_str())
+                .and_then(|id| id.parse().ok())
+                .and_then(|id| list.get_recursive(&id))
+                .and_then(|t| t.number().map(str::to_string));
+            if let Some(n) = by_id {
+                return Ok(json!(n));
+            }
+        }
+        let mut v = cue_property(c, property)?;
+        mark_flagged(&mut v, &list.flagged);
+        Ok(v)
+    };
     match who {
         "active" => {
             let vals: Result<Vec<Value>, NotFound> = cues
                 .iter()
                 .filter(|c| c.is_running() || c.is_paused())
-                .map(|c| cue_property(*c, property))
+                .map(|c| prop(*c))
                 .collect();
             Ok(Value::Array(vals?))
         }
@@ -206,10 +296,10 @@ pub fn cue_query(ws: &Workspace, who: &str, property: &str) -> QueryResult {
                 .collect();
             match picked.as_slice() {
                 [] => Err(NotFound),
-                [one] => cue_property(*one, property),
+                [one] => prop(*one),
                 many => Ok(Value::Array(
                     many.iter()
-                        .map(|c| cue_property(*c, property))
+                        .map(|c| prop(*c))
                         .collect::<Result<Vec<_>, _>>()?,
                 )),
             }
@@ -217,14 +307,14 @@ pub fn cue_query(ws: &Workspace, who: &str, property: &str) -> QueryResult {
         "playhead" | "playbackPosition" => {
             let id = list.playhead_cue_id.ok_or(NotFound)?;
             let cue = cues.iter().find(|c| c.id() == id).ok_or(NotFound)?;
-            cue_property(*cue, property)
+            prop(*cue)
         }
         n => {
             let cue = cues
                 .iter()
                 .find(|c| c.number() == Some(n))
                 .ok_or(NotFound)?;
-            cue_property(*cue, property)
+            prop(*cue)
         }
     }
 }
@@ -236,13 +326,16 @@ pub fn workspace_query(ws: &Workspace, addr: &str) -> QueryResult {
             ws.cue_lists
                 .iter()
                 .map(|l| {
+                    let mut cues =
+                        Value::Array(l.cues.iter().map(|c| cue_summary(c.as_ref())).collect());
+                    mark_flagged(&mut cues, &l.flagged);
                     json!({
                         "uniqueID": l.id.to_string(),
                         "number": "",
                         "name": l.name,
                         "listName": l.name,
                         "type": "cue_list",
-                        "cues": l.cues.iter().map(|c| cue_summary(c.as_ref())).collect::<Vec<_>>(),
+                        "cues": cues,
                     })
                 })
                 .collect(),
@@ -332,6 +425,25 @@ mod tests {
     }
 
     #[test]
+    fn flags_and_missing_files_are_reported() {
+        let mut ws = ws_with(vec![memo("1", "A"), memo("2", "B")]);
+        let two = ws.active_cue_list().unwrap().cues[1].id();
+        ws.active_cue_list_mut().unwrap().flagged.insert(two);
+        assert_eq!(cue_query(&ws, "2", "flagged"), Ok(json!(true)));
+        assert_eq!(cue_query(&ws, "1", "flagged"), Ok(json!(false)));
+        let lists = workspace_query(&ws, "/cueLists").unwrap();
+        assert_eq!(lists[0]["cues"][0]["flagged"], false);
+        assert_eq!(lists[0]["cues"][1]["flagged"], true);
+        assert_eq!(
+            cue_query(&ws, "1", "isBroken"),
+            Ok(json!(false)),
+            "no file, not broken"
+        );
+        assert_eq!(cue_query(&ws, "1", "hasFileTargets"), Ok(json!(false)));
+        assert_eq!(cue_query(&ws, "1", "percentActionElapsed"), Ok(json!(0.0)));
+    }
+
+    #[test]
     fn cue_lists_are_shallow_dictionaries() {
         let ws = ws_with(vec![memo("1", "A")]);
         let lists = workspace_query(&ws, "/cueLists").unwrap();
@@ -342,6 +454,7 @@ mod tests {
         assert!(cue["uniqueID"].as_str().unwrap().len() > 30);
         assert_eq!(workspace_query(&ws, "/runningCues"), Ok(json!([])));
         assert!(is_cue_property("name") && !is_cue_property("start"));
+        assert!(is_cue_property("fileTarget") && is_cue_property("percentActionElapsed"));
     }
 
     #[test]

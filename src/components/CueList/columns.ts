@@ -5,6 +5,7 @@ export type ColumnId =
   | "led"
   | "number"
   | "name"
+  | "waveform"
   | "notes"
   | "target"
   | "output"
@@ -35,6 +36,7 @@ export const DEFAULT_COLUMNS: ColumnDef[] = [
   { id: "type",      label: "",        defaultWidth: 30,  minWidth: 26, fixed: false, resizable: false },
   { id: "number",    label: "#",       defaultWidth: 60,  minWidth: 36, fixed: false, resizable: true  },
   { id: "name",      label: "Name",    defaultWidth: 280, minWidth: 80, fixed: true,  resizable: true  },
+  { id: "waveform",  label: "Waveform", defaultWidth: 120, minWidth: 60, fixed: false, resizable: true },
   { id: "notes",     label: "Notes",   defaultWidth: 220, minWidth: 60, fixed: false, resizable: true  },
   { id: "target",    label: "Target",  defaultWidth: 180, minWidth: 80, fixed: false, resizable: true  },
   { id: "output",    label: "Output",  defaultWidth: 90,  minWidth: 50, fixed: false, resizable: true  },
@@ -79,7 +81,13 @@ export function loadColumnConfig(): ColumnConfig {
       DEFAULT_ORDER.includes(id as ColumnId),
     ) as ColumnId[];
     const missing = DEFAULT_ORDER.filter((id) => !savedOrder.includes(id));
-    const order: ColumnId[] = [...savedOrder, ...missing];
+    // A new Waveform column goes next to Name, not at the far right.
+    const order: ColumnId[] = [...savedOrder];
+    for (const id of missing) {
+      const after = id === "waveform" ? order.indexOf("name") : -1;
+      if (after >= 0) order.splice(after + 1, 0, id);
+      else order.push(id);
+    }
 
     // Ensure "led" always sits right after "playhead" (migration for older configs).
     const phPos = order.indexOf("playhead");
