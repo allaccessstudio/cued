@@ -33,6 +33,9 @@ li .n{color:var(--dim);font-variant-numeric:tabular-nums}
 #login input{width:100%;height:48px;font-size:18px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);margin:12px 0}
 #login button{width:100%;height:48px;border:0;border-radius:10px;background:var(--go);color:#fff;font-size:17px}
 #msg{color:#ff8787;min-height:1.4em;font-size:14px}
+#wss{display:none;gap:6px;overflow-x:auto;margin-bottom:8px}
+#wss button{flex:none;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:14px}
+#wss button[aria-pressed="true"]{background:#2f3b4d;border-color:#5b7db1;font-weight:600}
 #lists{display:none;gap:6px;overflow-x:auto;margin-bottom:10px}
 #lists button{flex:none;height:40px;padding:0 14px;border:1px solid var(--line);border-radius:20px;background:var(--panel);color:var(--text);font-size:15px}
 #lists button[aria-pressed="true"]{background:#2f3b4d;border-color:#5b7db1;font-weight:600}
@@ -46,6 +49,7 @@ li .n{color:var(--dim);font-variant-numeric:tabular-nums}
 </div>
 <main id="app" hidden>
   <header><span><b id="ws"></b> <span id="ln"></span></span><span id="conn">Connected</span></header>
+  <nav id="wss" aria-label="Workspaces"></nav>
   <nav id="lists" aria-label="Cue lists"></nav>
   <div id="follow">This machine is a backup following its main — GO here does nothing.</div>
   <section id="standby" aria-live="polite"><small>Standing by</small><div id="sbname">—</div><div id="sbnotes"></div></section>
@@ -58,23 +62,48 @@ li .n{color:var(--dim);font-variant-numeric:tabular-nums}
 </main>
 <script>
 "use strict";
-let pass = "";
-try { pass = sessionStorage.getItem("cued-pass") || ""; } catch (e) {}
+let pass = "", wsPick = "";
+try { pass = sessionStorage.getItem("cued-pass") || ""; wsPick = sessionStorage.getItem("cued-ws") || ""; } catch (e) {}
+function pickWs(id) {
+  wsPick = id;
+  try { sessionStorage.setItem("cued-ws", id); } catch (e) {}
+  clearTimeout(timer); poll();
+}
 const $ = (id) => document.getElementById(id);
 async function api(path, body) {
   const r = await fetch("/api/" + path, {
     method: body === undefined ? "GET" : "POST",
-    headers: { "X-Cued-Passcode": pass, "Content-Type": "application/json" },
+    headers: { "X-Cued-Passcode": pass, "X-Cued-Workspace": wsPick, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status, closed: !!j.workspace_closed });
   return j;
 }
 function render(s) {
   $("ws").textContent = s.workspace || "";
   $("ln").textContent = s.list ? "· " + s.list : "";
   $("follow").style.display = s.following_main ? "block" : "none";
+  // Several shows open: pick the one this phone runs ("In front" follows
+  // whichever window was used last on the computer).
+  const wss = s.workspaces || [], wnav = $("wss");
+  wnav.style.display = wss.length > 1 ? "flex" : "none";
+  const wkey = wss.map((w) => w.id + w.name + w.front).join() + "|" + wsPick;
+  if (wnav.dataset.key !== wkey) {
+    wnav.dataset.key = wkey;
+    const front = wss.find((w) => w.front);
+    const btn = (label, id) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.setAttribute("aria-pressed", wsPick === id ? "true" : "false");
+      b.onclick = () => { if (wsPick !== id) pickWs(id); };
+      return b;
+    };
+    wnav.replaceChildren(
+      btn("In front" + (front && front.name ? ": " + front.name : ""), ""),
+      ...wss.map((w) => btn(w.name || "(untitled)", w.id)),
+    );
+  }
   const lists = s.lists || [], nav = $("lists");
   nav.style.display = lists.length > 1 ? "flex" : "none";
   const key = lists.map((l) => l.id + l.name + l.active).join();
@@ -109,13 +138,14 @@ async function poll() {
   try { render(await api("state")); $("conn").textContent = "Connected"; }
   catch (e) {
     if (e.status === 401 || e.status === 429) return logout(e.message);
+    if (e.closed) { pickWs(""); $("conn").textContent = "That workspace was closed — now following the one in front"; return; }
     $("conn").textContent = "Reconnecting…";
   }
   timer = setTimeout(poll, 600);
 }
 async function act(a, body) {
   try { await api(a, body || {}); clearTimeout(timer); poll(); }
-  catch (e) { $("conn").textContent = e.message; }
+  catch (e) { $("conn").textContent = e.message; if (e.closed) pickWs(""); }
 }
 function logout(m) {
   clearTimeout(timer); $("app").hidden = true; $("login").hidden = false; $("msg").textContent = m || "";

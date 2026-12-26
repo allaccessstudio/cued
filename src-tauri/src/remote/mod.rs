@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ use tauri::Manager;
 
 use crate::cue::types::CueState;
 use crate::state::app_state::AppState;
+use crate::state::WorkspaceSlot;
 
 /// Default port of the remote page.
 pub const DEFAULT_PORT: u16 = 53200;
@@ -213,9 +215,27 @@ fn handle(
     }
     LOCKOUT_TABLE.succeed(ip);
 
+    // The workspace this phone controls: the one it picked, or the front one.
+    let picked = req
+        .headers
+        .get("x-cued-workspace")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let Some(slot) = pick_workspace(app, &picked) else {
+        // Never fall back to another show: a GO meant for a closed workspace
+        // must not fire someone else's cue.
+        return respond(
+            &mut w,
+            "409 Conflict",
+            "application/json",
+            br#"{"error":"that workspace was closed","workspace_closed":true}"#,
+        );
+    };
     let result: Result<serde_json::Value, String> = match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/api/state") => Ok(state_json(app)),
-        ("POST", path) => act(app, path, &req.body).map(|()| serde_json::json!({ "ok": true })),
+        ("GET", "/api/state") => Ok(state_json(app, &slot, !picked.is_empty())),
+        ("POST", path) => {
+            act(app, &slot, path, &req.body).map(|()| serde_json::json!({ "ok": true }))
+        }
         _ => Err("unknown request".into()),
     };
     match result {
@@ -242,12 +262,43 @@ fn state_name(s: CueState) -> &'static str {
     }
 }
 
-/// Snapshot for the page: standby cue, running cues, the active list.
-pub fn state_json(app: &tauri::AppHandle) -> serde_json::Value {
+/// The workspace a request is for: `picked` (its OSC unique ID) when the
+/// phone chose one, else the front one. `None`: the chosen one is closed.
+fn pick_workspace(app: &tauri::AppHandle, picked: &str) -> Option<Arc<WorkspaceSlot>> {
+    let state = app.try_state::<AppState>()?;
+    if picked.is_empty() {
+        Some(state.front())
+    } else {
+        state.workspaces.for_uid(picked)
+    }
+}
+
+/// The window of workspace `slot`, to call commands with.
+fn window_of(app: &tauri::AppHandle, slot: &WorkspaceSlot) -> Result<tauri::WebviewWindow, String> {
+    app.get_webview_window(&slot.label)
+        .ok_or_else(|| "that workspace was closed".to_string())
+}
+
+/// Snapshot for the page: the open workspaces, and in `slot` the standby
+/// cue, running cues and the active list. `pinned`: the phone chose `slot`.
+pub fn state_json(app: &tauri::AppHandle, slot: &WorkspaceSlot, pinned: bool) -> serde_json::Value {
     let Some(state) = app.try_state::<AppState>() else {
         return serde_json::json!({});
     };
-    let slot = state.front();
+    let front = state.front().label.clone();
+    let workspaces: Vec<serde_json::Value> = state
+        .workspaces
+        .all()
+        .iter()
+        .map(|s| {
+            let name = s
+                .workspace
+                .try_lock()
+                .map(|w| w.metadata.name.clone())
+                .unwrap_or_default();
+            serde_json::json!({ "id": s.uid, "name": name, "front": s.label == front })
+        })
+        .collect();
     let Ok(ws) = slot.workspace.lock() else {
         return serde_json::json!({});
     };
@@ -277,6 +328,9 @@ pub fn state_json(app: &tauri::AppHandle) -> serde_json::Value {
         .collect();
     serde_json::json!({
         "workspace": ws.metadata.name,
+        "workspace_id": slot.uid,
+        "pinned": pinned,
+        "workspaces": workspaces,
         "list": list.name,
         "lists": lists,
         "standby": standby,
@@ -285,33 +339,21 @@ pub fn state_json(app: &tauri::AppHandle) -> serde_json::Value {
     })
 }
 
-fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
+fn act(app: &tauri::AppHandle, slot: &WorkspaceSlot, path: &str, body: &str) -> Result<(), String> {
     use crate::commands::{cue_cmds, transport_cmds};
     let st = || app.state::<AppState>();
+    let win = || window_of(app, slot);
     match path {
-        "/api/go" => transport_cmds::go(
-            st(),
-            app.clone(),
-            crate::state::workspaces::front_window(app)?,
-        ),
-        "/api/stop" => transport_cmds::stop_all(
-            app.clone(),
-            st(),
-            crate::state::workspaces::front_window(app)?,
-        ),
-        "/api/panic" => transport_cmds::hard_stop_all(
-            app.clone(),
-            st(),
-            crate::state::workspaces::front_window(app)?,
-        ),
+        "/api/go" => transport_cmds::go(st(), app.clone(), win()?),
+        "/api/stop" => transport_cmds::stop_all(app.clone(), st(), win()?),
+        "/api/panic" => transport_cmds::hard_stop_all(app.clone(), st(), win()?),
         "/api/pause" | "/api/resume" => {
             let want = if path == "/api/pause" {
                 CueState::Running
             } else {
                 CueState::Paused
             };
-            let ids: Vec<String> = st()
-                .front()
+            let ids: Vec<String> = slot
                 .workspace
                 .lock()
                 .map_err(|e| e.to_string())?
@@ -326,19 +368,9 @@ fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
                 .unwrap_or_default();
             for id in ids {
                 if path == "/api/pause" {
-                    transport_cmds::pause_cue(
-                        id,
-                        app.clone(),
-                        st(),
-                        crate::state::workspaces::front_window(app)?,
-                    )?;
+                    transport_cmds::pause_cue(id, app.clone(), st(), win()?)?;
                 } else {
-                    transport_cmds::resume_cue(
-                        id,
-                        app.clone(),
-                        st(),
-                        crate::state::workspaces::front_window(app)?,
-                    )?;
+                    transport_cmds::resume_cue(id, app.clone(), st(), win()?)?;
                 }
             }
             Ok(())
@@ -346,12 +378,7 @@ fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
         "/api/playhead" => {
             let v: serde_json::Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
             let id = v.get("cue_id").and_then(|x| x.as_str()).map(str::to_string);
-            cue_cmds::set_playhead(
-                id,
-                st(),
-                app.clone(),
-                crate::state::workspaces::front_window(app)?,
-            )
+            cue_cmds::set_playhead(id, st(), app.clone(), win()?)
         }
         "/api/list" => {
             let v: serde_json::Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
@@ -360,12 +387,7 @@ fn act(app: &tauri::AppHandle, path: &str, body: &str) -> Result<(), String> {
                 .and_then(|x| x.as_str())
                 .ok_or("list_id missing")?
                 .to_string();
-            crate::commands::cue_list_cmds::set_active_cue_list(
-                st(),
-                app.clone(),
-                id,
-                crate::state::workspaces::front_window(app)?,
-            )
+            crate::commands::cue_list_cmds::set_active_cue_list(st(), app.clone(), id, win()?)
         }
         _ => Err("unknown action".into()),
     }
