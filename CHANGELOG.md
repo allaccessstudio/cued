@@ -3,6 +3,28 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.49 (2026-12-26)
+
+### Fixed
+- **"1 problem" now says what the problem is.** Clicking it lists each cue
+  that needs attention with the reason ("Group is empty", "Media file
+  missing: intro.wav"); click one to select it. It opens any collapsed
+  Group it sits in, scrolls to it and shows the Inspector. The flagged
+  button does the same.
+- The Inspector shows the selected cue's problem.
+- **Show Mode: click any cue to stand it by**, including ones already
+  played, then GO again. ↑ / ↓ move the Playhead there too.
+- Show Mode lists empty Groups (they were left out) and writes each cue's
+  problem on its card.
+- **Back to the first cue** in the standby panel once the Playhead has
+  passed the end of the list.
+- A cue that finished straight after GO (an empty Group, for example) could
+  stay "Running" for good, with a Stop button in Active cues. The reload
+  after GO overwrote the newer "finished" state; it no longer does, and
+  state changes now also reach cues inside Groups.
+- ⌘↑ from the end of the list went to the first cue; it now goes to the
+  last. Moving the Playhead also works when it sits inside a Group.
+
 ## 1.5.48 (2026-12-26)
 
 ### Changed
