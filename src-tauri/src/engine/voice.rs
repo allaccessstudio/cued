@@ -234,6 +234,11 @@ impl LevelMatrix {
 ///   non-RT side writes these fields once, *before* calling `play_voice()`, so
 ///   there is no data race.
 pub struct VoiceInner {
+    /// Peak of the voice's output (L, R; f32 bits) since the last read — the
+    /// cue's live meter. The RT callback only raises it (`fetch_max`: for
+    /// non-negative floats the bit order is the number order); the reader
+    /// swaps it back to 0.
+    pub meter_bits: [AtomicU32; 2],
     /// Linear gain (f32 bits in an AtomicU32).  Written by `SetGain` commands
     /// processed inside the callback, and by the non-RT `play_voice` path.
     pub gain_bits: AtomicU32,
@@ -439,6 +444,7 @@ impl Voice {
             frame_pos: AtomicU64::new(0),
             state: AtomicU8::new(VoiceState::Idle as u8),
             inner: Arc::new(VoiceInner {
+                meter_bits: [AtomicU32::new(0), AtomicU32::new(0)],
                 gain_bits: AtomicU32::new(f32::to_bits(gain)),
                 pan_bits: AtomicU32::new(f32::to_bits(pan)),
                 loops_remaining: AtomicU32::new(0),
@@ -474,6 +480,7 @@ impl Voice {
             frame_pos: AtomicU64::new(0),
             state: AtomicU8::new(VoiceState::Idle as u8),
             inner: Arc::new(VoiceInner {
+                meter_bits: [AtomicU32::new(0), AtomicU32::new(0)],
                 gain_bits: AtomicU32::new(f32::to_bits(gain)),
                 pan_bits: AtomicU32::new(f32::to_bits(pan)),
                 loops_remaining: AtomicU32::new(0),

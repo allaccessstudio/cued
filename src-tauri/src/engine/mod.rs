@@ -31,6 +31,7 @@ pub mod mpv_sys;
 pub mod net_interface;
 pub mod net_log;
 pub mod object_audio;
+pub mod ofl;
 pub mod osc_feedback;
 pub mod osc_patch;
 pub mod osc_query;

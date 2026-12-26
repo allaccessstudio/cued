@@ -24,6 +24,7 @@ use commands::blackout_cmds::set_desktop_blackout;
 use commands::link_cmds::open_external_url;
 use commands::live_fade_cmds::live_fade_preview;
 use commands::menu_cmds::{menu_install, menu_update};
+use commands::meter_cmds::cue_meters;
 use commands::override_cmds::{get_overrides, set_override};
 use commands::update_cmds::{check_latest_release, download_update, install_update};
 use commands::workspace_window_cmds::{
@@ -70,8 +71,8 @@ use commands::{
         add_fixture, add_fixture_group, capture_live_targets, dmx_clear_fixtures, dmx_get_blackout,
         dmx_get_outputs, dmx_get_snapshot, dmx_set_blackout, dmx_set_channel,
         dmx_set_fixture_param, dmx_set_outputs, dmx_test_fixture, get_fixture_conflicts,
-        list_builtin_fixture_types, list_fixture_groups, list_fixtures, remove_fixture,
-        remove_fixture_group, update_fixture, update_fixture_group,
+        import_fixture_file, list_builtin_fixture_types, list_fixture_groups, list_fixtures,
+        remove_fixture, remove_fixture_group, update_fixture, update_fixture_group,
     },
     log_cmds::{clear_logs, get_recent_logs, open_logs_folder},
     midi_cmds::{
@@ -624,6 +625,7 @@ pub fn run() {
             get_always_audition,
             set_always_audition,
             live_fade_preview,
+            cue_meters,
             menu_install,
             menu_update,
             set_override,
@@ -838,6 +840,7 @@ pub fn run() {
             dmx_clear_fixtures,
             capture_live_targets,
             list_builtin_fixture_types,
+            import_fixture_file,
             list_fixtures,
             add_fixture,
             update_fixture,

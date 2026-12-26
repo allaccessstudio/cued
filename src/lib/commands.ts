@@ -561,6 +561,8 @@ export const dmxGetSnapshot = () => invoke<DmxUniverseSnapshot[]>("dmx_get_snaps
 // DMX / Fixtures
 // ---------------------------------------------------------------------------
 
+/** Fixture types (one per mode) read from an Open Fixture Library file. */
+export const importFixtureFile = (path: string) => invoke<FixtureType[]>("import_fixture_file", { path });
 export const listBuiltinFixtureTypes = () =>
   invoke<FixtureType[]>("list_builtin_fixture_types");
 export const listFixtures = () => invoke<PatchedFixture[]>("list_fixtures");
@@ -732,3 +734,8 @@ export const openWorkspaceInNewWindow = (path: string) => invoke<number>("open_w
 export const takeWindowOpenRequest = () => invoke<string | null>("take_window_open_request");
 /** Quit: every workspace window closes through its own close path. */
 export const closeAllWorkspaceWindows = () => invoke<void>("close_all_workspace_windows");
+
+/** A cue's live output peak (linear, L/R) since the last read. */
+export interface CueMeter { peak_l: number; peak_r: number }
+/** Peaks of the given cues since the last call; cues not playing are absent. */
+export const cueMeters = (cueIds: string[]) => invoke<Record<string, CueMeter>>("cue_meters", { cueIds });

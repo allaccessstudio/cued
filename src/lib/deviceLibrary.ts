@@ -21,6 +21,8 @@ export interface DeviceProfile {
 const osc = (address: string, ...args: OscArg[]): Partial<OscMessage> => ({ kind: "osc", address, args, payload: "" });
 const f = (value: number): OscArg => ({ type: "float", value });
 const i = (value: number): OscArg => ({ type: "int", value });
+const str = (value: string): OscArg => ({ type: "str", value });
+const tcp = (payload: string): Partial<OscMessage> => ({ kind: "tcp_text", payload, address: "", args: [] });
 
 export const DEVICE_LIBRARY: DeviceProfile[] = [
   {
@@ -87,6 +89,81 @@ export const DEVICE_LIBRARY: DeviceProfile[] = [
       { label: "Power off", message: { kind: "pjlink", payload: "POWR 0", address: "", args: [] } },
       { label: "Shutter close", message: { kind: "pjlink", payload: "AVMT 31", address: "", args: [] } },
       { label: "Shutter open", message: { kind: "pjlink", payload: "AVMT 30", address: "", args: [] } },
+    ],
+  },
+  {
+    id: "grandma3", name: "grandMA3", port: 8000,
+    note: "OSC over UDP. In the console’s In & Out → OSC, add a line on this port with prefix “gma3” and Receive Command on.",
+    presets: [
+      { label: "Command: Go Sequence 1", message: osc("/gma3/cmd", str("Go Sequence 1")) },
+      { label: "Command: Off Sequence 1", message: osc("/gma3/cmd", str("Off Sequence 1")) },
+      { label: "Executor 201 fader (page 1)", message: osc("/gma3/Page1/Fader201", i(100)) },
+    ],
+  },
+  {
+    id: "magicq", name: "ChamSys MagicQ", port: 8000,
+    note: "OSC over UDP. MagicQ has no OSC port until you set one in Setup → View Settings → Network; use the same number here.",
+    presets: [
+      { label: "GO on playback 1", message: osc("/pb/1/go") },
+      { label: "Playback 1 fader (0–100)", message: osc("/pb/1", i(100)) },
+      { label: "Release playback 1", message: osc("/pb/1/release") },
+      { label: "Jump playback 1 to cue 1", message: osc("/pb/1/1") },
+    ],
+  },
+  {
+    id: "disguise", name: "disguise (d3)", port: 7401,
+    note: "OSC over UDP to the OSC device’s receive port (7401 by default), with an OSC transport engaged in Designer.",
+    presets: [
+      { label: "Play", message: osc("/d3/showcontrol/play") },
+      { label: "Stop", message: osc("/d3/showcontrol/stop") },
+      { label: "Next track", message: osc("/d3/showcontrol/nexttrack") },
+      { label: "Go to cue 1.0.0", message: osc("/d3/showcontrol/cue", i(1), i(0), i(0)) },
+    ],
+  },
+  {
+    id: "companion", name: "Bitfocus Companion", port: 12321,
+    note: "OSC over UDP. Turn on the OSC listener in Companion’s settings. Rows and columns count from 0.",
+    presets: [
+      { label: "Press page 1, row 0, column 0", message: osc("/location/1/0/0/press") },
+      { label: "Set custom variable “cue”", message: osc("/custom-variable/cue/value", str("intro")) },
+    ],
+  },
+  {
+    id: "ableton", name: "Ableton Live (AbletonOSC)", port: 11000,
+    note: "OSC over UDP through the free AbletonOSC control surface (Live → Preferences → Link / Tempo / MIDI). Tracks and clips count from 0.",
+    presets: [
+      { label: "Start playing", message: osc("/live/song/start_playing") },
+      { label: "Stop playing", message: osc("/live/song/stop_playing") },
+      { label: "Fire track 1, clip 1", message: osc("/live/clip/fire", i(0), i(0)) },
+      { label: "Stop all clips", message: osc("/live/song/stop_all_clips") },
+    ],
+  },
+  {
+    id: "reaper", name: "REAPER", port: 8000,
+    note: "OSC over UDP. Add an OSC control surface in Preferences → Control/OSC/web, mode Local port, Default pattern config.",
+    presets: [
+      { label: "Play", message: osc("/play") },
+      { label: "Stop", message: osc("/stop") },
+      { label: "Record", message: osc("/record") },
+    ],
+  },
+  {
+    id: "ardour", name: "Ardour", port: 3819,
+    note: "OSC over UDP. Turn OSC on in Preferences → Control Surfaces.",
+    presets: [
+      { label: "Play", message: osc("/transport_play") },
+      { label: "Stop", message: osc("/transport_stop") },
+      { label: "Go to start", message: osc("/goto_start") },
+      { label: "Locate to marker 1", message: osc("/marker", i(1)) },
+    ],
+  },
+  {
+    id: "qsys", name: "Q-SYS Core (ECP)", port: 1702,
+    note: "External Control Protocol: text over TCP, one command per line. Controls must be Named Controls in Q-SYS Designer.",
+    presets: [
+      { label: "Set a control’s value", message: tcp("csv MainGain -10\\n") },
+      { label: "Trigger a control", message: tcp("ct PlayButton\\n") },
+      { label: "Ramp a control (2 s)", message: tcp("csvr MainGain -40 2\\n") },
     ],
   },
 ];

@@ -70,6 +70,7 @@ pub mod link_cmds;
 pub mod live_fade_cmds;
 pub mod log_cmds;
 pub mod menu_cmds;
+pub mod meter_cmds;
 pub mod midi_cmds;
 pub mod network_cmds;
 pub mod osc_cmds;
