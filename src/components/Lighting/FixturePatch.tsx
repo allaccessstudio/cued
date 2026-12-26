@@ -3,11 +3,13 @@
 // (`list_fixtures` / `add_fixture` / `update_fixture` / `remove_fixture`).
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import type { CSSProperties } from "react";
 import {
   addFixture,
   dmxTestFixture,
   getFixtureConflicts,
+  importFixtureFile,
   listBuiltinFixtureTypes,
   listFixtures,
   removeFixture,
@@ -23,25 +25,43 @@ function footprint(t: FixtureType): number {
   return t.parameters.reduce((max, p) => Math.max(max, p.channel_offset + widthChannels(p.width)), 0);
 }
 
-export function FixturePatch() {
+/** Types read from fixture files, kept for the rest of the session (the
+ *  panel can close and reopen). */
+let importedThisSession: FixtureType[] = [];
+
+/** `onChanged`: a fixture was added, changed or removed (groups and the
+ *  dashboard reload). */
+export function FixturePatch({ onChanged }: { onChanged?: () => void } = {}) {
   const [fixtures, setFixtures] = useState<PatchedFixture[]>([]);
-  const [types, setTypes] = useState<FixtureType[]>([]);
+  const [builtins, setBuiltins] = useState<FixtureType[]>([]);
+  // Types read from fixture files this session; once patched they are also
+  // in the workspace (each fixture carries its type), so they stay offered.
+  const [imported, setImportedState] = useState<FixtureType[]>(importedThisSession);
+  const setImported = (f: (prev: FixtureType[]) => FixtureType[]) =>
+    setImportedState((prev) => (importedThisSession = f(prev)));
+  const [importMsg, setImportMsg] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<FixtureConflict[]>([]);
   const [identifying, setIdentifying] = useState<string | null>(null);
   const identifyingRef = useRef<string | null>(null);
   identifyingRef.current = identifying;
 
-  const [newTypeIdx, setNewTypeIdx] = useState(0);
+  const [newTypeName, setNewTypeName] = useState<string | null>(null);
   const [newUniverse, setNewUniverse] = useState(1);
   const [newAddress, setNewAddress] = useState(1);
 
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
+  const loaded = useRef(false);
   const refresh = useCallback(async () => {
     setFixtures(await listFixtures());
     setConflicts(await getFixtureConflicts());
+    // Not on the first load: nothing changed then.
+    if (loaded.current) onChangedRef.current?.();
+    loaded.current = true;
   }, []);
 
   useEffect(() => {
-    listBuiltinFixtureTypes().then(setTypes).catch(console.error);
+    listBuiltinFixtureTypes().then(setBuiltins).catch(console.error);
     refresh().catch(console.error);
     // Turn any active identify off when the panel closes.
     return () => {
@@ -49,10 +69,36 @@ export function FixturePatch() {
     };
   }, [refresh]);
 
+  // Built-in types, then imported ones, then any other type already patched
+  // in this workspace — each name once.
+  const types: FixtureType[] = [];
+  for (const t of [...builtins, ...imported, ...fixtures.map((f) => f.fixture_type)]) {
+    if (!types.some((x) => x.name === t.name)) types.push(t);
+  }
+
+  const handleImport = async () => {
+    setImportMsg(null);
+    const path = await open({
+      multiple: false,
+      title: "Import a fixture file (Open Fixture Library)",
+      filters: [{ name: "Open Fixture Library fixture", extensions: ["json"] }],
+    }).catch(() => null);
+    if (typeof path !== "string") return;
+    try {
+      const got = await importFixtureFile(path);
+      setImported((prev) => [...prev.filter((p) => !got.some((g) => g.name === p.name)), ...got]);
+      // Offer the first mode straight away.
+      setNewTypeName(got[0]?.name ?? null);
+      setImportMsg(`Added ${got.length} mode${got.length === 1 ? "" : "s"}: ${got.map((g) => g.name).join(", ")}`);
+    } catch (e) {
+      setImportMsg(String(e));
+    }
+  };
+
   const conflictIds = new Set(conflicts.flatMap((c) => [c.fixture_a, c.fixture_b]));
 
   const handleAdd = async () => {
-    const t = types[newTypeIdx];
+    const t = types.find((x) => x.name === newTypeName) ?? types[0];
     if (!t) return;
     // Unique default label so two fixtures of the same type are distinguishable
     // (e.g. "RGB 1", "RGB 2"); the operator renames as needed.
@@ -150,11 +196,11 @@ export function FixturePatch() {
       <div style={{ ...rowStyle, marginTop: 4, background: "var(--wc-bg-app)" }}>
         <Select
           style={{ ...selStyle, flex: 1, minWidth: 0 }}
-          value={newTypeIdx}
-          onChange={(e) => setNewTypeIdx(Number(e.target.value))}
+          value={newTypeName ?? types[0]?.name ?? ""}
+          onChange={(e) => setNewTypeName(e.target.value)}
         >
           {types.map((t, i) => (
-            <option key={i} value={i}>{t.name}</option>
+            <option key={i} value={t.name}>{t.name}</option>
           ))}
         </Select>
         <label style={lblStyle}>U</label>
@@ -169,6 +215,21 @@ export function FixturePatch() {
         />
         <button style={{ ...smallBtn, color: "#a855f7" }} onClick={handleAdd}>+ add</button>
       </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+        <button
+          style={smallBtn}
+          onClick={() => void handleImport()}
+          title="Read a fixture file from the Open Fixture Library (open-fixture-library.org → a fixture → Download → Open Fixture Library JSON)"
+        >
+          Import fixture file…
+        </button>
+        <span style={{ fontSize: 10, color: "var(--wc-text-faint)" }}>
+          Any fixture from open-fixture-library.org (download its “OFL JSON” file).
+        </span>
+      </div>
+      {importMsg && (
+        <div role="status" style={{ fontSize: 11, color: "var(--wc-text-muted)" }}>{importMsg}</div>
+      )}
     </div>
   );
 }

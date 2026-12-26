@@ -5,6 +5,7 @@ import { Field, NumberInput, inputStyle } from "./Field";
 import { Select } from "../common/Select";
 import { LevelMatrixGrid } from "./LevelMatrixGrid";
 import { ObjectAudioPad } from "./ObjectAudioPad";
+import { LiveCueMeter } from "../common/LiveCueMeter";
 
 export function LevelsTab({
   cue,
@@ -74,6 +75,11 @@ export function LevelsTab({
 
   return (
     <>
+      {isAudio && (
+        <Field label="Meter">
+          <LiveCueMeter cueId={cue.id} />
+        </Field>
+      )}
       <Field label="Output Patch">
         <Select
           style={{ ...inputStyle, cursor: "pointer" }}

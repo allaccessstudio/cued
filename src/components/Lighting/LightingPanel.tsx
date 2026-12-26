@@ -23,6 +23,8 @@ export function LightingPanel({ onClose }: { onClose: () => void }) {
   const [outputs, setOutputs] = useState<UniverseOutput[]>([]);
   const [blackout, setBlackout] = useState(false);
   const [snapshot, setSnapshot] = useState<DmxUniverseSnapshot[]>([]);
+  // Bumped when the fixture patch changes: groups and the dashboard reload.
+  const [patchRev, setPatchRev] = useState(0);
   const [testUniverse, setTestUniverse] = useState(1);
   const [testAddress, setTestAddress] = useState(1);
   const [testValue, setTestValue] = useState(0);
@@ -135,17 +137,17 @@ export function LightingPanel({ onClose }: { onClose: () => void }) {
 
         {/* Fixtures */}
         <Section title="Fixtures (patch)">
-          <FixturePatch />
+          <FixturePatch onChanged={() => setPatchRev((n) => n + 1)} />
         </Section>
 
         {/* Groups */}
         <Section title="Groups">
-          <GroupManager />
+          <GroupManager key={patchRev} />
         </Section>
 
         {/* Live dashboard */}
         <Section title="Dashboard (live)">
-          <FixtureDashboard snapshot={snapshot} />
+          <FixtureDashboard key={patchRev} snapshot={snapshot} />
         </Section>
 
         {/* Test channel */}

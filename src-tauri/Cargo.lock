@@ -814,7 +814,7 @@ dependencies = [
 
 [[package]]
 name = "cued"
-version = "1.5.54"
+version = "1.5.55"
 dependencies = [
  "anyhow",
  "arc-swap",

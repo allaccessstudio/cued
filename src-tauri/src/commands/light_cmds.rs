@@ -125,6 +125,31 @@ pub fn list_builtin_fixture_types() -> Vec<FixtureType> {
     builtin_fixture_types()
 }
 
+/// The fixture types in an Open Fixture Library file (one per mode), to
+/// offer when patching. Reads at most 4 MB (fixture files are a few KB).
+#[tauri::command]
+pub async fn import_fixture_file(path: String) -> Result<Vec<FixtureType>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = std::path::Path::new(&path);
+        let meta = std::fs::metadata(p).map_err(|e| format!("Can't read {path}: {e}"))?;
+        if meta.len() > 4 * 1024 * 1024 {
+            return Err("That file is too big to be a fixture file.".to_string());
+        }
+        let text = std::fs::read_to_string(p).map_err(|e| format!("Can't read {path}: {e}"))?;
+        let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
+            "This isn't an Open Fixture Library fixture file (not JSON).".to_string()
+        })?;
+        let stem = p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Fixture")
+            .replace('-', " ");
+        crate::engine::ofl::parse_ofl(&json, &stem)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Every patched fixture in the workspace.
 #[tauri::command]
 pub fn list_fixtures(

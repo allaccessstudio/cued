@@ -3,6 +3,31 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.55 (2026-12-26)
+
+### Added
+- **Live meters** (as in QLab 5.6): an audio cue's Levels tab and Time tab
+  show its own output level while it plays — left and right, with peak hold
+  and a clip light; grey when it isn't playing. Every output patch in
+  Preferences → Audio has a meter too.
+- **Import lighting fixtures from the Open Fixture Library**: Lighting →
+  *Import fixture file…* reads any fixture downloaded from
+  open-fixture-library.org (its "OFL JSON" file) — thousands of real
+  instruments from Ayrton, Chauvet, ETC, Martin, Robe and others — and offers
+  each of its modes to patch. Intensity, colour, pan and tilt channels are
+  recognised; a fine channel straight after its coarse one makes a 16-bit
+  parameter; LED bars and other pixel fixtures are expanded pixel by pixel.
+  Checked against 125 real library files: every mode named like "24ch" came
+  out exactly that many channels wide.
+- **Eight more devices in the network device library**: grandMA3, ChamSys
+  MagicQ, disguise, Bitfocus Companion, Ableton Live (AbletonOSC), REAPER,
+  Ardour and Q-SYS (External Control Protocol over TCP), each with its
+  documented default port and ready-made messages.
+
+### Fixed
+- **Lighting panel: Groups and the Dashboard didn't show a fixture you had
+  just patched** until the panel was closed and reopened.
+
 ## 1.5.54 (2026-12-26)
 
 Several workspaces, stage 3.

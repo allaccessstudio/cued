@@ -1186,6 +1186,37 @@ impl AudioEngine {
 
     /// Run `f` on the voice with `voice_id`, searching the main pool then
     /// every aux pool.  Returns `None` when the voice is not found.
+    /// Peaks (L, R) of each cue in `cues` since the last call, over all of
+    /// its playing voices — the cue's live meter in the Inspector. A cue with
+    /// no voice here (not playing, or a video cue's sound) is left out.
+    pub fn cue_meters(&self, cues: &[Uuid]) -> Vec<(Uuid, f32, f32)> {
+        let mut out: Vec<(Uuid, f32, f32)> = Vec::new();
+        let mut read = |pool: &[Arc<Voice>]| {
+            for v in pool {
+                let Some(cue) = v.cue_id.filter(|c| cues.contains(c)) else {
+                    continue;
+                };
+                let relaxed = std::sync::atomic::Ordering::Relaxed;
+                let l = f32::from_bits(v.inner.meter_bits[0].swap(0, relaxed));
+                let r = f32::from_bits(v.inner.meter_bits[1].swap(0, relaxed));
+                match out.iter_mut().find(|(c, _, _)| *c == cue) {
+                    Some(e) => {
+                        e.1 = e.1.max(l);
+                        e.2 = e.2.max(r);
+                    }
+                    None => out.push((cue, l, r)),
+                }
+            }
+        };
+        self.voices.with(&mut read);
+        if let Ok(aux) = self.aux_streams.lock() {
+            for s in aux.iter() {
+                s.voices.with(&mut read);
+            }
+        }
+        out
+    }
+
     fn with_voice<T>(&self, voice_id: VoiceId, f: impl Fn(&Arc<Voice>) -> T) -> Option<T> {
         let find = |pool: &[Arc<Voice>]| pool.iter().find(|v| v.id == voice_id).map(&f);
         if let Some(Some(t)) = self.voices.with(find) {
@@ -2167,6 +2198,10 @@ fn accumulate_peaks(
 ) {
     *peak_l = (*peak_l).max(voice_peak_l);
     *peak_r = (*peak_r).max(voice_peak_r);
+    // The cue's own meter (lock-free; NaN never gets here, abs() of samples).
+    let relaxed = std::sync::atomic::Ordering::Relaxed;
+    voice.inner.meter_bits[0].fetch_max(voice_peak_l.max(0.0).to_bits(), relaxed);
+    voice.inner.meter_bits[1].fetch_max(voice_peak_r.max(0.0).to_bits(), relaxed);
     if let Some(slot) = voice.patch_slot {
         let slot = slot as usize;
         if slot < PATCH_VU_SLOTS {
@@ -3319,6 +3354,31 @@ mod insert_bus_mix_tests {
         v.out_r = 1;
         v.set_playing();
         Arc::new(v)
+    }
+
+    #[test]
+    fn a_playing_cue_has_a_live_meter_that_resets_when_read() {
+        let (patch, cue) = (Uuid::new_v4(), Uuid::new_v4());
+        let voice = tone(patch, cue);
+        let out = render(voice.clone(), 2, &Scope::detached());
+        let loudest = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(loudest > 0.0);
+        let relaxed = std::sync::atomic::Ordering::Relaxed;
+        let l = f32::from_bits(voice.inner.meter_bits[0].load(relaxed));
+        assert!(
+            (l - loudest).abs() < 1e-6,
+            "meter {l} = what was played {loudest}"
+        );
+
+        let engine = AudioEngine::new_silent(&MachineAudioConfig::default());
+        let _ = engine.voices.push(voice.clone());
+        let other = Uuid::new_v4();
+        let m = engine.cue_meters(&[cue, other]);
+        assert_eq!(m.len(), 1, "only the cue that is playing");
+        assert_eq!(m[0].0, cue);
+        assert!((m[0].1 - loudest).abs() < 1e-6);
+        let again = engine.cue_meters(&[cue]);
+        assert_eq!(again[0].1, 0.0, "read once: silence until the next block");
     }
 
     #[test]

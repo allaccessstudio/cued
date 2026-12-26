@@ -3,6 +3,7 @@
 // workspace and are resolved by cues at GO time.
 
 import { InsertsEditor } from "../Plugins/OutputInsertsSection";
+import { PatchMeter } from "../common/LiveCueMeter";
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { DeviceInfo, OutputPatch } from "../../lib/types";
@@ -151,7 +152,7 @@ export function OutputPatchesPanel({ backend }: { backend?: string }) {
         </div>
       )}
 
-      {patches.map((patch) => {
+      {patches.map((patch, slot) => {
         const deviceMissing = !devices.some((d) => d.id === patch.device_id);
         return (
         <div key={patch.id}>
@@ -226,6 +227,9 @@ export function OutputPatchesPanel({ backend }: { backend?: string }) {
           >
             ✕
           </button>
+        </div>
+        <div style={{ margin: "0 30px 8px 24px" }}>
+          <PatchMeter slot={slot} name={patch.name} />
         </div>
         {effectsOpen === patch.id && (
           <div style={{ margin: "4px 0 12px 24px", padding: 10, border: "1px solid var(--wc-border)", borderRadius: 6 }}>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { AudioCueData, VideoCueData, CueSummary } from "../../lib/types";
 import { Grid2, MiniField, NumberInput, Section, ToggleRow, inputStyle } from "./Field";
 import { WaveformViewer } from "./WaveformViewer";
+import { LiveCueMeter } from "../common/LiveCueMeter";
 import { VideoTrimmer } from "./VideoTrimmer";
 import { ScrubBar } from "./ScrubBar";
 import { cueTimeline } from "../../lib/timeline";
@@ -134,7 +135,12 @@ export function TimeTab({
       </Section>
 
       {isAudio && cue.file_path && (
-        <WaveformViewer cue={cue} onSave={onSave} onExpand={onOpenWaveform} />
+        <>
+          <WaveformViewer cue={cue} onSave={onSave} onExpand={onOpenWaveform} />
+          <div style={{ marginTop: 6 }}>
+            <LiveCueMeter cueId={cue.id} />
+          </div>
+        </>
       )}
       {isVideo && cue.file_path && (
         <VideoTrimmer
