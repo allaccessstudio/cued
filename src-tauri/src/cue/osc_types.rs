@@ -77,6 +77,40 @@ pub struct NetFade {
     /// Shape of the ramp.
     #[serde(default)]
     pub curve: NetFadeCurve,
+    /// 2D path (QLab 5.4): two of the numeric arguments follow a drawn path
+    /// instead of ramping straight to `end_args`. The others still ramp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<NetPath>,
+}
+
+/// A 2D Network fade: arguments `x_arg` and `y_arg` move along `points` at
+/// constant speed — the first point is where they start, the last where they
+/// end. With `loop_path` (QLab 5.6) the pass repeats until the cue is
+/// stopped.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NetPath {
+    /// `[x, y]` points, start first, in the arguments' own units.
+    pub points: Vec<[f32; 2]>,
+    /// Catmull-Rom spline through the points (`false` = straight segments).
+    #[serde(default)]
+    pub smooth: bool,
+    /// Repeat the pass until stopped.
+    #[serde(default)]
+    pub loop_path: bool,
+    /// Index of the argument driven by the horizontal axis.
+    #[serde(default)]
+    pub x_arg: usize,
+    /// Index of the argument driven by the vertical axis.
+    #[serde(default = "default_y_arg")]
+    pub y_arg: usize,
+    /// The range the Inspector draws the path over: `[x_min, x_max, y_min,
+    /// y_max]`. Only for editing; playback ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<[f32; 4]>,
+}
+
+fn default_y_arg() -> usize {
+    1
 }
 
 fn default_rate() -> u32 {
@@ -94,6 +128,26 @@ pub enum NetFadeCurve {
 }
 
 impl NetFade {
+    /// A looping 2D path: runs until the cue is stopped.
+    pub fn loops(&self) -> bool {
+        self.path
+            .as_ref()
+            .is_some_and(|p| p.loop_path && p.points.len() > 1)
+    }
+
+    /// Fade position 0–1 after `elapsed_ms`. A looping path wraps (and never
+    /// reports 1.0, which means "finished").
+    pub fn pass_progress(&self, elapsed_ms: u64) -> f32 {
+        if self.loops() && self.duration_ms > 0 {
+            let t = (elapsed_ms % self.duration_ms) as f32 / self.duration_ms as f32;
+            return match self.curve {
+                NetFadeCurve::Linear => t,
+                NetFadeCurve::SCurve => t * t * (3.0 - 2.0 * t),
+            };
+        }
+        self.progress(elapsed_ms)
+    }
+
     /// Fade position 0–1 after `elapsed_ms`, shaped by the curve.
     pub fn progress(&self, elapsed_ms: u64) -> f32 {
         let t = if self.duration_ms == 0 {
@@ -134,6 +188,93 @@ pub fn fade_args(start: &[OscArg], end: &[OscArg], t: f32) -> Vec<OscArg> {
         .collect()
 }
 
+/// `fade_args`, then put the path's point at `t` into the path's two
+/// arguments (as floats, or rounded for ints). `path` is the compiled
+/// `NetPath::points`.
+pub fn fade_args_path(
+    start: &[OscArg],
+    end: &[OscArg],
+    t: f32,
+    net_path: &NetPath,
+    path: &crate::engine::output_engine::PlainPath,
+) -> Vec<OscArg> {
+    let mut out = fade_args(start, end, t);
+    let p = path.at(t as f64);
+    for (idx, v) in [(net_path.x_arg, p[0]), (net_path.y_arg, p[1])] {
+        if let Some(slot) = out.get_mut(idx) {
+            *slot = match slot {
+                OscArg::Int(_) => OscArg::Int(v.round() as i32),
+                _ => OscArg::Float(v as f32),
+            };
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod path_fade_tests {
+    use super::*;
+    use crate::engine::output_engine::PlainPath;
+
+    fn path(loop_path: bool) -> NetPath {
+        NetPath {
+            points: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
+            smooth: false,
+            loop_path,
+            x_arg: 0,
+            y_arg: 1,
+            view: None,
+        }
+    }
+
+    #[test]
+    fn two_arguments_follow_the_path_the_rest_ramp() {
+        let np = path(false);
+        let compiled = PlainPath::new(
+            &np.points
+                .iter()
+                .map(|p| [p[0] as f64, p[1] as f64])
+                .collect::<Vec<_>>(),
+            false,
+        );
+        let start = [OscArg::Float(99.0), OscArg::Int(99), OscArg::Float(0.0)];
+        let end = [OscArg::Float(0.0), OscArg::Int(0), OscArg::Float(1.0)];
+        let mid = fade_args_path(&start, &end, 0.5, &np, &compiled);
+        assert_eq!(
+            mid,
+            vec![OscArg::Float(10.0), OscArg::Int(0), OscArg::Float(0.5)]
+        );
+        let last = fade_args_path(&start, &end, 1.0, &np, &compiled);
+        assert_eq!(&last[..2], &[OscArg::Float(10.0), OscArg::Int(10)]);
+    }
+
+    #[test]
+    fn a_looping_path_wraps_and_never_finishes() {
+        let f = NetFade {
+            duration_ms: 1000,
+            rate_hz: 30,
+            end_args: vec![],
+            curve: NetFadeCurve::Linear,
+            path: Some(path(true)),
+        };
+        assert!(f.loops());
+        assert!((f.pass_progress(1250) - 0.25).abs() < 1e-6);
+        assert!(f.pass_progress(3000) < 1.0);
+        let once = NetFade {
+            path: Some(path(false)),
+            ..f.clone()
+        };
+        assert!(!once.loops());
+        assert_eq!(once.pass_progress(3000), 1.0);
+    }
+
+    #[test]
+    fn old_saved_fades_still_load() {
+        let f: NetFade = serde_json::from_str(r#"{"duration_ms":500,"end_args":[]}"#).unwrap();
+        assert!(f.path.is_none());
+    }
+}
+
 #[cfg(test)]
 mod fade_tests {
     use super::*;
@@ -158,6 +299,7 @@ mod fade_tests {
             rate_hz: 30,
             end_args: vec![],
             curve: NetFadeCurve::Linear,
+            path: None,
         };
         assert_eq!(f.progress(500), 0.5);
         assert_eq!(f.progress(5000), 1.0);

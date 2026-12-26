@@ -32,6 +32,15 @@ updates:
     groups:
       npm-minor:
         update-types: [minor, patch]
+  # The Bitfocus Companion module. Its @companion-module/base version decides
+  # which Companion versions it runs in: keep it on ~2.x by hand.
+  - package-ecosystem: npm
+    directory: /integrations/companion-module-cued
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "@companion-module/base"
+        update-types: [version-update:semver-major, version-update:semver-minor]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }

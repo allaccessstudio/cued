@@ -1,0 +1,35 @@
+{
+	"$schema": "../node_modules/@companion-module/base/assets/manifest.schema.json",
+	"type": "connection",
+	"id": "cued-showcontrol",
+	"name": "cued-showcontrol",
+	"shortname": "cued",
+	"description": "Cued show control: GO, Stop, Pause, Playhead and per-cue control, with the standby cue and running cues on the buttons.",
+	"version": "0.0.0",
+	"license": "GPL-3.0-or-later",
+	"repository": "git+https://github.com/allaccessstudio/cued.git",
+	"bugs": "https://github.com/allaccessstudio/cued/issues",
+	"maintainers": [
+		{
+			"name": "All Access Studio"
+		}
+	],
+	"legacyIds": [],
+	"runtime": {
+		"type": "node22",
+		"api": "nodejs-ipc",
+		"apiVersion": "0.0.0",
+		"entrypoint": "../main.js"
+	},
+	"manufacturer": "Cued",
+	"products": [
+		"Cued"
+	],
+	"keywords": [
+		"show control",
+		"theatre",
+		"qlab",
+		"playback",
+		"cue"
+	]
+}
