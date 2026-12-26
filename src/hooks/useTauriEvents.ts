@@ -220,6 +220,23 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
                 break;
               }
               // QLab output faders `/cue/{n}/sliderLevel {out} {dB}` (out ≥ 1).
+              // QLab `/cue/{n}/fileTarget {path}`: assign a media file.
+              case "cue_file_target": {
+                const path = (e.payload as { path?: string }).path;
+                if (!path) break;
+                const cmds = await import("../lib/commands");
+                for (const t of oscCueTargets(cue_number)) {
+                  const set =
+                    t.cue_type === "audio" ? cmds.setAudioFile
+                    : t.cue_type === "video" ? cmds.setVideoFile
+                    : t.cue_type === "image" ? cmds.setImageFile
+                    : t.cue_type === "midi_file" ? cmds.setMidiFile
+                    : null;
+                  if (set) await set(t.id, path).catch(console.error);
+                }
+                await useWorkspaceStore.getState().refreshCues();
+                break;
+              }
               case "cue_output_trim": {
                 const out = e.payload.output;
                 if (out == null || value == null) break;

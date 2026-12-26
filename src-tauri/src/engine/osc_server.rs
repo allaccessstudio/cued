@@ -419,6 +419,7 @@ fn is_edit_command(payload: &serde_json::Value) -> bool {
     match payload.get("command").and_then(|c| c.as_str()) {
         Some("cue_set_properties" | "cue_set_armed" | "cue_set_path_flag") => true,
         // `translation` edits the cue; `translation/live` only runs the show.
+        Some("cue_file_target") => true,
         Some("cue_translation" | "cue_output_trim") => {
             payload.get("live").and_then(|l| l.as_bool()) != Some(true)
         }
@@ -860,6 +861,17 @@ fn resolve_qlab(addr: &str, args: &[rosc::OscType]) -> OscAction {
             property: action.to_string(),
         };
     }
+    // `/cue/{n}/fileTarget {path}`: point a media cue at another file.
+    if action == "fileTarget" {
+        if let Some(rosc::OscType::String(path)) = args.first() {
+            let path = path.trim();
+            if !path.is_empty() {
+                return OscAction::Command(serde_json::json!({
+                    "command": "cue_file_target", "cue_number": number, "path": path,
+                }));
+            }
+        }
+    }
     // QLab output faders: `sliderLevel {n} {dB}` for n ≥ 1 (0 is the main).
     if let Some((output, db, live)) = output_fader(action, args) {
         return OscAction::Command(serde_json::json!({
@@ -1296,6 +1308,15 @@ mod tests {
             -10.0
         );
         assert_eq!(lvl("/cue/1/sliderLevel/0", vec![S("-inf".into())]), -120.0);
+        let f = r("/cue/7/fileTarget", vec![S("/show/sfx/door.wav".into())]);
+        assert_eq!(
+            (f["command"].as_str(), f["path"].as_str()),
+            (Some("cue_file_target"), Some("/show/sfx/door.wav"))
+        );
+        assert_ne!(
+            r("/cue/7/fileTarget", vec![S("  ".into())])["command"],
+            "cue_file_target"
+        );
         let o = r("/cue/1/sliderLevel", vec![Int(3), Float(-6.0)]);
         assert_eq!(
             (
