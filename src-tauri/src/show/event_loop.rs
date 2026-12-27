@@ -74,6 +74,7 @@ pub fn run(
         last_cb_count: audio_engine.callback_count(),
         cb_last_advance: Instant::now(),
         audio_frozen: false,
+        level_synced_at: None,
     };
     let mut per_slot: HashMap<u32, SlotLoop> = HashMap::new();
     // The workspace OSC feedback described last tick (window label).
@@ -155,6 +156,8 @@ struct GlobalLoop {
     last_cb_count: u64,
     cb_last_advance: Instant,
     audio_frozen: bool,
+    /// When the input level monitors were last matched to the triggers.
+    level_synced_at: Option<Instant>,
 }
 
 /// Loop state of one workspace.
@@ -170,6 +173,12 @@ struct SlotLoop {
     prev_cue_list_hash: u64,
     /// Cues this workspace paused when the audio froze, to resume after.
     auto_paused: std::collections::HashSet<CueId>,
+    /// Input peaks not yet checked against this workspace's sound-level
+    /// triggers (kept when its lock was busy, so no loud moment is missed).
+    pending_levels: HashMap<String, Vec<f32>>,
+    /// Loudest level each trigger heard since the meters were last sent.
+    trigger_meters: HashMap<CueId, f32>,
+    trigger_meters_sent: Option<Instant>,
 }
 
 /// Timecode this tick, for each workspace's triggers.
@@ -200,6 +209,8 @@ struct TickInputs {
     /// on the ones in its own lists. Taken from the queue once, here — taking
     /// it per workspace would let the first one swallow everyone's.
     acting: Vec<CueId>,
+    /// Input level monitors: device → per-channel peak since the last tick.
+    input_levels: HashMap<String, Vec<f32>>,
 }
 
 /// Read what the machine produced this tick (see [`TickInputs`]) and send the
@@ -369,7 +380,36 @@ fn gather_inputs(
         video_duration_updates,
         freeze,
         acting: crate::cue::action_queue::take_all(),
+        input_levels: read_input_levels(workspaces, global),
     }
+}
+
+/// Keep an input level monitor open for each device a sound-level trigger
+/// listens to (re-checked twice a second), and read their peaks.
+fn read_input_levels(
+    workspaces: &Workspaces,
+    global: &mut GlobalLoop,
+) -> HashMap<String, Vec<f32>> {
+    let due = global
+        .level_synced_at
+        .is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
+    if due {
+        global.level_synced_at = Some(Instant::now());
+        let mut wanted = std::collections::HashSet::new();
+        let mut all_read = true;
+        for slot in workspaces.all() {
+            match slot.workspace.try_lock() {
+                Ok(ws) => wanted.extend(crate::show::level_trigger::devices_wanted(&ws)),
+                Err(_) => all_read = false,
+            }
+        }
+        // A busy workspace might still want its device: never close on a
+        // partial view.
+        if all_read {
+            crate::engine::level_monitor::sync(&wanted);
+        }
+    }
+    crate::engine::level_monitor::snapshot()
 }
 
 // ---------------------------------------------------------------------------
@@ -634,6 +674,57 @@ fn tick_workspace(
                 tc_fire.push((cl.id, cue_id));
             }
         }
+    }
+
+    // Sound-level triggers: fire cues whose input just got loud.
+    for (dev, peaks) in &inputs.input_levels {
+        let acc = st.pending_levels.entry(dev.clone()).or_default();
+        if acc.len() < peaks.len() {
+            acc.resize(peaks.len(), 0.0);
+        }
+        for (a, p) in acc.iter_mut().zip(peaks) {
+            *a = a.max(*p);
+        }
+    }
+    if !st.pending_levels.is_empty() {
+        if let Ok(mut ws) = workspace.try_lock() {
+            let levels = std::mem::take(&mut st.pending_levels);
+            let patches = ws.input_patches.clone();
+            let now = Instant::now();
+            for cl in ws.cue_lists.iter_mut() {
+                for cue_id in crate::show::level_trigger::due(cl, &patches, &levels, now) {
+                    log::info!("[level] firing cue {cue_id}");
+                    tc_fire.push((cl.id, cue_id));
+                }
+                for (&id, t) in &cl.level_triggers {
+                    if let Some(p) = patches.iter().find(|p| p.id == t.input_patch_id) {
+                        if let Some(peaks) = levels.get(&p.device_id) {
+                            let db = crate::show::level_trigger::heard_level(t, p, peaks);
+                            let m = st.trigger_meters.entry(id).or_insert(-200.0);
+                            *m = m.max(db);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // The Triggers tab's meter (10 a second, only while something listens).
+    if !st.trigger_meters.is_empty()
+        && st
+            .trigger_meters_sent
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(100))
+    {
+        st.trigger_meters_sent = Some(Instant::now());
+        let meters: HashMap<String, f32> = std::mem::take(&mut st.trigger_meters)
+            .into_iter()
+            .map(|(id, db)| (id.to_string(), db.max(-120.0)))
+            .collect();
+        emit_to_slot(
+            handle,
+            slot,
+            "level-trigger-meters",
+            serde_json::json!({ "levels": meters }),
+        );
     }
 
     let video_duration_updates = &inputs.video_duration_updates;

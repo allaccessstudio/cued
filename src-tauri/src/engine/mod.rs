@@ -13,6 +13,7 @@ pub mod audio_host;
 pub mod audio_input;
 pub mod camera_enum;
 pub mod device_manager;
+pub mod level_monitor;
 pub mod ltc;
 pub mod timecode_generator;
 pub mod timecode_receiver;

@@ -3,6 +3,7 @@
 pub mod crossfade;
 pub mod cue_list;
 pub mod event_loop;
+pub mod level_trigger;
 pub mod recorder;
 pub mod show_log;
 pub mod transport;
