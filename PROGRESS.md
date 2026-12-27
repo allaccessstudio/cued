@@ -293,7 +293,7 @@ constant speed, optional Catmull-Rom smoothing, merge, loop.
 
 - `cue/types.rs`: `GeometryFade::Path(PathGeometry)` — `points` (fractions of the
   output, +Y up), `smooth`, `merge` (0–1), `loop_path`, `x_param`/`y_param`
-  (`PathParam`, string-serialized; translation X/Y only for now). Missing fields
+  (`PathParam`, string-serialized; translation X/Y, scale and rotation since 1.5.58). Missing fields
   take QLab's defaults.
 - `FadeCue`: maps the path to `MotionProgram::Path` (merge clamped). A **looping**
   path reports no `duration()`, so the event loop never time-completes it, and it
@@ -1162,8 +1162,9 @@ Root-caused with a standalone GL+mpv probe that read back every FBO stage:
   (`av://lavfi:color=c=black@0.0:s=64x64:r=10,format=rgba`,
   `ensure_overlay_surface`/`release_overlay_surface_if_idle`) — probe-verified:
   with the dummy, OSD text composites with correct per-pixel alpha (97 % of
-  pixels alpha=0). Known limitation: letterbox bars of a video layer are
-  opaque (mpv fills them black), so they occlude layers below.
+  pixels alpha=0). Letterbox bars: transparent since 1.5.58 —
+  the compositor reads `osd-dimensions` margins after each slot render and
+  masks outside the picture (`u_content`), whatever mpv paints there.
 - **Zero-fade stop never unloaded the slot** — camera relaunch failed with
   `dshow: device already in use` (-17): `begin_stop(0)` parks the opacity
   animation at 0 already *resting*, and `tick_slot` required the tick to

@@ -415,6 +415,10 @@ pub enum PathParam {
     TranslationX,
     /// Vertical layer offset.
     TranslationY,
+    /// Layer scale, as a factor (1 = as set).
+    Scale,
+    /// Layer rotation, degrees (+ = anticlockwise).
+    Rotation,
 }
 
 impl PathParam {

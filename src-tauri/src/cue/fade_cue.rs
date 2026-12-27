@@ -220,6 +220,8 @@ impl FadeCue {
         match param {
             PathParam::TranslationX => MotionParam::TranslationX,
             PathParam::TranslationY => MotionParam::TranslationY,
+            PathParam::Scale => MotionParam::Scale,
+            PathParam::Rotation => MotionParam::Rotation,
         }
     }
 
@@ -1514,6 +1516,29 @@ mod tests {
         assert_eq!(
             (geometry["x_param"].as_str(), geometry["y_param"].as_str()),
             (Some("translation_x"), Some("translation_y"))
+        );
+    }
+
+    #[test]
+    fn a_path_can_drive_scale_and_rotation() {
+        let json = json!({ "type": "fade", "fade_duration_ms": 2000, "geometry": {
+            "mode": "path", "points": [[1.0, 0.0], [2.0, 360.0]],
+            "x_param": "scale", "y_param": "rotation" } });
+        let cue = FadeCueFactory.from_json(json).unwrap();
+        let geometry = cue.serialize()["geometry"].clone();
+        assert_eq!(
+            (geometry["x_param"].as_str(), geometry["y_param"].as_str()),
+            (Some("scale"), Some("rotation"))
+        );
+        let mut fade = FadeCue::new();
+        fade.fade_duration_ms = 2000;
+        fade.geometry = Some(serde_json::from_value(geometry).expect("the saved path reads back"));
+        let Some(MotionProgram::Path(path)) = fade.motion_program() else {
+            panic!("a path geometry fade is a path motion");
+        };
+        assert_eq!(
+            (path.x_param, path.y_param),
+            (MotionParam::Scale, MotionParam::Rotation)
         );
     }
 

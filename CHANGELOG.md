@@ -3,6 +3,21 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.58 (2026-12-27)
+
+### Added
+- **Motion paths can scale and rotate** (as in QLab): a Fade cue's path axes
+  can now drive Scale (a factor) and Rotation (degrees) as well as position —
+  for example grow a picture while turning it. Switching what an axis drives
+  keeps the drawn shape; the path editor shows a plain graph for those axes.
+
+### Fixed
+- **Letterbox and pillarbox bars hid the layers below.** A picture that
+  doesn't fill the output (a 4:3 video on a 16:9 screen, a portrait photo)
+  now shows the layers underneath in its bars, on every libmpv version: Cued
+  reads where mpv put the picture and treats the rest as transparent, also
+  while the layer moves, scales or turns.
+
 ## 1.5.57 (2026-12-27)
 
 ### Added
