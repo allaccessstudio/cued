@@ -502,6 +502,7 @@ fn resolve_action(addr: &str, args: &[rosc::OscType]) -> OscAction {
         "/cued/cues/request" => return OscAction::CueListRequest,
         "/cued/playhead/request" => return OscAction::PlayheadRequest,
         addr if addr.starts_with("/cued/cue/") => parse_cue_address(addr, args),
+        addr if addr.starts_with("/cued/patch/") => return patch_mix_action(addr, args),
         addr if !addr.starts_with("/cued/") => return resolve_qlab(addr, args),
         _ => return OscAction::Unmatched,
     };
@@ -855,6 +856,38 @@ fn cue_number_arg(args: &[rosc::OscType]) -> Option<String> {
         rosc::OscType::Float(f) => Some(format!("{f}")),
         _ => None,
     })
+}
+
+/// The Mixer by OSC: `/cued/patch/{name}/mute {0|1}`, `.../solo {0|1}` and
+/// `.../level {dB}` (the fader). `{name}` is the Output Patch's name (or
+/// its id); with no argument, mute and solo toggle.
+fn patch_mix_action(addr: &str, args: &[rosc::OscType]) -> OscAction {
+    let Some((patch, what)) = addr
+        .strip_prefix("/cued/patch/")
+        .and_then(|r| r.rsplit_once('/'))
+    else {
+        return OscAction::Unmatched;
+    };
+    if patch.is_empty() {
+        return OscAction::Unmatched;
+    }
+    let value = match what {
+        "mute" | "solo" => match args.first() {
+            None => serde_json::Value::Null, // toggle
+            Some(_) => match bool_arg(args) {
+                Some(b) => serde_json::json!(b),
+                None => return OscAction::Unmatched,
+            },
+        },
+        "level" => match numeric_arg(args) {
+            Some(db) if db.is_finite() => serde_json::json!(db.clamp(-60.0, 12.0)),
+            _ => return OscAction::Unmatched,
+        },
+        _ => return OscAction::Unmatched,
+    };
+    OscAction::Command(serde_json::json!({
+        "command": "patch_mix", "patch": patch, "field": what, "value": value,
+    }))
 }
 
 /// A boolean argument as QLab takes it (`1`/`0`, `true`/`false`).
@@ -1679,6 +1712,25 @@ mod tests {
 
     fn is_matched(addr: &str, args: &[rosc::OscType]) -> bool {
         !matches!(resolve_action(addr, args), OscAction::Unmatched)
+    }
+
+    #[test]
+    fn mixer_addresses() {
+        use rosc::OscType::{Float, Int};
+        let cmd = |a: &str, args: Vec<rosc::OscType>| match resolve_action(a, &args) {
+            OscAction::Command(c) => Some(c),
+            _ => None,
+        };
+        let c = cmd("/cued/patch/Main PA/mute", vec![Int(1)]).unwrap();
+        assert_eq!(c["command"], "patch_mix");
+        assert_eq!(c["patch"], "Main PA");
+        assert_eq!(c["field"], "mute");
+        assert_eq!(c["value"], true);
+        assert!(cmd("/cued/patch/Main/solo", vec![]).unwrap()["value"].is_null());
+        assert_eq!(cmd("/cued/patch/Main/level", vec![Float(-90.0)]).unwrap()["value"], -60.0);
+        assert!(cmd("/cued/patch/Main/level", vec![]).is_none());
+        assert!(cmd("/cued/patch/Main/pan", vec![Int(1)]).is_none());
+        assert!(cmd("/cued/patch//mute", vec![]).is_none());
     }
 
     #[test]

@@ -52,6 +52,41 @@ pub struct OutputPatch {
     /// Plug-in effects on this patch (see `plugins::insert_bus`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inserts: Vec<crate::plugins::helper::InsertSpec>,
+    /// Mixer mute. An operator's listening control, so it is never saved:
+    /// a show always opens with every patch audible.
+    #[serde(skip)]
+    pub muted: bool,
+    /// Mixer solo: while any patch in the workspace is soloed, only soloed
+    /// patches are heard. Not saved, like `muted`.
+    #[serde(skip)]
+    pub solo: bool,
+}
+
+impl OutputPatch {
+    /// The gain actually applied to this patch's sound: the fader, or
+    /// silence when muted or when another patch is soloed. `any_solo`: see
+    /// [`any_solo`].
+    pub fn effective_gain(&self, any_solo: bool) -> f32 {
+        if self.muted || (any_solo && !self.solo) {
+            0.0
+        } else {
+            crate::cue::types::db_to_linear(self.gain_db as f64) as f32
+        }
+    }
+}
+
+/// Whether any of `patches` is soloed.
+pub fn any_solo(patches: &[OutputPatch]) -> bool {
+    patches.iter().any(|p| p.solo)
+}
+
+/// Every patch's effective gain, in order.
+pub fn effective_gains(patches: &[OutputPatch]) -> Vec<(OutputPatchId, f32)> {
+    let solo = any_solo(patches);
+    patches
+        .iter()
+        .map(|p| (p.id, p.effective_gain(solo)))
+        .collect()
 }
 
 impl OutputPatch {
@@ -77,6 +112,8 @@ impl OutputPatch {
             gain_db: 0.0,
             speakers: Vec::new(),
             inserts: Vec::new(),
+            muted: false,
+            solo: false,
         }
     }
 }

@@ -111,6 +111,28 @@ pub async fn list_input_devices() -> Result<Vec<DeviceInfo>, String> {
 pub struct OutputPatchTable {
     pub patches: Vec<OutputPatch>,
     pub default_patch_id: Option<String>,
+    /// Ids of muted patches (mixer state; not saved with the show).
+    pub muted: Vec<String>,
+    /// Ids of soloed patches.
+    pub soloed: Vec<String>,
+}
+
+impl OutputPatchTable {
+    fn of(ws: &crate::show::workspace::Workspace) -> Self {
+        let ids = |f: fn(&OutputPatch) -> bool| {
+            ws.output_patches
+                .iter()
+                .filter(|p| f(p))
+                .map(|p| p.id.to_string())
+                .collect()
+        };
+        Self {
+            patches: ws.output_patches.clone(),
+            default_patch_id: ws.default_output_patch_id.map(|id| id.to_string()),
+            muted: ids(|p| p.muted),
+            soloed: ids(|p| p.solo),
+        }
+    }
 }
 
 /// Return all configured Output Patches (workspace-level, persisted).
@@ -121,10 +143,7 @@ pub fn get_output_patches(
 ) -> Result<OutputPatchTable, String> {
     let slot = state.slot(&window);
     let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
-    Ok(OutputPatchTable {
-        patches: ws.output_patches.clone(),
-        default_patch_id: ws.default_output_patch_id.map(|id| id.to_string()),
-    })
+    Ok(OutputPatchTable::of(&ws))
 }
 
 /// Create or update an Output Patch in the workspace.
@@ -159,6 +178,8 @@ pub fn set_output_patch(
             gain_db: 0.0,
             speakers: Vec::new(),
             inserts: Vec::new(),
+            muted: false,
+            solo: false,
         }),
     }
     // The first patch ever created becomes the default automatically.
@@ -243,7 +264,16 @@ pub fn set_output_patch_gain(
         patch.gain_db = gain_db;
         ws.mark_modified();
     }
-    let gain = crate::cue::types::db_to_linear(gain_db as f64) as f32;
+    // Muted (or not soloed) stays silent: the fader is remembered for later.
+    let gain = {
+        let ws = slot.workspace.lock().map_err(|e| e.to_string())?;
+        let solo = crate::engine::device_manager::any_solo(&ws.output_patches);
+        ws.output_patches
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.effective_gain(solo))
+            .unwrap_or(1.0)
+    };
     state
         .audio_engine
         .set_patch_gain(id, gain)
@@ -255,6 +285,140 @@ pub fn set_output_patch_gain(
         serde_json::json!({}),
     );
     Ok(())
+}
+
+/// Mute and/or solo an Output Patch (the Mixer's M and S buttons).
+///
+/// Mixer state only: not saved with the show and not an undoable edit. While
+/// any patch of the workspace is soloed, only soloed patches are heard. The
+/// change ramps over [`MIX_RAMP`] so a mute doesn't click.
+#[tauri::command]
+pub fn set_output_patch_mix(
+    patch_id: String,
+    muted: Option<bool>,
+    solo: Option<bool>,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
+    let id: Uuid = patch_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let changes = {
+        let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
+        apply_patch_mix(&mut ws.output_patches, id, muted, solo)?
+    };
+    ramp_patch_gains(&state.audio_engine, changes);
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "patch-mix-changed",
+        serde_json::json!({}),
+    );
+    Ok(())
+}
+
+/// How long a mute, unmute or solo takes to land.
+pub const MIX_RAMP: std::time::Duration = std::time::Duration::from_millis(40);
+
+/// Set `id`'s mute/solo and return every patch whose effective gain changed,
+/// as (patch, from, to).
+pub(crate) fn apply_patch_mix(
+    patches: &mut [OutputPatch],
+    id: Uuid,
+    muted: Option<bool>,
+    solo: Option<bool>,
+) -> Result<Vec<(Uuid, f32, f32)>, String> {
+    use crate::engine::device_manager::effective_gains;
+    let before = effective_gains(patches);
+    let patch = patches
+        .iter_mut()
+        .find(|p| p.id == id)
+        .ok_or_else(|| format!("Output patch {id} not found"))?;
+    if let Some(m) = muted {
+        patch.muted = m;
+    }
+    if let Some(s) = solo {
+        patch.solo = s;
+    }
+    let after = effective_gains(patches);
+    Ok(before
+        .into_iter()
+        .zip(after)
+        .filter(|((_, a), (_, b))| a != b)
+        .map(|((id, a), (_, b))| (id, a, b))
+        .collect())
+}
+
+/// Move each patch's gain from → to in small steps over [`MIX_RAMP`], off
+/// the calling thread.
+fn ramp_patch_gains(
+    engine: &std::sync::Arc<crate::engine::AudioEngine>,
+    changes: Vec<(Uuid, f32, f32)>,
+) {
+    if changes.is_empty() {
+        return;
+    }
+    const STEPS: u32 = 8;
+    let engine = std::sync::Arc::clone(engine);
+    std::thread::spawn(move || {
+        for step in 1..=STEPS {
+            let t = step as f32 / STEPS as f32;
+            for &(id, from, to) in &changes {
+                let _ = engine.set_patch_gain(id, from + (to - from) * t);
+            }
+            if step < STEPS {
+                std::thread::sleep(MIX_RAMP / STEPS);
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod mix_tests {
+    use super::*;
+
+    fn patch(name: &str, gain_db: f32) -> OutputPatch {
+        let mut p = OutputPatch::new(name, "dev", vec![0, 1]);
+        p.gain_db = gain_db;
+        p
+    }
+
+    #[test]
+    fn mute_and_solo_decide_who_is_heard() {
+        let mut ps = vec![
+            patch("Main", 0.0),
+            patch("Monitors", -6.0),
+            patch("FX", 0.0),
+        ];
+        let (a, b, c) = (ps[0].id, ps[1].id, ps[2].id);
+        // Mute Main: only Main changes, to silence.
+        let ch = apply_patch_mix(&mut ps, a, Some(true), None).unwrap();
+        assert_eq!(ch, vec![(a, 1.0, 0.0)]);
+        // Solo Monitors: FX goes silent, Monitors keeps its fader, Main stays muted.
+        let ch = apply_patch_mix(&mut ps, b, None, Some(true)).unwrap();
+        assert_eq!(ch, vec![(c, 1.0, 0.0)]);
+        let solo = crate::engine::device_manager::any_solo(&ps);
+        assert!((ps[1].effective_gain(solo) - 0.501).abs() < 0.01);
+        // Soloing a muted patch doesn't unmute it.
+        apply_patch_mix(&mut ps, a, None, Some(true)).unwrap();
+        assert_eq!(ps[0].effective_gain(true), 0.0);
+        // Clear the solos: FX comes back, Main is still muted.
+        apply_patch_mix(&mut ps, a, None, Some(false)).unwrap();
+        let ch = apply_patch_mix(&mut ps, b, None, Some(false)).unwrap();
+        assert_eq!(ch, vec![(c, 0.0, 1.0)]);
+        assert!(apply_patch_mix(&mut ps, Uuid::new_v4(), Some(true), None).is_err());
+    }
+
+    #[test]
+    fn mixer_state_is_never_saved() {
+        let mut p = patch("Main", 0.0);
+        p.muted = true;
+        p.solo = true;
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(!json.contains("muted") && !json.contains("solo"));
+        let back: OutputPatch = serde_json::from_str(&json).unwrap();
+        assert!(!back.muted && !back.solo);
+    }
 }
 
 /// Set the workspace's default Output Patch (used by cues with no explicit patch).

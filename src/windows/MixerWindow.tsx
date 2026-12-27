@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import type { OutputPatch } from "../lib/types";
-import { getOutputPatchTable, setOutputPatchGain } from "../lib/commands";
+import { getOutputPatchTable, setOutputPatchGain, setOutputPatchMix } from "../lib/commands";
 
 const FADER_MIN = -60;
 const FADER_MAX = 12;
@@ -265,17 +265,51 @@ function VerticalFader({
   );
 }
 
+function MixButton({
+  label, title, on, color, onClick,
+}: {
+  label: string; title: string; on: boolean; color: string; onClick: () => void;
+}) {
+  return (
+    <button
+      title={title}
+      aria-pressed={on}
+      onClick={onClick}
+      style={{
+        width: 30, height: 20, fontSize: 10, fontWeight: 700, cursor: "pointer",
+        borderRadius: 4, border: `1px solid ${on ? color : "var(--wc-border-strong)"}`,
+        background: on ? color : "transparent",
+        color: on ? "#000" : "var(--wc-text-muted)",
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
 function MixerStrip({
   patch,
   gain,
   level,
   onGain,
+  muted,
+  soloed,
+  silencedBySolo,
+  onMute,
+  onSolo,
 }: {
   patch: OutputPatch;
   gain: number;
   level: PatchLevel | undefined;
   onGain: (v: number) => void;
+  muted: boolean;
+  soloed: boolean;
+  /** Another patch is soloed, so this one is silent. */
+  silencedBySolo: boolean;
+  onMute: () => void;
+  onSolo: () => void;
 }) {
+  const silent = muted || silencedBySolo;
   return (
     <div
       style={{
@@ -283,6 +317,7 @@ function MixerStrip({
         width: 96, flexShrink: 0, padding: "10px 8px 8px",
         borderRight: "1px solid var(--wc-border)",
         background: "var(--wc-bg-surface)",
+        opacity: silent ? 0.6 : 1,
       }}
     >
       <span
@@ -313,13 +348,32 @@ function MixerStrip({
       >
         {gain > 0 ? "+" : ""}{gain.toFixed(1)} dB
       </span>
+      <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+        <MixButton
+          label="M" title={muted ? "Unmute" : "Mute"} on={muted}
+          color="var(--wc-error-fg, #e5484d)" onClick={onMute}
+        />
+        <MixButton
+          label="S" title={soloed ? "Unsolo" : "Solo: hear only soloed patches"} on={soloed}
+          color="var(--wc-warn-fg, #f5d90a)" onClick={onSolo}
+        />
+      </div>
     </div>
   );
+}
+
+function toggled(set: Set<string>, id: string, on: boolean): Set<string> {
+  const next = new Set(set);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
 }
 
 export function MixerWindow() {
   const [patches, setPatches] = useState<OutputPatch[]>([]);
   const [gains, setGains] = useState<Record<string, number>>({});
+  const [muted, setMuted] = useState<Set<string>>(new Set());
+  const [soloed, setSoloed] = useState<Set<string>>(new Set());
   // By patch id: with several workspaces open, two shows' patches never share
   // a meter.
   const [levels, setLevels] = useState<Record<string, PatchLevel>>({});
@@ -334,6 +388,8 @@ export function MixerWindow() {
     getOutputPatchTable()
       .then((t) => {
         setPatches(t.patches);
+        setMuted(new Set(t.muted ?? []));
+        setSoloed(new Set(t.soloed ?? []));
         setGains((prev) => {
           const next: Record<string, number> = {};
           for (const p of t.patches) next[p.id] = prev[p.id] ?? p.gain_db ?? 0;
@@ -355,7 +411,10 @@ export function MixerWindow() {
     });
     // Patch table edits in Preferences arrive as workspace-modified.
     const unlistenWs = listen("workspace-modified", reload);
+    // Mute / solo from OSC or another window.
+    const unlistenMix = listen("patch-mix-changed", reload);
     return () => {
+      void unlistenMix.then((u) => u());
       void unlistenLevels.then((u) => u());
       void unlistenWs.then((u) => u());
     };
@@ -431,6 +490,19 @@ export function MixerWindow() {
               gain={gains[patch.id] ?? 0}
               level={levels[patch.id]}
               onGain={(v) => commitGain(patch.id, v)}
+              muted={muted.has(patch.id)}
+              soloed={soloed.has(patch.id)}
+              silencedBySolo={soloed.size > 0 && !soloed.has(patch.id)}
+              onMute={() => {
+                const on = !muted.has(patch.id);
+                setMuted((m) => toggled(m, patch.id, on));
+                setOutputPatchMix(patch.id, { muted: on }).catch(console.error);
+              }}
+              onSolo={() => {
+                const on = !soloed.has(patch.id);
+                setSoloed((m) => toggled(m, patch.id, on));
+                setOutputPatchMix(patch.id, { solo: on }).catch(console.error);
+              }}
             />
           ))}
         </div>

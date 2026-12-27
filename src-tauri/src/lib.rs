@@ -63,7 +63,7 @@ use commands::{
     device_cmds::{
         get_output_patches, list_input_devices, list_output_devices, open_mixer_window,
         refresh_devices, remove_output_patch, set_default_output_patch, set_output_patch,
-        set_output_patch_gain,
+        set_output_patch_gain, set_output_patch_mix,
     },
     health_cmds::{get_health_alerts, restore_audio_device},
     input_cmds::{add_input_patch, list_input_patches, remove_input_patch, update_input_patch},
@@ -749,6 +749,7 @@ pub fn run() {
             remove_output_patch,
             set_default_output_patch,
             set_output_patch_gain,
+            set_output_patch_mix,
             open_mixer_window,
             refresh_devices,
             // Preferences

@@ -164,6 +164,8 @@ Cued listens on UDP **53001** (configurable). Examples:
 | `/cued/stop` · `/cued/hardstop` | Stop all (soft fade) / hard stop all |
 | `/cued/pause` · `/cued/resume` · `/cued/pause_toggle` | Pause / resume control |
 | `/cued/cue/{number}/go` · `/cued/cue/{number}/select` | Jump to / select a specific cue |
+| `/cued/patch/{name}/mute` · `/cued/patch/{name}/solo` `[0\|1]` | Mixer mute / solo of an Output Patch (no argument toggles) |
+| `/cued/patch/{name}/level {dB}` | Mixer fader of an Output Patch (−60…+12) |
 
 **QLab-compatible addresses.** Controllers written for QLab work too — with or
 without a `/workspace/{id}` prefix. Set Cued's OSC port to **53000** (QLab's) if the

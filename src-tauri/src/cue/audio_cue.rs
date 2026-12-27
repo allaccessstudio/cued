@@ -353,9 +353,7 @@ impl AudioCue {
             voice.patched = true;
             voice.patch_id = Some(patch.id);
             voice.patch_slot = crate::engine::patch_meters::slot_for(patch.id);
-            voice
-                .inner
-                .set_patch_gain(crate::cue::types::db_to_linear(patch.gain_db as f64) as f32);
+            voice.inner.set_patch_gain(context.patch_gain(patch));
             patch_device = Some(patch.device_id.clone());
         }
 
