@@ -3,6 +3,14 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.64 (2026-12-27)
+
+### Added
+- **Video speed**: a Video cue's Time tab has a Speed setting (0.1–4×). The
+  picture and its sound change speed together; the sound changes pitch,
+  like tape. The cue's duration follows, so Auto-Follow and the remaining
+  time are right.
+
 ## 1.5.63 (2026-12-27)
 
 ### Added

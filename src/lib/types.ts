@@ -439,6 +439,8 @@ export interface VideoCueData extends CueSummary {
   output_patch_id: string | null;
   /** Freeze on the last frame at natural EOF instead of cutting to black. */
   hold_last_frame: boolean;
+  /** Playback speed, picture and sound together (1 = normal, 0.1–4). */
+  rate?: number;
   geometry: VideoGeometry;
   layer_style: LayerStyle;
   slices: SliceList;

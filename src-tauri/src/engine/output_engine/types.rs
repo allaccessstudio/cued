@@ -905,6 +905,9 @@ pub struct ContentRequest<'a> {
     /// video would display its first frame — the opposite of what a Load Cue
     /// is for.
     pub preload: bool,
+    /// Playback speed of a video (1.0 = normal). Images and live sources
+    /// ignore it.
+    pub speed: f64,
 }
 
 // ---------------------------------------------------------------------------
