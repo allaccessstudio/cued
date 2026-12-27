@@ -743,13 +743,17 @@ mod net_fade_tests {
         c.cancel.store(true, Ordering::SeqCst);
         h.join().unwrap();
         let v = recv_pairs(&sock);
-        // It went back to the start after the first pass: once it has
-        // climbed the right side, a later value is on the bottom edge again.
-        // (No fixed sample index — CI timers oversleep, so how many values
-        // arrive per pass varies a lot.)
-        let climbed = v.iter().position(|(_, y)| *y > 0.5);
-        let back =
-            climbed.is_some_and(|i| v[i + 1..].iter().any(|(x, y)| y.abs() < 1e-4 && *x < 0.99));
-        assert!(back, "no second pass: {v:?}");
+        // It went back to the start: within one pass X never decreases (along
+        // the bottom, then straight up the right side), so X dropping means a
+        // new pass began. No timing assumption — CI timers oversleep a lot,
+        // and a pass may be sampled only two or three times.
+        let restarted = v.windows(2).any(|w| w[1].0 < w[0].0 - 0.05);
+        assert!(restarted, "no second pass: {v:?}");
+        // And every value is on the L (never off the path).
+        assert!(
+            v.iter()
+                .all(|(x, y)| y.abs() < 1e-4 || (x - 1.0).abs() < 1e-4),
+            "{v:?}"
+        );
     }
 }
