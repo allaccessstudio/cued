@@ -196,8 +196,18 @@ fn build_ass_text(
     let look_tags = look.ass_tags();
     let tags = format!("{{\\an{an}\\fn{font}\\fs{size}\\c{ass_color}{look_tags}}}");
     // ASS line breaks are \N, not \n.
-    let body = text.replace('\n', "\\N");
+    // Braces open ASS override tags: escape them so they show as typed.
+    let body = text
+        .replace('{', "\\{")
+        .replace('}', "\\}")
+        .replace('\n', "\\N");
     format!("{tags}{body}")
+}
+
+/// Local wall-clock time, for live text. Falls back to UTC when the time
+/// zone can't be found.
+fn local_now() -> jiff::civil::DateTime {
+    jiff::Zoned::now().datetime()
 }
 
 // ---------------------------------------------------------------------------
@@ -243,6 +253,13 @@ pub struct TextCue {
     in_pre_wait: bool,
     play_generation: u64,
     auto_continue_fired: bool,
+
+    /// Live text (`text_tokens`): the wall-clock time the text first showed,
+    /// time spent paused, and the last text sent (resent only on a change).
+    shown_at_wall: Option<jiff::civil::DateTime>,
+    paused_at: Option<Instant>,
+    paused_total: Duration,
+    last_rendered: Option<String>,
 }
 
 impl TextCue {
@@ -271,7 +288,45 @@ impl TextCue {
             in_pre_wait: false,
             play_generation: 0,
             auto_continue_fired: false,
+            shown_at_wall: None,
+            paused_at: None,
+            paused_total: Duration::ZERO,
+            last_rendered: None,
         }
+    }
+
+    /// The text to show now: `text` with its clock and countdown tokens filled.
+    fn live_text(&self) -> String {
+        if !crate::cue::text_tokens::has_tokens(&self.text) {
+            return self.text.clone();
+        }
+        let now = local_now();
+        let paused_now = self.paused_at.map(|t| t.elapsed()).unwrap_or_default();
+        let ctx = crate::cue::text_tokens::TokenContext {
+            now,
+            started: self.shown_at_wall.unwrap_or(now),
+            elapsed: self
+                .action_elapsed()
+                .saturating_sub(self.paused_total + paused_now),
+            duration: self.duration(),
+        };
+        crate::cue::text_tokens::render(&self.text, &ctx)
+    }
+
+    /// Send `text` to the output, styled.
+    fn show(&mut self, text: String, context: &CueContext) {
+        let ass_text = build_ass_text(
+            &text,
+            &self.font,
+            self.font_size,
+            &self.text_color,
+            self.position,
+            &self.look,
+        );
+        context
+            .output_engine
+            .show_text_overlay(&ass_text, self.output_id);
+        self.last_rendered = Some(text);
     }
 
     fn start_text_action(&mut self, context: &CueContext) -> Result<()> {
@@ -283,19 +338,13 @@ impl TextCue {
             return Ok(());
         }
 
-        let ass_text = build_ass_text(
-            &self.text,
-            &self.font,
-            self.font_size,
-            &self.text_color,
-            self.position,
-            &self.look,
-        );
-        context
-            .output_engine
-            .show_text_overlay(&ass_text, self.output_id);
-
         self.action_started_at = Some(Instant::now());
+        self.shown_at_wall = Some(local_now());
+        self.paused_at = None;
+        self.paused_total = Duration::ZERO;
+        let text = self.live_text();
+        self.show(text, context);
+
         self.in_pre_wait = false;
         context.emit(CueEvent::ActionStarted { cue_id: self.id });
         Ok(())
@@ -373,6 +422,8 @@ impl Cue for TextCue {
     fn stop(&mut self, context: &CueContext) -> Result<()> {
         self.in_pre_wait = false;
         context.output_engine.clear_text_overlay(self.output_id);
+        self.last_rendered = None;
+        self.paused_at = None;
         self.state = CueState::Standby;
         self.started_at = None;
         self.action_started_at = None;
@@ -384,6 +435,8 @@ impl Cue for TextCue {
     fn pause(&mut self, _context: &CueContext) -> Result<()> {
         if self.state == CueState::Running {
             self.state = CueState::Paused;
+            // A countdown or elapsed time holds while paused.
+            self.paused_at = Some(Instant::now());
         }
         Ok(())
     }
@@ -391,6 +444,9 @@ impl Cue for TextCue {
     fn resume(&mut self, _context: &CueContext) -> Result<()> {
         if self.state == CueState::Paused {
             self.state = CueState::Running;
+            if let Some(t) = self.paused_at.take() {
+                self.paused_total += t.elapsed();
+            }
         }
         Ok(())
     }
@@ -400,6 +456,8 @@ impl Cue for TextCue {
     }
 
     fn reset(&mut self) -> Result<()> {
+        self.last_rendered = None;
+        self.paused_at = None;
         self.state = CueState::Standby;
         self.started_at = None;
         self.action_started_at = None;
@@ -413,6 +471,17 @@ impl Cue for TextCue {
             if let Err(e) = self.start_text_action(context) {
                 log::warn!("TextCue '{}' failed to start action: {e}", self.name);
                 self.state = CueState::Standby;
+            }
+            return Ok(());
+        }
+        // Live text: refresh the clock / countdown when what it shows changes.
+        let showing = matches!(self.state, CueState::Running | CueState::Paused)
+            && !self.in_pre_wait
+            && self.last_rendered.is_some();
+        if showing && crate::cue::text_tokens::has_tokens(&self.text) {
+            let text = self.live_text();
+            if self.last_rendered.as_deref() != Some(text.as_str()) {
+                self.show(text, context);
             }
         }
         Ok(())

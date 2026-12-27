@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { TextCueData, TextLook, TextPosition } from "../../lib/types";
 import { DEFAULT_TEXT_LOOK } from "../../lib/types";
 import { listSystemFonts } from "../../lib/commands";
@@ -19,6 +19,18 @@ const POSITION_GRID: { value: TextPosition; label: string }[] = [
   { value: "bottom_right",  label: "↘" },
 ];
 
+/** Live tokens (filled in while the cue shows — see `text_tokens.rs`). */
+const LIVE_TOKENS: { token: string; label: string }[] = [
+  { token: "{time}", label: "Clock (19:30:05)" },
+  { token: "{time:hm}", label: "Clock, no seconds (19:30)" },
+  { token: "{time12}", label: "12-hour clock (7:30:05 PM)" },
+  { token: "{date}", label: "Date (Sun 27 Dec 2026)" },
+  { token: "{countdown:5:00}", label: "Countdown from 5:00" },
+  { token: "{until:19:30}", label: "Countdown to 19:30" },
+  { token: "{remaining}", label: "Time left of the display duration" },
+  { token: "{elapsed}", label: "Time since the cue started" },
+];
+
 export function TextTab({
   cue,
   onSave,
@@ -27,6 +39,20 @@ export function TextTab({
   onSave: (p: Partial<TextCueData>) => Promise<void>;
 }) {
   const [fonts, setFonts] = useState<string[]>([]);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+
+  /** Put a live token at the cursor (or the end). */
+  const insertToken = (token: string) => {
+    const el = textRef.current;
+    const at = el ? el.selectionStart : cue.text.length;
+    const end = el ? el.selectionEnd : at;
+    const text = cue.text.slice(0, at) + token + cue.text.slice(end);
+    void onSave({ text });
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(at + token.length, at + token.length);
+    });
+  };
 
   useEffect(() => {
     listSystemFonts().then(setFonts).catch(console.error);
@@ -36,6 +62,7 @@ export function TextTab({
     <div style={{ display: "flex", flexDirection: "column" }}>
       <Field label="Text">
         <textarea
+          ref={textRef}
           value={cue.text}
           onChange={(e) => void onSave({ text: e.target.value })}
           rows={5}
@@ -48,6 +75,19 @@ export function TextTab({
           }}
           placeholder="Enter text to display…"
         />
+        <Select
+          value=""
+          onChange={(e) => e.target.value && insertToken(e.target.value)}
+          style={{ ...inputStyle, marginTop: 4 }}
+        >
+          <option value="">Insert live clock or countdown…</option>
+          {LIVE_TOKENS.map((t) => (
+            <option key={t.token} value={t.token}>{t.label}</option>
+          ))}
+        </Select>
+        <span style={{ fontSize: 10, color: "var(--wc-text-faint)", marginTop: 3 }}>
+          Clocks and countdowns update while the cue shows. Type {"{{"} for a literal brace.
+        </span>
       </Field>
 
       <Field label="Font">

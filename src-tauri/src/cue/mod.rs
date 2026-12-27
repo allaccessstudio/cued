@@ -29,6 +29,7 @@ pub mod registry;
 pub mod script_cue;
 pub mod stop_cue;
 pub mod text_cue;
+pub mod text_tokens;
 pub mod timecode_cue;
 pub mod traits;
 pub mod types;
