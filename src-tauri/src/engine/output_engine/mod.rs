@@ -46,6 +46,7 @@ pub use blend::BlendMode;
 pub use motion::{
     CurveMotion, LayerMotion, MotionParam, MotionProgram, MotionStop, PathMotion, PlainPath,
 };
+pub use slot::{playback_speed, MAX_SPEED, MIN_SPEED};
 use types::compose_display_props;
 pub use types::{
     pan_from_translation, ContentRequest, CrossfadePhase, CrossfadeRequest, FitMode, LayerStyle,
@@ -711,6 +712,7 @@ impl OutputEngine {
                 layer_style: req.layer_style,
                 slices: req.slices,
                 preload: req.preload,
+                speed: req.speed,
             },
         );
 
@@ -1011,6 +1013,7 @@ impl OutputEngine {
             live_source: false,
             layer_style: LayerStyle::default(),
             slices: Vec::new(),
+            speed: 1.0,
         })
     }
 

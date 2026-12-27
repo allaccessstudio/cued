@@ -212,15 +212,15 @@ export function TimeTab({
             </div>
           </ToggleRow>
 
-          {isAudio && (
+          {(isAudio || isVideo) && (
             <Grid2>
-              <MiniField label="Rate (0.1 – 4×)">
+              <MiniField label={isVideo ? "Speed (0.1 – 4×, sound follows)" : "Rate (0.1 – 4×)"}>
                 <NumberInput
-                  value={cue.rate}
+                  value={("rate" in cue ? cue.rate : undefined) ?? 1}
                   step={0.1}
                   min={0.1}
                   max={4}
-                  onCommit={(v) => onSave({ rate: v })}
+                  onCommit={(v) => onSave({ rate: v } as never)}
                 />
               </MiniField>
             </Grid2>

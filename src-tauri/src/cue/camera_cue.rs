@@ -225,6 +225,7 @@ impl CameraCue {
             preload: false,
             layer_style: self.layer_style,
             slices: Vec::new(),
+            speed: 1.0,
         })?;
 
         self.active_voice_id = Some(voice_id);

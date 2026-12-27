@@ -262,6 +262,8 @@ pub(super) struct SlotState {
     pub motion: Option<MotionRun>,
     /// Keeps the picture with its sound on long plays (`av_sync.rs`).
     pub av_sync: Option<super::av_sync::AvSync>,
+    /// The cue's own playback speed; drift correction nudges around it.
+    pub base_speed: f64,
     /// The layer's offset while no motion runs: where the last one left it.
     pub motion_rest: LayerMotion,
     /// Width / height of this slot's output at the last rendered frame — what
@@ -301,6 +303,7 @@ impl SlotState {
             crossfade: None,
             motion: None,
             av_sync: None,
+            base_speed: 1.0,
             motion_rest: LayerMotion::IDENTITY,
             motion_aspect: 16.0 / 9.0,
         }
@@ -621,6 +624,8 @@ pub(super) struct SlotLoad {
     /// Decode into the slot but hold the reveal (Load Cue) — see
     /// [`SlotState::preloaded`].
     pub preload: bool,
+    /// Video playback speed (1.0 = normal).
+    pub speed: f64,
 }
 
 /// Load content into an (idle) slot.
@@ -637,6 +642,7 @@ pub(super) fn load_into_slot(slot: &Arc<VideoSlot>, load: SlotLoad) {
         st.voice_id = Some(load.voice_id);
         st.audio_voice_id = load.audio_voice_id;
         st.av_sync = None;
+        st.base_speed = playback_speed(load.speed);
         st.geometry = load.geometry;
         st.crop_applied = !load.geometry.has_crop();
         st.layer_key = resolve_layer_key(load.layer_style.layer, seq);
@@ -697,9 +703,10 @@ pub(super) fn load_into_slot(slot: &Arc<VideoSlot>, load: SlotLoad) {
             "no"
         };
         (lib.mpv_set_property_string)(ctx, cs("keep-open").as_ptr(), cs(keep_open).as_ptr());
-        // A drift correction from the slot's previous content must not carry
-        // over: every load starts at normal speed.
-        (lib.mpv_set_property_string)(ctx, cs("speed").as_ptr(), cs("1").as_ptr());
+        // Every load starts at the cue's own speed: a drift correction from
+        // the slot's previous content must not carry over.
+        let speed = cs(&format!("{:.6}", playback_speed(load.speed)));
+        (lib.mpv_set_property_string)(ctx, cs("speed").as_ptr(), speed.as_ptr());
 
         let mut opts: Vec<String> = vec!["audio=no".to_string()];
         if load.is_image {
@@ -1677,6 +1684,20 @@ pub(super) fn displayed_size(slot: &Arc<VideoSlot>) -> Option<(f64, f64)> {
     (w > 0.0 && h > 0.0).then_some((w, h))
 }
 
+/// A cue's playback speed made safe for mpv (0.1×–4×; nonsense → 1×).
+pub fn playback_speed(speed: f64) -> f64 {
+    if speed.is_finite() && speed > 0.0 {
+        speed.clamp(MIN_SPEED, MAX_SPEED)
+    } else {
+        1.0
+    }
+}
+
+/// Slowest video speed.
+pub const MIN_SPEED: f64 = 0.1;
+/// Fastest video speed.
+pub const MAX_SPEED: f64 = 4.0;
+
 /// One `time-pos` reading: let the drift controller nudge mpv's speed so the
 /// picture keeps pace with its sound (see `av_sync.rs`).
 fn track_av_drift(slot: &Arc<VideoSlot>, lib: &MpvLib, ctx: *mut c_void, time_secs: f64) {
@@ -1696,10 +1717,12 @@ fn track_av_drift(slot: &Arc<VideoSlot>, lib: &MpvLib, ctx: *mut c_void, time_se
         if st.audio_voice_id != Some(aid) {
             return;
         }
+        let base = st.base_speed;
         let sync = st
             .av_sync
             .get_or_insert_with(|| super::av_sync::AvSync::new(now));
         sync.update(now, audio_ms as f64, time_secs * 1000.0)
+            .map(|nudge| nudge * base)
     };
     if let Some(speed) = speed {
         let value = cs(&format!("{speed:.6}"));

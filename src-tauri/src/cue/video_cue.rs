@@ -77,6 +77,9 @@ pub struct VideoCue {
     pub output_patch_id: Option<uuid::Uuid>,
     /// Freeze on the last frame at natural EOF instead of cutting to black.
     pub hold_last_frame: bool,
+    /// Playback speed, picture and sound together (1.0 = normal; 0.1–4).
+    /// The sound changes pitch with it, like tape.
+    pub rate: f64,
     /// Visual geometry (fit / position / scale / rotation / crop).
     pub geometry: VideoGeometry,
     /// Compositing (stacking layer, base opacity, blend mode).
@@ -136,6 +139,22 @@ pub struct VideoCue {
 }
 
 impl VideoCue {
+    /// The speed it plays at: `rate`, kept within what mpv and the audio
+    /// engine handle well.
+    pub fn effective_rate(&self) -> f64 {
+        crate::engine::output_engine::playback_speed(self.rate)
+    }
+
+    /// A media-time span as played-out time at this cue's speed.
+    fn at_rate(&self, d: Duration) -> Duration {
+        let r = self.effective_rate();
+        if (r - 1.0).abs() < f64::EPSILON {
+            d
+        } else {
+            Duration::from_secs_f64(d.as_secs_f64() / r)
+        }
+    }
+
     /// Create a new, empty Video Cue with a fresh UUID.
     pub fn new() -> Self {
         Self {
@@ -162,6 +181,7 @@ impl VideoCue {
             output_id: None,
             output_patch_id: None,
             hold_last_frame: false,
+            rate: 1.0,
             geometry: VideoGeometry::default(),
             layer_style: LayerStyle::default(),
             slices: crate::cue::types::SliceList::default(),
@@ -326,6 +346,8 @@ impl VideoCue {
             .inner
             .loops_remaining
             .store(self.loop_count, std::sync::atomic::Ordering::Relaxed);
+        // The sound keeps pace with the picture (mpv plays at the same speed).
+        voice.inner.set_rate(self.effective_rate() as f32);
 
         // Rate defaults to 1.0; SR mismatch is corrected in fill_buffer.
 
@@ -483,6 +505,7 @@ impl VideoCue {
             layer_style: self.layer_style,
             slices,
             preload: self.preloading,
+            speed: self.effective_rate(),
         })?;
 
         self.active_voice_id = Some(voice_id);
@@ -819,7 +842,7 @@ impl Cue for VideoCue {
                 return None;
             } else {
                 let total_ms: u64 = segments.iter().map(|&(s, e, c)| (e - s) * c as u64).sum();
-                return Some(Duration::from_millis(total_ms));
+                return Some(self.at_rate(Duration::from_millis(total_ms)));
             }
         }
         if self.loop_count == u32::MAX {
@@ -829,7 +852,7 @@ impl Cue for VideoCue {
             let start = self.start_time.unwrap_or(Duration::ZERO);
             let end = self.end_time.unwrap_or(d);
             let base = end.saturating_sub(start);
-            base * (self.loop_count + 1)
+            self.at_rate(base * (self.loop_count + 1))
         })
     }
 
@@ -1004,6 +1027,7 @@ impl Cue for VideoCue {
             "output_id": self.output_id,
             "output_patch_id": self.output_patch_id,
             "hold_last_frame": self.hold_last_frame,
+            "rate": self.rate,
             "geometry": self.geometry,
             "layer_style": self.layer_style,
             "slices": self.slices,
@@ -1125,6 +1149,9 @@ impl CueFactory for VideoCueFactory {
         if let Some(b) = value.get("hold_last_frame").and_then(|v| v.as_bool()) {
             cue.hold_last_frame = b;
         }
+        if let Some(r) = value.get("rate").and_then(|v| v.as_f64()) {
+            cue.rate = r;
+        }
         if let Some(g) = value.get("geometry") {
             if let Ok(geometry) = serde_json::from_value::<VideoGeometry>(g.clone()) {
                 cue.geometry = geometry;
@@ -1171,6 +1198,39 @@ impl CueFactory for VideoCueFactory {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn speed_changes_how_long_it_plays() {
+        let mut cue = VideoCue::new();
+        cue.cached_duration = Some(Duration::from_secs(10));
+        assert_eq!(cue.duration(), Some(Duration::from_secs(10)));
+        cue.rate = 2.0;
+        assert_eq!(cue.duration(), Some(Duration::from_secs(5)));
+        cue.rate = 0.5;
+        assert_eq!(cue.duration(), Some(Duration::from_secs(20)));
+        // Out of range or nonsense: clamped, never a division by zero.
+        cue.rate = 0.0;
+        assert_eq!(cue.effective_rate(), 1.0);
+        cue.rate = 50.0;
+        assert_eq!(
+            cue.effective_rate(),
+            crate::engine::output_engine::MAX_SPEED
+        );
+        cue.rate = f64::NAN;
+        assert_eq!(cue.duration(), Some(Duration::from_secs(10)));
+        // Saved and read back; old shows without it play at normal speed.
+        cue.rate = 1.5;
+        let json = cue.serialize();
+        assert_eq!(json["rate"], 1.5);
+        let back = VideoCueFactory.from_json(json.clone()).unwrap();
+        assert_eq!(back.serialize()["rate"], 1.5);
+        let mut old = json.clone();
+        old.as_object_mut().unwrap().remove("rate");
+        assert_eq!(
+            VideoCueFactory.from_json(old).unwrap().serialize()["rate"],
+            1.0
+        );
+    }
 
     #[test]
     fn a_looping_video_with_an_in_point_becomes_one_ab_segment() {
