@@ -3,6 +3,17 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.61 (2026-12-27)
+
+### Added
+- **Mute and solo in the Mixer**: each Output Patch strip has M and S
+  buttons. While any patch is soloed, only soloed patches are heard. Changes
+  fade over 40 ms, so a mute doesn't click. Mute and solo are listening
+  controls, so they are not saved: a show always opens with every patch on.
+- **The Mixer by OSC**: `/cued/patch/{name}/mute`, `/solo` (1, 0, or no
+  argument to toggle) and `/level {dB}`, for TouchOSC fader banks and
+  remote main-volume control.
+
 ## 1.5.60 (2026-12-27)
 
 ### Fixed

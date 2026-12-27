@@ -107,6 +107,14 @@ impl CueContext {
         self.output_patches.iter().find(|p| p.id == id)
     }
 
+    /// The gain to apply to sound routed through `patch`: its fader, or
+    /// silence while it is muted or another patch is soloed.
+    pub fn patch_gain(&self, patch: &OutputPatch) -> f32 {
+        patch.effective_gain(crate::engine::device_manager::any_solo(
+            &self.output_patches,
+        ))
+    }
+
     /// Resolve an OSC Patch by ID.  Returns `None` if the patch is not in the
     /// workspace's OSC patch table.
     pub fn resolve_osc_patch(&self, patch_id: uuid::Uuid) -> Option<&OscPatch> {

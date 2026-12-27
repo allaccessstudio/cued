@@ -384,6 +384,9 @@ export const listOutputDevices = (backend?: string) =>
 export interface OutputPatchTable {
   patches: OutputPatch[];
   default_patch_id: string | null;
+  /** Mixer state (not saved with the show): ids of muted / soloed patches. */
+  muted?: string[];
+  soloed?: string[];
 }
 
 export const getOutputPatchTable = () =>
@@ -401,6 +404,9 @@ export const removeOutputPatch = (patchId: string) =>
   invoke<void>("remove_output_patch", { patchId });
 export const setOutputPatchGain = (patchId: string, gainDb: number) =>
   invoke<void>("set_output_patch_gain", { patchId, gainDb });
+/** Mixer mute / solo (leave one undefined to keep it). */
+export const setOutputPatchMix = (patchId: string, mix: { muted?: boolean; solo?: boolean }) =>
+  invoke<void>("set_output_patch_mix", { patchId, muted: mix.muted ?? null, solo: mix.solo ?? null });
 export const openMixerWindow = () => invoke<void>("open_mixer_window");
 export const setDefaultOutputPatch = (patchId: string | null) =>
   invoke<void>("set_default_output_patch", { patchId });

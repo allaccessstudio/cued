@@ -228,6 +228,29 @@ export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
               }
               // QLab output faders `/cue/{n}/sliderLevel {out} {dB}` (out ≥ 1).
               // QLab `/cue/{n}/fileTarget {path}`: assign a media file.
+              // `/cued/patch/{name}/mute|solo|level`: the Mixer by OSC.
+              case "patch_mix": {
+                const p = e.payload as { patch?: string; field?: string; value?: unknown };
+                if (!p.patch || !p.field) break;
+                const cmds = await import("../lib/commands");
+                const table = await cmds.getOutputPatchTable();
+                const key = p.patch.toLowerCase();
+                const patch =
+                  table.patches.find((x) => x.id === p.patch) ??
+                  table.patches.find((x) => x.name.toLowerCase() === key);
+                if (!patch) break;
+                if (p.field === "level" && typeof p.value === "number") {
+                  await cmds.setOutputPatchGain(patch.id, p.value);
+                } else if (p.field === "mute" || p.field === "solo") {
+                  const list = (p.field === "mute" ? table.muted : table.soloed) ?? [];
+                  const on = typeof p.value === "boolean" ? p.value : !list.includes(patch.id);
+                  await cmds.setOutputPatchMix(
+                    patch.id,
+                    p.field === "mute" ? { muted: on } : { solo: on },
+                  );
+                }
+                break;
+              }
               case "cue_file_target": {
                 const path = (e.payload as { path?: string }).path;
                 if (!path) break;
