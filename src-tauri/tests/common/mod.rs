@@ -479,6 +479,26 @@ impl AudioEngineApi for RecAudio {
         record(&self.0, EngineCall::AudioPlayMicVoice);
         Ok(Uuid::new_v4())
     }
+    #[allow(clippy::too_many_arguments)]
+    fn play_mic_voice_routed(
+        &self,
+        _input: &str,
+        _b: u32,
+        _route: &cued_lib::engine::audio_engine::LiveRoute,
+        _il: usize,
+        _ir: usize,
+        _ol: usize,
+        _or: usize,
+        _g: f32,
+        _p: f32,
+        _fi: u32,
+        _c: FadeCurve,
+    ) -> Result<VoiceId> {
+        // The real engine opens the capture, then starts the voice.
+        record(&self.0, EngineCall::AudioEnsureInputFeed);
+        record(&self.0, EngineCall::AudioPlayMicVoice);
+        Ok(Uuid::new_v4())
+    }
     fn panic_stop_all(&self) -> Result<()> {
         record(&self.0, EngineCall::AudioPanicStopAll);
         Ok(())

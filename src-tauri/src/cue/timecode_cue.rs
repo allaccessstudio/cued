@@ -147,9 +147,17 @@ impl TimecodeCue {
             TcOutputType::Ltc => {
                 let sample_rate = context.audio_engine.sample_rate();
 
-                // Route to the chosen Output Patch (falls back to channels 0/1).
+                // Route to the chosen Output Patch (falls back to channels 0/1),
+                // on the patch's own device. The patch's gain is left out: an
+                // LTC signal's level must not move with a mixer fader.
                 let (mut out_l, mut out_r) = (0usize, 1usize);
+                let mut route = crate::engine::audio_engine::LiveRoute {
+                    cue_id: Some(self.id),
+                    patch_gain: 1.0,
+                    ..Default::default()
+                };
                 if let Some(op) = context.resolve_patch(self.output_patch_id) {
+                    route.output_device = Some(op.device_id.clone());
                     if let Some(&c) = op.channels.first() {
                         out_l = c as usize;
                         out_r = c as usize;
@@ -161,13 +169,19 @@ impl TimecodeCue {
 
                 // A synthetic feed bridges the LTC encoder thread to the mixer:
                 // the generator fills the ring, a live voice routes it to output.
-                match context.audio_engine.register_synthetic_feed(1, sample_rate) {
+                match context.audio_engine.register_synthetic_feed_on(
+                    route.output_device.as_deref(),
+                    1,
+                    sample_rate,
+                ) {
                     Ok((feed_id, prod)) => {
                         let mut start = self.start_frame;
                         start.rate = self.rate;
                         self.active_ltc_gen = Some(LtcGenerator::start(start, sample_rate, prod));
-                        match context.audio_engine.play_mic_voice(
-                            feed_id,
+                        match context.audio_engine.play_mic_voice_routed(
+                            &format!("synthetic:{feed_id}"),
+                            context.audio_buffer_size,
+                            &route,
                             0,
                             0,
                             out_l,

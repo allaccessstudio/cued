@@ -178,12 +178,15 @@ impl VoicePool {
 ///
 /// Owns its own voice pool (mixed only by its own callback — per-stream pools
 /// keep RT `try_lock` contention identical to the single-stream design) and
-/// its own command/status rings.  Live (Mic) voices never land here: input
-/// feeds are drained exclusively by the main stream's callback, so aux
-/// streams get a permanently empty feed list.
+/// its own command/status rings.  Live (Mic) voices patched to this device
+/// read from this stream's **own** input feeds (`input_feeds`): a feed's ring
+/// has one reader, the callback that drains it, so a second output device
+/// captures the inputs it needs itself.
 struct AuxStream {
     /// OS device id this stream is open on.
     device_id: String,
+    /// Live inputs captured for this stream's Mic voices.
+    input_feeds: Arc<Mutex<Vec<InputFeed>>>,
     /// Output channel count of this stream (for channel-bounds alerts).
     channels: u32,
     voices: VoicePool,
@@ -192,6 +195,34 @@ struct AuxStream {
     /// Set by the cpal error callback on DeviceNotAvailable.
     failed: Arc<std::sync::atomic::AtomicBool>,
     _stream: Stream,
+}
+
+/// Where a Mic Cue's live voice goes, beyond its channels: the Output Patch's
+/// device, and what ties the voice to its cue and patch (live cue meter,
+/// mixer fader and patch meter).
+#[derive(Debug, Clone, Default)]
+pub struct LiveRoute {
+    /// The Output Patch's device; `None` / empty = the main output.
+    pub output_device: Option<String>,
+    pub cue_id: Option<Uuid>,
+    pub patch_id: Option<Uuid>,
+    /// The patch's place in the workspace's patch table (its meter).
+    pub patch_slot: Option<u8>,
+    /// The patch's gain (linear), which the mixer fader then moves.
+    pub patch_gain: f32,
+}
+
+impl LiveRoute {
+    fn apply(&self, voice: &mut Voice) {
+        voice.cue_id = self.cue_id;
+        voice.patch_id = self.patch_id;
+        voice.patch_slot = self.patch_slot;
+        voice.inner.set_patch_gain(if self.patch_id.is_some() {
+            self.patch_gain
+        } else {
+            1.0
+        });
+    }
 }
 
 /// The audio engine.
@@ -808,6 +839,32 @@ impl AudioEngine {
     /// needed).  `start` issues the Play command; `false` submits paused.
     /// On failure the voice is handed back so the caller can fall back to
     /// the main stream.
+    /// The open stream on `device_id`, opening it (or reopening a dead one).
+    fn ensure_aux<'a>(
+        &self,
+        aux: &'a mut Vec<AuxStream>,
+        device_id: &str,
+    ) -> Result<&'a mut AuxStream> {
+        // Drop a dead stream for this device so it is reopened fresh below.
+        aux.retain(|s| {
+            !(s.device_id == device_id && s.failed.load(std::sync::atomic::Ordering::Relaxed))
+        });
+        if !aux.iter().any(|s| s.device_id == device_id) {
+            let buffer_size = self
+                .desired_config
+                .lock()
+                .map(|c| c.buffer_size)
+                .unwrap_or(256);
+            let s = open_aux_stream(device_id, buffer_size, Arc::clone(&self.master_gain))?;
+            log::info!("[audio] aux output stream opened on '{device_id}'");
+            crate::health::clear("output-patch-device");
+            aux.push(s);
+        }
+        aux.iter_mut()
+            .find(|s| s.device_id == device_id)
+            .ok_or_else(|| anyhow!("aux stream vanished"))
+    }
+
     fn submit_to_aux(
         &self,
         voice: Voice,
@@ -818,31 +875,9 @@ impl AudioEngine {
             Ok(g) => g,
             Err(_) => return Err((voice, anyhow!("aux_streams mutex poisoned"))),
         };
-
-        // Drop a dead stream for this device so it is reopened fresh below.
-        aux.retain(|s| {
-            !(s.device_id == device_id && s.failed.load(std::sync::atomic::Ordering::Relaxed))
-        });
-
-        if !aux.iter().any(|s| s.device_id == device_id) {
-            let buffer_size = self
-                .desired_config
-                .lock()
-                .map(|c| c.buffer_size)
-                .unwrap_or(256);
-            match open_aux_stream(device_id, buffer_size, Arc::clone(&self.master_gain)) {
-                Ok(s) => {
-                    log::info!("[audio] aux output stream opened on '{device_id}'");
-                    crate::health::clear("output-patch-device");
-                    aux.push(s);
-                }
-                Err(e) => return Err((voice, e)),
-            }
-        }
-
-        // Both branches above guarantee the stream exists here.
-        let Some(stream) = aux.iter_mut().find(|s| s.device_id == device_id) else {
-            return Err((voice, anyhow!("aux stream vanished")));
+        let stream = match self.ensure_aux(&mut aux, device_id) {
+            Ok(s) => s,
+            Err(e) => return Err((voice, e)),
         };
 
         self.check_channel_bounds(&voice, stream.channels);
@@ -960,6 +995,48 @@ impl AudioEngine {
         Ok((id, prod))
     }
 
+    /// [`Self::register_synthetic_feed`] on the stream for `output_device`
+    /// (`None` / the main device: the main stream), so a live voice playing
+    /// it there with [`Self::play_mic_voice_routed`] (input
+    /// `synthetic:<id>`) finds it. Falls back to the main stream when that
+    /// device can't be opened.
+    pub fn register_synthetic_feed_on(
+        &self,
+        output_device: Option<&str>,
+        channels: usize,
+        sample_rate: u32,
+    ) -> Result<(Uuid, ringbuf::HeapProd<f32>)> {
+        let dev = output_device.filter(|d| !d.is_empty());
+        if !self.routes_to_main(dev) {
+            let dev = dev.unwrap_or_default();
+            let mut aux = self
+                .aux_streams
+                .lock()
+                .map_err(|_| anyhow!("aux_streams mutex poisoned"))?;
+            if let Ok(stream) = self.ensure_aux(&mut aux, dev) {
+                let channels = channels.max(1);
+                let (prod, cons) = HeapRb::<f32>::new(STAGING_FRAMES * channels).split();
+                let id = Uuid::new_v4();
+                stream
+                    .input_feeds
+                    .lock()
+                    .map_err(|_| anyhow!("input_feeds poisoned"))?
+                    .push(InputFeed {
+                        id,
+                        device_id: format!("synthetic:{id}"),
+                        in_channels: channels,
+                        sample_rate,
+                        cons,
+                        staging: vec![0.0_f32; STAGING_FRAMES * channels].into_boxed_slice(),
+                        write_frame: 0,
+                        _capture: None,
+                    });
+                return Ok((id, prod));
+            }
+        }
+        self.register_synthetic_feed(channels, sample_rate)
+    }
+
     /// Channel count and sample rate of an existing input feed.
     fn feed_info(&self, feed_id: Uuid) -> Option<(usize, u32)> {
         self.input_feeds.lock().ok().and_then(|f| {
@@ -967,6 +1044,158 @@ impl AudioEngine {
                 .find(|f| f.id == feed_id)
                 .map(|f| (f.in_channels, f.sample_rate))
         })
+    }
+
+    /// Start a Mic Cue's live voice on the output device its Output Patch
+    /// names (`route.output_device`; `None` / the main device: the main
+    /// stream), capturing `input_device` for that stream. If the patch's
+    /// device can't be opened the voice plays on the main output and a health
+    /// alert says so — a mis-patched mic stays audible, like any other cue.
+    #[allow(clippy::too_many_arguments)]
+    pub fn play_mic_voice_routed(
+        &self,
+        input_device: &str,
+        buffer_size: u32,
+        route: &LiveRoute,
+        in_l: usize,
+        in_r: usize,
+        out_l: usize,
+        out_r: usize,
+        gain: f32,
+        pan: f32,
+        fade_in_ms: u32,
+        fade_curve: FadeCurve,
+    ) -> Result<VoiceId> {
+        let dev = route.output_device.as_deref().filter(|d| !d.is_empty());
+        if !self.routes_to_main(dev) {
+            let dev = dev.unwrap_or_default();
+            match self.play_live_on_aux(dev, input_device, buffer_size, route, |feed, ch, rate| {
+                self.build_live_voice(
+                    feed, ch, rate, in_l, in_r, out_l, out_r, gain, pan, fade_in_ms, fade_curve,
+                )
+            }) {
+                Ok(id) => {
+                    crate::health::clear("output-patch-device");
+                    return Ok(id);
+                }
+                Err(e) => {
+                    log::warn!("[audio] mic on patch device '{dev}' unavailable ({e}) — playing on main output");
+                    crate::health::set(crate::health::HealthAlert::new(
+                        "output-patch-device",
+                        crate::health::HealthLevel::Warning,
+                        format!(
+                            "Patch output device unavailable — the mic is on the main output ({e})"
+                        ),
+                    ));
+                }
+            }
+        }
+        let feed_id = self.ensure_input_feed(Some(input_device), buffer_size)?;
+        let mut voice = self.live_voice_on_main(
+            feed_id, in_l, in_r, out_l, out_r, gain, pan, fade_in_ms, fade_curve,
+        )?;
+        route.apply(&mut voice);
+        self.start_live_on_main(voice)
+    }
+
+    /// Capture `input_device` on the aux stream for `device_id` and start the
+    /// voice `make(feed_id, input_channels, input_rate)` builds there.
+    fn play_live_on_aux(
+        &self,
+        device_id: &str,
+        input_device: &str,
+        buffer_size: u32,
+        route: &LiveRoute,
+        make: impl FnOnce(Uuid, usize, u32) -> Voice,
+    ) -> Result<VoiceId> {
+        let mut aux = self
+            .aux_streams
+            .lock()
+            .map_err(|_| anyhow!("aux_streams mutex poisoned"))?;
+        let stream = self.ensure_aux(&mut aux, device_id)?;
+        let (feed_id, ch, rate) = {
+            let mut feeds = stream
+                .input_feeds
+                .lock()
+                .map_err(|_| anyhow!("input_feeds poisoned"))?;
+            match feeds.iter().find(|f| f.device_id == input_device) {
+                Some(f) => (f.id, f.in_channels, f.sample_rate),
+                // A generated feed lives on one stream; never open it as a mic.
+                None if input_device.starts_with("synthetic:") => {
+                    return Err(anyhow!("that feed is on another output"));
+                }
+                None => {
+                    let (capture, cons) = open_input(Some(input_device), buffer_size)?;
+                    let in_channels = capture.channels.max(1) as usize;
+                    let feed = InputFeed {
+                        id: Uuid::new_v4(),
+                        device_id: input_device.to_string(),
+                        in_channels,
+                        sample_rate: capture.sample_rate,
+                        cons,
+                        staging: vec![0.0_f32; STAGING_FRAMES * in_channels].into_boxed_slice(),
+                        write_frame: 0,
+                        _capture: Some(capture),
+                    };
+                    let info = (feed.id, in_channels, feed.sample_rate);
+                    log::info!("[audio] capturing '{input_device}' for the '{device_id}' output");
+                    feeds.push(feed);
+                    info
+                }
+            }
+        };
+        let mut voice = make(feed_id, ch, rate);
+        route.apply(&mut voice);
+        self.check_channel_bounds(&voice, stream.channels);
+        let id = voice.id;
+        let arc = Arc::new(voice);
+        arc.set_playing();
+        stream
+            .voices
+            .push(arc)
+            .map_err(|_| anyhow!("aux voice pool poisoned"))?;
+        let _ = stream
+            .cmd_prod
+            .try_push(AudioCommand::Play { voice_id: id });
+        Ok(id)
+    }
+
+    /// A live voice reading `feed_id` (`in_ch` channels at `src_rate`).
+    #[allow(clippy::too_many_arguments)]
+    fn build_live_voice(
+        &self,
+        feed_id: Uuid,
+        in_ch: usize,
+        src_rate: u32,
+        in_l: usize,
+        in_r: usize,
+        out_l: usize,
+        out_r: usize,
+        gain: f32,
+        pan: f32,
+        fade_in_ms: u32,
+        fade_curve: FadeCurve,
+    ) -> Voice {
+        let in_l = in_l.min(in_ch.saturating_sub(1));
+        let in_r = in_r.min(in_ch.saturating_sub(1));
+        let live = LiveSource::new(feed_id, in_l, in_r, src_rate);
+        let mut voice = Voice::new_live(live, self.sample_rate(), gain, pan);
+        voice.out_l = out_l;
+        voice.out_r = out_r;
+        voice.patched = true;
+        if fade_in_ms > 0 {
+            let total = fade_in_ms as u64 * self.sample_rate() as u64 / 1000;
+            // SAFETY: written once before the voice is shared with the callback.
+            unsafe {
+                *voice.inner.fade.get() = Some(FadeState {
+                    direction: FadeDirection::In,
+                    total_samples: total,
+                    elapsed_samples: 0,
+                    curve: fade_curve,
+                });
+            }
+        }
+        voice
     }
 
     /// Start a live (Mic Cue) voice reading input channels `in_l`/`in_r` (equal
@@ -985,33 +1214,37 @@ impl AudioEngine {
         fade_in_ms: u32,
         fade_curve: FadeCurve,
     ) -> Result<VoiceId> {
+        let voice = self.live_voice_on_main(
+            feed_id, in_l, in_r, out_l, out_r, gain, pan, fade_in_ms, fade_curve,
+        )?;
+        self.start_live_on_main(voice)
+    }
+
+    /// A live voice on main-stream feed `feed_id`.
+    #[allow(clippy::too_many_arguments)]
+    fn live_voice_on_main(
+        &self,
+        feed_id: Uuid,
+        in_l: usize,
+        in_r: usize,
+        out_l: usize,
+        out_r: usize,
+        gain: f32,
+        pan: f32,
+        fade_in_ms: u32,
+        fade_curve: FadeCurve,
+    ) -> Result<Voice> {
         let (in_ch, src_rate) = self
             .feed_info(feed_id)
             .ok_or_else(|| anyhow!("input feed {feed_id:?} not found"))?;
-        // Clamp requested channels to what the device offers.
-        let in_l = in_l.min(in_ch.saturating_sub(1));
-        let in_r = in_r.min(in_ch.saturating_sub(1));
-
-        let live = LiveSource::new(feed_id, in_l, in_r, src_rate);
-        let mut voice = Voice::new_live(live, self.sample_rate(), gain, pan);
-        voice.out_l = out_l;
-        voice.out_r = out_r;
         // Mic routing is always explicit (Input Patch → Output Patch channels);
-        // never shift it by the default ASIO pair offset.
-        voice.patched = true;
-        if fade_in_ms > 0 {
-            let total = fade_in_ms as u64 * self.sample_rate() as u64 / 1000;
-            // SAFETY: written once before the voice is shared with the callback.
-            unsafe {
-                *voice.inner.fade.get() = Some(FadeState {
-                    direction: FadeDirection::In,
-                    total_samples: total,
-                    elapsed_samples: 0,
-                    curve: fade_curve,
-                });
-            }
-        }
+        // never shifted by the default ASIO pair offset (`patched`).
+        Ok(self.build_live_voice(
+            feed_id, in_ch, src_rate, in_l, in_r, out_l, out_r, gain, pan, fade_in_ms, fade_curve,
+        ))
+    }
 
+    fn start_live_on_main(&self, voice: Voice) -> Result<VoiceId> {
         let id = voice.id;
         let arc = Arc::new(voice);
         crate::engine::sample_store::prefetch::watch(&arc);
@@ -1315,6 +1548,18 @@ impl AudioEngine {
             for s in aux.iter() {
                 s.voices
                     .retain(|v| !matches!(v.voice_state(), VoiceState::Stopped | VoiceState::Idle));
+                // Release this stream's captures no live voice uses any more.
+                let in_use: std::collections::HashSet<Uuid> = s
+                    .voices
+                    .with(|pool| {
+                        pool.iter()
+                            .filter_map(|v| v.live.as_ref().map(|l| l.feed_id))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Ok(mut feeds) = s.input_feeds.lock() {
+                    feeds.retain(|f| in_use.contains(&f.id));
+                }
             }
             aux.retain(|s| {
                 let empty = s.voices.with(|p| p.is_empty()).unwrap_or(true);
@@ -1819,7 +2064,7 @@ fn open_aux_stream(
     let sr = open_stream_inner(
         &config,
         voices.rt_handle(),
-        feeds,
+        Arc::clone(&feeds),
         master_gain,
         Arc::new(std::sync::atomic::AtomicU32::new(256)),
         Arc::clone(&failed),
@@ -1829,6 +2074,7 @@ fn open_aux_stream(
 
     Ok(AuxStream {
         device_id: device_id.to_string(),
+        input_feeds: feeds,
         channels: sr.channels,
         voices,
         cmd_prod: sr.cmd_prod,
@@ -3354,6 +3600,60 @@ mod insert_bus_mix_tests {
         v.out_r = 1;
         v.set_playing();
         Arc::new(v)
+    }
+
+    #[test]
+    fn a_mic_voice_carries_its_cue_and_patch_and_falls_back_to_main() {
+        let engine = AudioEngine::new_silent(&MachineAudioConfig::default());
+        let (feed, _prod) = engine.register_synthetic_feed(2, 48_000).unwrap();
+        let input = format!("synthetic:{feed}");
+        let (cue, patch) = (Uuid::new_v4(), Uuid::new_v4());
+        let route = LiveRoute {
+            // A device that isn't there: the mic must still be heard.
+            output_device: Some("no-such-output-device".into()),
+            cue_id: Some(cue),
+            patch_id: Some(patch),
+            patch_slot: Some(3),
+            patch_gain: 0.5,
+        };
+        let id = engine
+            .play_mic_voice_routed(
+                &input,
+                256,
+                &route,
+                0,
+                1,
+                2,
+                3,
+                1.0,
+                0.0,
+                0,
+                FadeCurve::Linear,
+            )
+            .unwrap();
+        let v = engine
+            .voices
+            .with(|p| p.iter().find(|v| v.id == id).cloned())
+            .unwrap()
+            .expect("on the main output");
+        assert_eq!(v.cue_id, Some(cue), "the live cue meter finds it");
+        assert_eq!(v.patch_id, Some(patch), "the mixer fader reaches it");
+        assert_eq!(v.patch_slot, Some(3), "the patch meter counts it");
+        assert_eq!(v.inner.patch_gain(), 0.5);
+        assert_eq!((v.out_l, v.out_r), (2, 3));
+        assert_eq!(v.live.as_ref().map(|l| l.feed_id), Some(feed));
+        // The mixer fader moves it.
+        let pool = engine.voices.with(|p| p.to_vec()).unwrap();
+        let (mut prod, _cons) = HeapRb::<AudioStatus>::new(4).split();
+        apply_command(
+            &pool,
+            AudioCommand::SetPatchGain {
+                patch_id: patch,
+                gain: 0.25,
+            },
+            &mut prod,
+        );
+        assert_eq!(v.inner.patch_gain(), 0.25);
     }
 
     #[test]

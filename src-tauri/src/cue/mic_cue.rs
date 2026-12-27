@@ -117,17 +117,27 @@ impl MicCue {
             self.input_channels.clone()
         };
 
-        let feed_id = context
-            .audio_engine
-            .ensure_input_feed(Some(&device), context.audio_buffer_size)
-            .map_err(|e| anyhow!("MicCue '{}': {e}", self.name))?;
-
         let in_l = chans.first().copied().unwrap_or(0) as usize;
         let in_r = chans.get(1).copied().unwrap_or(in_l as u16) as usize;
 
-        // Output Patch routing (falls back to the workspace default / 0,1).
+        // Output Patch routing (falls back to the workspace default / 0,1),
+        // on the patch's own device, tied to this cue and patch for the live
+        // meter and the mixer.
         let (mut out_l, mut out_r) = (0usize, 1usize);
+        let mut route = crate::engine::audio_engine::LiveRoute {
+            cue_id: Some(self.id),
+            patch_gain: 1.0,
+            ..Default::default()
+        };
         if let Some(op) = context.resolve_patch(self.output_patch_id) {
+            route.output_device = Some(op.device_id.clone());
+            route.patch_id = Some(op.id);
+            route.patch_slot = context
+                .output_patches
+                .iter()
+                .position(|p| p.id == op.id)
+                .map(|i| i as u8);
+            route.patch_gain = crate::cue::types::db_to_linear(op.gain_db as f64) as f32;
             if let Some(&c) = op.channels.first() {
                 out_l = c as usize;
             }
@@ -145,9 +155,22 @@ impl MicCue {
             .map(|f| (f.duration_ms as u32, Self::engine_curve(f.curve)))
             .unwrap_or((0, EngineFadeCurve::Linear));
 
-        let vid = context.audio_engine.play_mic_voice(
-            feed_id, in_l, in_r, out_l, out_r, gain, self.pan, fade_ms, curve,
-        )?;
+        let vid = context
+            .audio_engine
+            .play_mic_voice_routed(
+                &device,
+                context.audio_buffer_size,
+                &route,
+                in_l,
+                in_r,
+                out_l,
+                out_r,
+                gain,
+                self.pan,
+                fade_ms,
+                curve,
+            )
+            .map_err(|e| anyhow!("MicCue '{}': {e}", self.name))?;
         self.active_voice_id = Some(vid);
         self.action_started_at = Some(Instant::now());
         self.in_pre_wait = false;

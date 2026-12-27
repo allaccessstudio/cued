@@ -127,11 +127,19 @@ pub struct CameraCue {
     pub layer_style: LayerStyle,
     /// Video output to show on.  `None` = the main output.
     pub output_id: Option<crate::engine::output_engine::OutputId>,
+    /// NDI sources only: play the source's sound too.
+    pub ndi_audio: bool,
+    /// Output Patch for that sound (`None` = the workspace default).
+    pub audio_output_patch_id: Option<Uuid>,
+    /// Level of that sound, dB.
+    pub audio_volume_db: f64,
 
     is_disabled: bool,
 
     // --- Runtime ---
     active_voice_id: Option<VoiceId>,
+    /// The live voice playing an NDI source's sound.
+    audio_voice_id: Option<VoiceId>,
     in_pre_wait: bool,
     play_generation: u64,
     auto_continue_fired: bool,
@@ -158,8 +166,12 @@ impl CameraCue {
             geometry: VideoGeometry::default(),
             layer_style: LayerStyle::default(),
             output_id: None,
+            ndi_audio: false,
+            audio_output_patch_id: None,
+            audio_volume_db: 0.0,
             is_disabled: false,
             active_voice_id: None,
+            audio_voice_id: None,
             in_pre_wait: false,
             play_generation: 0,
             auto_continue_fired: false,
@@ -190,6 +202,9 @@ impl CameraCue {
             .map(|f| f.duration_ms as u32)
             .unwrap_or(0);
         let url = PathBuf::from(self.source.mpv_url());
+        // The sound first: its sink must be waiting when the picture's
+        // stream opens and starts the receiver.
+        self.start_ndi_audio(context);
 
         let voice_id = context.output_engine.show_content(ContentRequest {
             file_path: &url,
@@ -218,6 +233,83 @@ impl CameraCue {
 
         context.emit(CueEvent::ActionStarted { cue_id: self.id });
         Ok(())
+    }
+}
+
+impl CameraCue {
+    /// Start playing the NDI source's sound, when asked for. A failure is
+    /// logged, never fatal: the picture still comes up.
+    fn start_ndi_audio(&mut self, context: &CueContext) {
+        let CameraSource::Ndi { name } = &self.source else {
+            return;
+        };
+        if !self.ndi_audio {
+            return;
+        }
+        if let Err(e) = self.try_start_ndi_audio(context, name.trim().to_string()) {
+            log::warn!("CameraCue '{}': no NDI sound: {e:#}", self.name);
+        }
+    }
+
+    fn try_start_ndi_audio(&mut self, context: &CueContext, name: String) -> Result<()> {
+        use crate::engine::audio_engine::LiveRoute;
+        let rate = context.audio_engine.sample_rate().max(8_000);
+        let mut route = LiveRoute {
+            cue_id: Some(self.id),
+            patch_gain: 1.0,
+            ..Default::default()
+        };
+        let (mut out_l, mut out_r) = (0usize, 1usize);
+        if let Some(op) = context.resolve_patch(self.audio_output_patch_id) {
+            route.output_device = Some(op.device_id.clone());
+            route.patch_id = Some(op.id);
+            route.patch_slot = context
+                .output_patches
+                .iter()
+                .position(|p| p.id == op.id)
+                .map(|i| i as u8);
+            route.patch_gain = crate::cue::types::db_to_linear(op.gain_db as f64) as f32;
+            if let Some(&c) = op.channels.first() {
+                out_l = c as usize;
+                out_r = op.channels.get(1).copied().unwrap_or(c) as usize;
+            }
+        }
+        let (feed, prod) = context.audio_engine.register_synthetic_feed_on(
+            route.output_device.as_deref(),
+            2,
+            rate,
+        )?;
+        crate::engine::output_engine::ndi_stream::attach_audio(
+            &name,
+            crate::engine::output_engine::ndi_stream::AudioSink::new(prod, rate),
+        );
+        let gain = crate::cue::types::db_to_linear(self.audio_volume_db) as f32;
+        let vid = context.audio_engine.play_mic_voice_routed(
+            &format!("synthetic:{feed}"),
+            context.audio_buffer_size,
+            &route,
+            0,
+            1,
+            out_l,
+            out_r,
+            gain,
+            0.0,
+            0,
+            crate::engine::ring_command::FadeCurve::Linear,
+        )?;
+        self.audio_voice_id = Some(vid);
+        Ok(())
+    }
+
+    /// Stop the NDI sound (with the picture's fade-out time).
+    fn stop_ndi_audio(&mut self, context: &CueContext, fade_ms: u32) {
+        if let Some(vid) = self.audio_voice_id.take() {
+            let _ = context.audio_engine.stop_voice(
+                vid,
+                fade_ms,
+                crate::engine::ring_command::FadeCurve::Linear,
+            );
+        }
     }
 }
 
@@ -311,13 +403,13 @@ impl Cue for CameraCue {
 
     fn stop(&mut self, context: &CueContext) -> Result<()> {
         self.in_pre_wait = false;
-
+        let fade_ms = self
+            .video_fade_out
+            .as_ref()
+            .map(|f| f.duration_ms as u32)
+            .unwrap_or(0);
+        self.stop_ndi_audio(context, fade_ms);
         if let Some(vid) = self.active_voice_id.take() {
-            let fade_ms = self
-                .video_fade_out
-                .as_ref()
-                .map(|f| f.duration_ms as u32)
-                .unwrap_or(0);
             context.output_engine.stop_content(vid, fade_ms, 0);
         }
 
@@ -340,6 +432,7 @@ impl Cue for CameraCue {
 
     fn hard_stop(&mut self, context: &CueContext) -> Result<()> {
         self.in_pre_wait = false;
+        self.stop_ndi_audio(context, 0);
 
         if let Some(vid) = self.active_voice_id.take() {
             context.output_engine.stop_content(vid, 0, 0);
@@ -356,6 +449,7 @@ impl Cue for CameraCue {
     fn reset(&mut self) -> Result<()> {
         self.state = CueState::Standby;
         self.active_voice_id = None;
+        self.audio_voice_id = None;
         self.started_at = None;
         self.action_started_at = None;
         self.in_pre_wait = false;
@@ -426,6 +520,13 @@ impl Cue for CameraCue {
 
     fn playing_voice_id(&self) -> Option<CueId> {
         self.active_voice_id
+    }
+
+    fn output_patch_id(&self) -> Option<Uuid> {
+        match self.source {
+            CameraSource::Ndi { .. } if self.ndi_audio => self.audio_output_patch_id,
+            _ => None,
+        }
     }
 
     fn validate(
@@ -503,6 +604,9 @@ impl Cue for CameraCue {
             "geometry": self.geometry,
             "layer_style": self.layer_style,
             "output_id": self.output_id,
+            "ndi_audio": self.ndi_audio,
+            "audio_output_patch_id": self.audio_output_patch_id,
+            "audio_volume_db": self.audio_volume_db,
             "is_disabled": self.is_disabled,
         })
     }
@@ -590,6 +694,17 @@ impl CueFactory for CameraCueFactory {
                 cue.layer_style = style;
             }
         }
+        cue.ndi_audio = value
+            .get("ndi_audio")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        cue.audio_output_patch_id = value
+            .get("audio_output_patch_id")
+            .and_then(|v| v.as_str())
+            .and_then(|s| s.parse().ok());
+        if let Some(db) = value.get("audio_volume_db").and_then(Value::as_f64) {
+            cue.audio_volume_db = db.clamp(-120.0, 24.0);
+        }
         // "stop_on_next_visual" from older workspaces is silently ignored.
         if let Some(b) = value.get("is_disabled").and_then(|v| v.as_bool()) {
             cue.is_disabled = b;
@@ -615,6 +730,40 @@ mod tests {
         // Visual cues stack as layers; only Stop/Fade cues remove one.
         assert!(!cue.stop_on_next_go());
         assert!(cue.duration().is_none());
+    }
+
+    #[test]
+    fn ndi_sound_settings_round_trip_and_report_their_patch() {
+        let patch = Uuid::new_v4();
+        let json = serde_json::json!({
+            "id": Uuid::new_v4().to_string(),
+            "source": { "kind": "ndi", "name": "STUDIO (OBS)" },
+            "ndi_audio": true,
+            "audio_output_patch_id": patch.to_string(),
+            "audio_volume_db": -6.0,
+        });
+        let cue = CameraCueFactory.from_json(json).unwrap();
+        assert_eq!(
+            cue.output_patch_id(),
+            Some(patch),
+            "the Output column shows it"
+        );
+        let back = cue.serialize();
+        assert_eq!(back["ndi_audio"], true);
+        assert_eq!(back["audio_volume_db"], -6.0);
+        assert_eq!(back["audio_output_patch_id"], patch.to_string());
+        // Older workspaces: no sound, and a device camera never has a patch.
+        let old = CameraCueFactory
+            .from_json(serde_json::json!({ "source": { "kind": "device", "id": "d", "name": "Cam" }, "ndi_audio": true, "audio_output_patch_id": patch.to_string() }))
+            .unwrap();
+        assert_eq!(old.output_patch_id(), None);
+        assert_eq!(
+            CameraCueFactory
+                .from_json(serde_json::json!({}))
+                .unwrap()
+                .serialize()["ndi_audio"],
+            false
+        );
     }
 
     #[test]

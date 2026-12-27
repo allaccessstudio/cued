@@ -56,10 +56,37 @@ pub trait AudioEngineApi: Send + Sync {
         channels: usize,
         sample_rate: u32,
     ) -> Result<(Uuid, ringbuf::HeapProd<f32>)>;
+    /// A synthetic feed on the stream for `output_device` (see
+    /// `AudioEngine::register_synthetic_feed_on`); defaults to the main one.
+    fn register_synthetic_feed_on(
+        &self,
+        _output_device: Option<&str>,
+        channels: usize,
+        sample_rate: u32,
+    ) -> Result<(Uuid, ringbuf::HeapProd<f32>)> {
+        self.register_synthetic_feed(channels, sample_rate)
+    }
     #[allow(clippy::too_many_arguments)]
     fn play_mic_voice(
         &self,
         feed_id: Uuid,
+        in_l: usize,
+        in_r: usize,
+        out_l: usize,
+        out_r: usize,
+        gain: f32,
+        pan: f32,
+        fade_in_ms: u32,
+        fade_curve: FadeCurve,
+    ) -> Result<VoiceId>;
+    /// A Mic Cue's live voice on its Output Patch's device (see
+    /// `AudioEngine::play_mic_voice_routed`).
+    #[allow(clippy::too_many_arguments)]
+    fn play_mic_voice_routed(
+        &self,
+        input_device: &str,
+        buffer_size: u32,
+        route: &super::audio_engine::LiveRoute,
         in_l: usize,
         in_r: usize,
         out_l: usize,
@@ -140,6 +167,43 @@ impl AudioEngineApi for AudioEngine {
     ) -> Result<VoiceId> {
         AudioEngine::play_mic_voice(
             self, feed_id, in_l, in_r, out_l, out_r, gain, pan, fade_in_ms, fade_curve,
+        )
+    }
+    fn register_synthetic_feed_on(
+        &self,
+        output_device: Option<&str>,
+        channels: usize,
+        sample_rate: u32,
+    ) -> Result<(Uuid, ringbuf::HeapProd<f32>)> {
+        AudioEngine::register_synthetic_feed_on(self, output_device, channels, sample_rate)
+    }
+    fn play_mic_voice_routed(
+        &self,
+        input_device: &str,
+        buffer_size: u32,
+        route: &super::audio_engine::LiveRoute,
+        in_l: usize,
+        in_r: usize,
+        out_l: usize,
+        out_r: usize,
+        gain: f32,
+        pan: f32,
+        fade_in_ms: u32,
+        fade_curve: FadeCurve,
+    ) -> Result<VoiceId> {
+        AudioEngine::play_mic_voice_routed(
+            self,
+            input_device,
+            buffer_size,
+            route,
+            in_l,
+            in_r,
+            out_l,
+            out_r,
+            gain,
+            pan,
+            fade_in_ms,
+            fade_curve,
         )
     }
     fn panic_stop_all(&self) -> Result<()> {

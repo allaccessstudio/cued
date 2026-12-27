@@ -18,7 +18,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use super::ndi::{NdiReceiver, ReceivedFrame};
+use ringbuf::traits::Producer;
+
+use super::ndi::{NdiReceiver, ReceivedAudio, ReceivedFrame};
 
 /// The protocol Camera cues use for NDI sources.
 pub const PROTOCOL: &str = "cuedndi";
@@ -143,6 +145,106 @@ fn rgb_to_yuv((r, g, b): (f32, f32, f32), hd: bool) -> (u8, u8, u8) {
 }
 
 // ---------------------------------------------------------------------------
+// Sound
+// ---------------------------------------------------------------------------
+
+/// Where a source's sound goes: a live feed of the audio engine (stereo,
+/// interleaved, at `rate`), filled by the source's receiver.
+pub struct AudioSink {
+    prod: ringbuf::HeapProd<f32>,
+    rate: u32,
+    resampler: Resampler,
+}
+
+impl AudioSink {
+    /// A sink pushing stereo at `rate` Hz into `prod`.
+    pub fn new(prod: ringbuf::HeapProd<f32>, rate: u32) -> Self {
+        Self {
+            prod,
+            rate,
+            resampler: Resampler::default(),
+        }
+    }
+
+    fn push(&mut self, a: &ReceivedAudio) {
+        let mut out = Vec::with_capacity(
+            a.samples * 2 * self.rate as usize / a.sample_rate.max(1) as usize + 4,
+        );
+        self.resampler.run(a, self.rate, &mut out);
+        // A full ring means the engine isn't reading (cue stopping): drop.
+        let _ = self.prod.push_slice(&out);
+    }
+}
+
+/// Sinks waiting for their source's receiver, by source name. A Camera cue
+/// puts one here before its picture is shown; the receiver that opens for
+/// that name takes it.
+static SINKS: Mutex<Vec<(String, AudioSink)>> = Mutex::new(Vec::new());
+
+/// Send the sound of NDI source `name` to `sink` (the next receiver for it
+/// takes it; an older waiting sink for the same name is replaced).
+pub fn attach_audio(name: &str, sink: AudioSink) {
+    if let Ok(mut sinks) = SINKS.lock() {
+        sinks.retain(|(n, _)| n != name);
+        sinks.push((name.to_string(), sink));
+    }
+}
+
+fn take_audio(name: &str) -> Option<AudioSink> {
+    let mut sinks = SINKS.lock().ok()?;
+    let i = sinks.iter().position(|(n, _)| n == name)?;
+    Some(sinks.remove(i).1)
+}
+
+/// Linear-interpolating resampler to stereo, continuous across blocks.
+#[derive(Default)]
+struct Resampler {
+    /// Position of the next output sample, in input samples from the start
+    /// of the current block (may be negative: between the previous block's
+    /// last sample and this one's first).
+    phase: f64,
+    /// The previous block's last frame (L, R).
+    prev: [f32; 2],
+}
+
+impl Resampler {
+    fn run(&mut self, a: &ReceivedAudio, out_rate: u32, out: &mut Vec<f32>) {
+        let frame = |i: usize| -> [f32; 2] {
+            // Mono: both sides; more than two channels: the first two.
+            let l = a.sample(0, i);
+            let r = if a.channels > 1 { a.sample(1, i) } else { l };
+            [l, r]
+        };
+        if a.sample_rate == out_rate {
+            for i in 0..a.samples {
+                out.extend_from_slice(&frame(i));
+            }
+            self.prev = frame(a.samples.saturating_sub(1));
+            self.phase = 0.0;
+            return;
+        }
+        let step = a.sample_rate as f64 / out_rate.max(1) as f64;
+        let n = a.samples as f64;
+        let mut t = self.phase;
+        while t < n - 1.0 + 1e-9 {
+            let (i0, frac) = (t.floor(), (t - t.floor()) as f32);
+            let a0 = if i0 < 0.0 {
+                self.prev
+            } else {
+                frame(i0 as usize)
+            };
+            let a1 = frame((i0 + 1.0).max(0.0) as usize);
+            out.push(a0[0] + (a1[0] - a0[0]) * frac);
+            out.push(a0[1] + (a1[1] - a0[1]) * frac);
+            t += step;
+        }
+        self.prev = frame(a.samples.saturating_sub(1));
+        // Next block: index 0 there is `n` here; -1 there is our last sample.
+        self.phase = t - n;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The live feed
 // ---------------------------------------------------------------------------
 
@@ -205,9 +307,24 @@ impl Feed {
             Err(e) => return self.fail(format!("{e:#}")),
         };
         log::info!("[ndi] receiving \"{name}\"");
+        let mut sink: Option<AudioSink> = None;
         while !self.stop.load(Ordering::Relaxed) {
+            if sink.is_none() {
+                sink = take_audio(name);
+                if sink.is_some() {
+                    log::info!("[ndi] playing the sound of \"{name}\"");
+                }
+            }
             let format = self.state.lock().ok().and_then(|s| s.format);
-            let got = recv.next_video(100, |frame| {
+            let has_sink = sink.is_some();
+            let mut on_audio = |a: &ReceivedAudio| {
+                if let Some(s) = sink.as_mut() {
+                    s.push(a);
+                }
+            };
+            let audio: Option<&mut dyn FnMut(&ReceivedAudio)> =
+                if has_sink { Some(&mut on_audio) } else { None };
+            let got = recv.next(100, audio, |frame| {
                 let (w, h, _) =
                     format.unwrap_or((frame.width & !1, frame.height, frame.frame_rate));
                 let bytes = y4m_frame(frame, w.max(2), h.max(1));
@@ -398,6 +515,66 @@ mod tests {
             }
         }
         v
+    }
+
+    fn tone(rate: u32, ch: usize, n: usize, start: usize) -> (Vec<f32>, ReceivedAudio<'static>) {
+        // Channel c, sample i = (start + i) * (c + 1) / 1000 — a ramp.
+        let data: Vec<f32> = (0..ch)
+            .flat_map(|c| (0..n).map(move |i| ((start + i) * (c + 1)) as f32 / 1000.0))
+            .collect();
+        let leaked: &'static [f32] = Box::leak(data.clone().into_boxed_slice());
+        (
+            data,
+            ReceivedAudio {
+                sample_rate: rate,
+                channels: ch,
+                samples: n,
+                channel_stride: n,
+                data: leaked,
+            },
+        )
+    }
+
+    #[test]
+    fn sound_at_the_same_rate_is_interleaved_as_is() {
+        let (_, a) = tone(48_000, 2, 4, 0);
+        let mut out = Vec::new();
+        Resampler::default().run(&a, 48_000, &mut out);
+        assert_eq!(
+            out,
+            vec![0.0, 0.0, 0.001, 0.002, 0.002, 0.004, 0.003, 0.006]
+        );
+        let (_, mono) = tone(48_000, 1, 2, 5);
+        let mut out = Vec::new();
+        Resampler::default().run(&mono, 48_000, &mut out);
+        assert_eq!(out, vec![0.005, 0.005, 0.006, 0.006], "mono on both sides");
+    }
+
+    #[test]
+    fn resampling_is_continuous_across_blocks() {
+        // 44.1 kHz ramp → 48 kHz: every output is on the same straight line,
+        // block boundaries included.
+        let mut r = Resampler::default();
+        let mut out = Vec::new();
+        for b in 0..4 {
+            let (_, a) = tone(44_100, 2, 441, b * 441);
+            r.run(&a, 48_000, &mut out);
+        }
+        let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+        let step = 44_100.0 / 48_000.0 / 1000.0;
+        for (i, w) in left.windows(2).enumerate() {
+            assert!(
+                ((w[1] - w[0]) as f64 - step).abs() < 1e-5,
+                "jump at {i}: {:?}",
+                w
+            );
+        }
+        let expect = (4.0 * 441.0 - 1.0) * 48_000.0 / 44_100.0;
+        assert!(
+            (left.len() as f64 - expect).abs() < 2.0,
+            "{} frames",
+            left.len()
+        );
     }
 
     #[test]

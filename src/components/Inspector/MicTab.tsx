@@ -5,6 +5,7 @@ import type { MicCueData, InputPatch, OutputPatch, FadeCurve } from "../../lib/t
 import { listInputPatches, getOutputPatches } from "../../lib/commands";
 import { Select } from "../common/Select";
 import { DragNumber } from "../common/DragNumber";
+import { LiveCueMeter } from "../common/LiveCueMeter";
 
 interface Props {
   cue: MicCueData;
@@ -45,6 +46,10 @@ export function MicTab({ cue, onSave }: Props) {
 
   return (
     <div>
+      <div style={fieldStyle}>
+        <div style={labelStyle}>Meter</div>
+        <LiveCueMeter cueId={cue.id} />
+      </div>
       {/* Input Patch */}
       <div style={fieldStyle}>
         <div style={labelStyle}>Input Patch</div>

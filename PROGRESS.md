@@ -77,9 +77,9 @@ end-to-end, fade drives every group child voice, logger flood guard, crossfade s
 > pool, commands broadcast to all streams, panic stop covers every stream). If the
 > patch device is missing the voice **falls back to the main output** + health banner —
 > a mis-patched cue stays audible. Cross-platform: aux streams use the generic default
-> host (WASAPI shared / CoreAudio / ALSA-PipeWire). Known limitation: **Mic/live
-> voices** stay on the main device (their input feeds are drained by the main callback
-> only) — patch channels apply, patch device does not.
+> host (WASAPI shared / CoreAudio / ALSA-PipeWire). Since 1.5.57 **Mic/live
+> voices** follow the patch device too: each aux stream captures the inputs its live
+> voices need (`AuxStream::input_feeds`; a feed's ring has one reader).
 
 ---
 
@@ -1551,8 +1551,8 @@ note under the cue-type table for the user-facing summary. Implementation:
   (main stream only).
 - Inspector: a deleted patch no longer shows its raw UUID — "(deleted patch —
   using default)" option instead.
-- Known limitation: mixer fader/VU do not cover Mic/live voices (patch channels
-  apply; gain/meters not wired — same scope line as their main-device pinning).
+- Mixer fader/VU cover Mic/live voices since 1.5.57 (`LiveRoute` tags them with
+  their cue and patch).
 
 **Routing v4 (same day) — lifecycle hygiene after "it gets messy when I change
 outputs" field feedback.** Three real lifecycle bugs fixed:
