@@ -252,6 +252,34 @@ both clocks are the same system clock, it correctly left speed at 1.0.
 Condensed log — what each version changed and the key files. Bug entries keep the
 fix, not the full investigation.
 
+### 1.5.61–1.5.67 (2026-12-27) — QLab cookbook features
+
+- **1.5.61 Mixer mute/solo** (`device_manager.rs` `OutputPatch::effective_gain`,
+  `muted`/`solo` are `#[serde(skip)]` — never saved; `device_cmds::set_output_patch_mix`
+  ramps over 40 ms; OSC `/cued/patch/{name}/mute|solo|level`).
+- **1.5.62 Live text** (`cue/text_tokens.rs`: `{time}` `{countdown:5:00}` `{until:19:30}`…,
+  refreshed from `TextCue::tick` only when the text changes). Braces are escaped for
+  libass (`\{`), so typed braces show. Caveat: a paused Text cue isn't ticked, so its
+  clock holds too.
+- **1.5.63 Show Log** (`show/show_log.rs`): recorded in `emit_to_slot` from every
+  `cue-state-changed`, plus `log_cue_started` for the GO'd cue (the UI learns of it
+  from `playhead-moved`) and for instant cues fired from the event loop; Stop All /
+  Panic via `log_show_event`. Window → Show Log, Save as CSV.
+- **1.5.64 Video speed** (`VideoCue::rate`, `ContentRequest::speed` → mpv `speed`,
+  audio voice `set_rate`; `SlotState::base_speed` — the A/V drift nudge multiplies it).
+- **1.5.65 Sound level trigger** (`show/level_trigger.rs` gate with 6 dB / re-arm
+  hysteresis; `engine/level_monitor.rs` one cpal input stream per device, atomics in the
+  callback; synced from the triggers in `gather_inputs` twice a second, read once per
+  tick; per-workspace `pending_levels` so a busy lock loses no peak).
+- **1.5.66 Wipes** (`Transition` + `Transition::mask` in `output_engine/types.rs` = spec of
+  the mix shader; only when it's the one transition in flight on the output). **Fix**: the
+  event loop took the action queue without the workspace lock and could act a second time
+  on a Fade GO had just run (crossfade gave up → plain fade on top → a dip). Entries now
+  carry a GO sequence (`action_queue::was_handled`).
+- **1.5.67 Start on the beat** (`show/tempo.rs`: list `tempo` grid anchored to a cue's
+  action start, per-cue `quantize`; `transport_cmds::go` schedules into
+  `pending_quantized`, the event loop GOs it through `tc_fire`).
+
 ### Unreleased (2026-10-16) — Drawn path editor (phase 5 of 5)
 
 - `components/Inspector/PathEditor.tsx` (new): QLab-style 2D canvas in the Fade's

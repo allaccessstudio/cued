@@ -52,6 +52,9 @@ import type {
   WorkspaceInfo,
   WallClockTrigger,
   LevelTrigger,
+  BeatSettings,
+  Quantize,
+  TempoGrid,
   SyncConfig,
   SyncStatus,
   LatestRelease,
@@ -448,6 +451,12 @@ export const setCueLevelTrigger = (cueId: CueId, trigger: LevelTrigger | null) =
   invoke<void>("set_cue_level_trigger", { cueId, trigger });
 export const levelTriggerInputUnavailable = (inputPatchId: string) =>
   invoke<boolean>("level_trigger_input_unavailable", { inputPatchId });
+export const getCueBeatSettings = (cueId: CueId) =>
+  invoke<BeatSettings | null>("get_cue_beat_settings", { cueId });
+export const setCueQuantize = (cueId: CueId, quantize: Quantize | null) =>
+  invoke<void>("set_cue_quantize", { cueId, quantize });
+export const setCueListTempo = (tempo: TempoGrid | null) =>
+  invoke<void>("set_cue_list_tempo", { tempo });
 export const listInputPatches = () => invoke<InputPatch[]>("list_input_patches");
 export const addInputPatch = (name: string, deviceId: string, channels: number[]) =>
   invoke<InputPatch>("add_input_patch", { name, deviceId, channels });

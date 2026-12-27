@@ -1314,6 +1314,21 @@ export const MAIN_OUTPUT_ID = "00000000-0000-0000-0000-000000000000";
 export type Transition =
   | "dissolve" | "wipe_right" | "wipe_left" | "wipe_up" | "wipe_down" | "iris" | "barn_doors";
 
+/** A Cue List's tempo grid (see `show/tempo.rs`). */
+export interface TempoGrid {
+  bpm: number;
+  beats_per_bar: number;
+  /** Beat 1 is when this cue's action starts. */
+  anchor_cue: string | null;
+}
+export type Quantize = "beat" | "bar";
+export interface BeatSettings {
+  quantize: Quantize | null;
+  tempo: TempoGrid | null;
+  /** The anchor cue is playing, so the grid runs. */
+  running: boolean;
+}
+
 /** Start a cue when an input gets loud (see `show/level_trigger.rs`). */
 export interface LevelTrigger {
   input_patch_id: string;

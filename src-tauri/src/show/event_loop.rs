@@ -676,6 +676,21 @@ fn tick_workspace(
         }
     }
 
+    // Bars and beats: follow each list's anchor cue, and GO the cues that
+    // were waiting for this beat.
+    if let Ok(mut ws) = workspace.try_lock() {
+        let now = Instant::now();
+        for cl in ws.cue_lists.iter_mut() {
+            if cl.tempo.is_none() && cl.pending_quantized.is_empty() {
+                continue;
+            }
+            crate::show::tempo::track_anchor(cl, now);
+            for cue_id in crate::show::tempo::take_due(cl, now) {
+                tc_fire.push((cl.id, cue_id));
+            }
+        }
+    }
+
     // Sound-level triggers: fire cues whose input just got loud.
     for (dev, peaks) in &inputs.input_levels {
         let acc = st.pending_levels.entry(dev.clone()).or_default();
@@ -1396,6 +1411,11 @@ fn tick_workspace(
             );
         }
         for (triggered_id, new_state) in &go_triggered {
+            // A cue that finished at once (Memo, Network…) never shows as
+            // running, so the show log hears of it here.
+            if *new_state != "running" {
+                crate::state::workspaces::log_cue_started(handle, slot, *triggered_id);
+            }
             emit(
                 "cue-state-changed",
                 serde_json::json!({

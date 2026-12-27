@@ -3,6 +3,19 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.67 (2026-12-27)
+
+### Added
+- **Start on the beat** (Triggers tab): give the cue list a tempo (BPM and
+  beats a bar) and pick the music cue whose start is beat 1. A cue set to
+  start on the next beat or bar then waits for it when GO lands on it, so a
+  sting or a lighting hit falls on the music however early GO is pressed.
+  While the music isn't playing, GO starts the cue at once.
+
+### Fixed
+- **Show Log**: cues that finish at once (Memo, Network…) fired by a
+  trigger or Auto-Continue are now logged.
+
 ## 1.5.66 (2026-12-27)
 
 ### Added

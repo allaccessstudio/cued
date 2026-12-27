@@ -73,6 +73,10 @@ pub struct Entry {
     pub cue_id: Option<Uuid>,
     /// What happened.
     pub event: ShowEvent,
+    /// When, on the monotonic clock (for telling repeats apart: reading the
+    /// local time zone can take a while the first time).
+    #[serde(skip)]
+    pub mono: Option<std::time::Instant>,
 }
 
 /// A workspace's show log.
@@ -84,10 +88,12 @@ pub struct ShowLog {
 impl ShowLog {
     /// Add an entry stamped now.
     pub fn record(&mut self, cue_id: Option<Uuid>, event: ShowEvent) {
+        let mono = Some(std::time::Instant::now());
         self.push(Entry {
             at: jiff::Zoned::now().datetime(),
             cue_id,
             event,
+            mono,
         });
     }
 
@@ -98,7 +104,8 @@ impl ShowLog {
             if last.cue_id == entry.cue_id
                 && last.event == entry.event
                 && entry.cue_id.is_some()
-                && entry.at.duration_since(last.at).abs() < jiff::SignedDuration::from_millis(250)
+                && matches!((entry.mono, last.mono), (Some(a), Some(b))
+                    if a.duration_since(b) < std::time::Duration::from_millis(250))
             {
                 return;
             }

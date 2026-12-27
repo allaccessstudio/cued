@@ -225,6 +225,7 @@ pub fn stop_everything(state: &AppState, slot: &WorkspaceSlot) {
     let context = crate::commands::transport_cmds::make_context_ws(state, &ws, 0);
     for cl in ws.cue_lists.iter_mut() {
         cl.pending_continues.clear();
+        cl.pending_quantized.clear();
         for cue in cl.cues.iter_mut() {
             if cue.is_running() || cue.is_paused() {
                 let _ = cue.hard_stop(&context);

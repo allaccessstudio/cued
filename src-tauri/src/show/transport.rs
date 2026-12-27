@@ -436,6 +436,7 @@ impl Transport {
     pub fn stop_all(&mut self, cue_list: &mut CueList) -> Result<()> {
         // Stop All also cancels chains still counting down a post-wait.
         cue_list.pending_continues.clear();
+        cue_list.pending_quantized.clear();
         let running_ids: Vec<CueId> = cue_list
             .cues
             .iter()
@@ -461,6 +462,7 @@ impl Transport {
     /// those too, and the final reset pass clears their stale bookkeeping.
     pub fn hard_stop_all(&mut self, cue_list: &mut CueList) -> Result<()> {
         cue_list.pending_continues.clear();
+        cue_list.pending_quantized.clear();
         let running_ids: Vec<CueId> = cue_list
             .cues
             .iter()

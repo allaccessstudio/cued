@@ -6,6 +6,7 @@ pub mod event_loop;
 pub mod level_trigger;
 pub mod recorder;
 pub mod show_log;
+pub mod tempo;
 pub mod transport;
 pub mod undo_stack;
 pub mod wallclock;
