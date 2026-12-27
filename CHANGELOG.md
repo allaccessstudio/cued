@@ -3,6 +3,15 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.65 (2026-12-27)
+
+### Added
+- **Sound level trigger** (Triggers tab): start a cue when an input gets
+  loud — a door slam, a clap, a drum hit. Pick an Input Patch (one channel or
+  any), set the level with the slider while watching the live meter, and
+  set how long it must be quiet before it can fire again, so one ringing
+  sound fires the cue once.
+
 ## 1.5.64 (2026-12-27)
 
 ### Added

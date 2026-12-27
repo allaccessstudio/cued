@@ -1306,6 +1306,17 @@ export interface VideoOutputInfo {
 export const MAIN_OUTPUT_ID = "00000000-0000-0000-0000-000000000000";
 
 /** A cue's wall-clock trigger (QLab "Wall Clock"). */
+/** Start a cue when an input gets loud (see `show/level_trigger.rs`). */
+export interface LevelTrigger {
+  input_patch_id: string;
+  /** Channel within the patch (0-based); null = any of them. */
+  channel: number | null;
+  /** Fires at or above this peak level, dBFS. */
+  threshold_db: number;
+  /** Quiet time (6 dB under the threshold) before it can fire again. */
+  rearm_ms: number;
+}
+
 export interface WallClockTrigger {
   /** Seconds after local midnight (0–86399). */
   seconds: number;

@@ -328,3 +328,75 @@ pub fn clear_midi_learn(state: State<'_, AppState>) -> Result<(), String> {
     }
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// Per-cue sound-level triggers (matched in the event loop)
+// ---------------------------------------------------------------------------
+
+/// The sound-level trigger on a cue in the active Cue List, if any.
+#[tauri::command]
+pub fn get_cue_level_trigger(
+    cue_id: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Option<crate::show::level_trigger::LevelTrigger> {
+    let slot = state.slot(&window);
+    let id: Uuid = cue_id.parse().ok()?;
+    let ws = slot.workspace.lock().ok()?;
+    ws.active_cue_list()?.level_triggers.get(&id).copied()
+}
+
+/// Set (or, with `trigger: null`, remove) a cue's sound-level trigger.
+#[tauri::command]
+pub fn set_cue_level_trigger(
+    cue_id: String,
+    trigger: Option<crate::show::level_trigger::LevelTrigger>,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
+    ws.mark_modified();
+    let cue_list = ws.active_cue_list_mut().ok_or("No active cue list")?;
+    match trigger {
+        Some(t) => {
+            cue_list.level_triggers.insert(id, t.sanitized());
+            // A changed trigger starts armed.
+            cue_list.level_gates.remove(&id);
+        }
+        None => {
+            cue_list.level_triggers.remove(&id);
+            cue_list.level_gates.remove(&id);
+        }
+    }
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
+    Ok(())
+}
+
+/// Whether the input device of `input_patch_id` couldn't be opened for
+/// listening (shown on the Triggers tab).
+#[tauri::command]
+pub fn level_trigger_input_unavailable(
+    input_patch_id: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> bool {
+    let slot = state.slot(&window);
+    let Ok(id) = input_patch_id.parse::<Uuid>() else {
+        return false;
+    };
+    let Ok(ws) = slot.workspace.lock() else {
+        return false;
+    };
+    ws.input_patches
+        .iter()
+        .find(|p| p.id == id)
+        .is_some_and(|p| crate::engine::level_monitor::is_unavailable(&p.device_id))
+}

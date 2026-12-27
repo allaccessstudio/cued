@@ -179,6 +179,11 @@ pub struct CueList {
     /// Per-cue wall-clock triggers (time of day + days of week). Same storage
     /// model as [`Self::midi_triggers`]; matched by the event loop.
     pub wallclock_triggers: HashMap<CueId, crate::show::wallclock::WallClockTrigger>,
+    /// Per-cue sound-level triggers (fire when an input gets loud). Same
+    /// storage model as [`Self::midi_triggers`]; matched by the event loop.
+    pub level_triggers: HashMap<CueId, crate::show::level_trigger::LevelTrigger>,
+    /// Their runtime state (fired / re-arming; not persisted).
+    pub level_gates: HashMap<CueId, crate::show::level_trigger::LevelGate>,
     /// Flagged cues (QLab's yellow flag: "come back to this one").
     pub flagged: std::collections::HashSet<CueId>,
     /// Local time of the previous wall-clock check (runtime, not persisted).
@@ -226,6 +231,8 @@ impl CueList {
             midi_triggers: HashMap::new(),
             hotkey_triggers: HashMap::new(),
             wallclock_triggers: HashMap::new(),
+            level_triggers: HashMap::new(),
+            level_gates: HashMap::new(),
             flagged: Default::default(),
             wallclock_last_checked: None,
             pending_continues: HashMap::new(),
@@ -975,6 +982,10 @@ impl CueList {
                 .filter(|(id, _)| live_ids.contains(id))
                 .map(|(id, t)| serde_json::json!({ "cue_id": id, "trigger": t }))
                 .collect::<Vec<_>>(),
+            "level_triggers": self.level_triggers.iter()
+                .filter(|(id, _)| live_ids.contains(id))
+                .map(|(id, t)| serde_json::json!({ "cue_id": id, "trigger": t }))
+                .collect::<Vec<_>>(),
             "cues": cues_json,
         })
     }
@@ -1122,6 +1133,24 @@ impl CueList {
             })
             .unwrap_or_default();
 
+        let level_triggers: HashMap<CueId, crate::show::level_trigger::LevelTrigger> = value
+            .get("level_triggers")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let id: CueId = item
+                            .get("cue_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.parse().ok())?;
+                        let t: crate::show::level_trigger::LevelTrigger =
+                            serde_json::from_value(item.get("trigger")?.clone()).ok()?;
+                        Some((id, t.sanitized()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let flagged = value
             .get("flagged_cues")
             .and_then(|v| v.as_array())
@@ -1144,6 +1173,8 @@ impl CueList {
             midi_triggers,
             hotkey_triggers,
             wallclock_triggers,
+            level_triggers,
+            level_gates: HashMap::new(),
             flagged,
             wallclock_last_checked: None,
             pending_continues: HashMap::new(),

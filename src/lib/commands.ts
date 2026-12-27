@@ -51,6 +51,7 @@ import type {
   WaveformData,
   WorkspaceInfo,
   WallClockTrigger,
+  LevelTrigger,
   SyncConfig,
   SyncStatus,
   LatestRelease,
@@ -441,6 +442,12 @@ export const setCuelistTcConfig = (config: CueListTcConfig) =>
 // ---------------------------------------------------------------------------
 
 export const listInputDevices = () => invoke<DeviceInfo[]>("list_input_devices");
+export const getCueLevelTrigger = (cueId: CueId) =>
+  invoke<LevelTrigger | null>("get_cue_level_trigger", { cueId });
+export const setCueLevelTrigger = (cueId: CueId, trigger: LevelTrigger | null) =>
+  invoke<void>("set_cue_level_trigger", { cueId, trigger });
+export const levelTriggerInputUnavailable = (inputPatchId: string) =>
+  invoke<boolean>("level_trigger_input_unavailable", { inputPatchId });
 export const listInputPatches = () => invoke<InputPatch[]>("list_input_patches");
 export const addInputPatch = (name: string, deviceId: string, channels: number[]) =>
   invoke<InputPatch>("add_input_patch", { name, deviceId, channels });
