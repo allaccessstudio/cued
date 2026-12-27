@@ -4,7 +4,10 @@
 
 import { useEffect, useState } from "react";
 import type { CameraCueData, CameraDeviceInfo, CameraSource } from "../../lib/types";
-import { listCameraDevices, listNdiSources, openExternalUrl, type NdiSources } from "../../lib/commands";
+import { getOutputPatches, listCameraDevices, listNdiSources, openExternalUrl, type NdiSources } from "../../lib/commands";
+import type { OutputPatch } from "../../lib/types";
+import { DragNumber } from "../common/DragNumber";
+import { LiveCueMeter } from "../common/LiveCueMeter";
 import { Field, inputStyle } from "./Field";
 import { Select } from "../common/Select";
 
@@ -34,6 +37,10 @@ export function CameraTab({
     if (isNdi && ndi === null) refreshNdi();
   }, [isNdi]);
   const ndiName = source.kind === "ndi" ? source.name : "";
+  const [patches, setPatches] = useState<OutputPatch[]>([]);
+  useEffect(() => {
+    if (isNdi) getOutputPatches().then(setPatches).catch(() => setPatches([]));
+  }, [isNdi]);
 
   const refresh = () => {
     setLoading(true);
@@ -157,8 +164,49 @@ export function CameraTab({
               then hit ↺ — or type its name.
             </div>
           )}
+          <Field label="Sound">
+            <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={!!cue.ndi_audio}
+                onChange={(e) => onSave({ ndi_audio: e.target.checked })}
+              />
+              Play the source’s sound
+            </label>
+          </Field>
+          {cue.ndi_audio && (
+            <>
+              <Field label="Output Patch">
+                <Select
+                  style={{ ...inputStyle, cursor: "pointer" }}
+                  value={cue.audio_output_patch_id ?? ""}
+                  onChange={(e) => onSave({ audio_output_patch_id: e.target.value || null })}
+                >
+                  <option value="">— default —</option>
+                  {patches.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Volume (dB)">
+                <DragNumber
+                  style={{ ...inputStyle, width: 90 }}
+                  min={-60}
+                  max={12}
+                  step={0.5}
+                  value={cue.audio_volume_db ?? 0}
+                  onChange={(e) =>
+                    onSave({ audio_volume_db: Math.max(-60, Math.min(12, parseFloat(e.target.value) || 0)) })
+                  }
+                />
+              </Field>
+              <Field label="Meter">
+                <LiveCueMeter cueId={cue.id} />
+              </Field>
+            </>
+          )}
           <div style={{ fontSize: 11, color: "var(--wc-text-faint)", marginBottom: 10 }}>
-            Video only; a source with transparency is shown without it. NDI® is a
+            A source with transparency is shown without it. NDI® is a
             registered trademark of Vizrt NDI AB.
           </div>
         </>

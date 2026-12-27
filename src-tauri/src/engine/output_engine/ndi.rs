@@ -45,6 +45,19 @@ struct VideoFrameV2 {
     timestamp: i64,
 }
 
+/// `NDIlib_audio_frame_v2_t`: planar 32-bit float.
+#[repr(C)]
+struct AudioFrameV2 {
+    sample_rate: c_int,
+    no_channels: c_int,
+    no_samples: c_int,
+    timecode: i64,
+    p_data: *mut f32,
+    channel_stride_in_bytes: c_int,
+    p_metadata: *const c_char,
+    timestamp: i64,
+}
+
 const fn fourcc(a: u8, b: u8, c: u8, d: u8) -> u32 {
     a as u32 | (b as u32) << 8 | (c as u32) << 16 | (d as u32) << 24
 }
@@ -88,6 +101,7 @@ const RECV_UYVY_BGRA: c_int = 1;
 const BANDWIDTH_HIGHEST: c_int = 100;
 /// `NDIlib_frame_type_video` / `_error`.
 const FRAME_VIDEO: c_int = 1;
+const FRAME_AUDIO: c_int = 2;
 const FRAME_ERROR: c_int = 4;
 const FOURCC_UYVY: u32 = fourcc(b'U', b'Y', b'V', b'Y');
 const FOURCC_BGRX: u32 = fourcc(b'B', b'G', b'R', b'X');
@@ -98,9 +112,15 @@ type FindWait = unsafe extern "C" fn(*mut c_void, u32) -> bool;
 type FindSources = unsafe extern "C" fn(*mut c_void, *mut u32) -> *const Source;
 type FindDestroy = unsafe extern "C" fn(*mut c_void);
 type RecvCreateFn = unsafe extern "C" fn(*const RecvCreate) -> *mut c_void;
-type RecvCapture =
-    unsafe extern "C" fn(*mut c_void, *mut VideoFrameV2, *mut c_void, *mut c_void, u32) -> c_int;
+type RecvCapture = unsafe extern "C" fn(
+    *mut c_void,
+    *mut VideoFrameV2,
+    *mut AudioFrameV2,
+    *mut c_void,
+    u32,
+) -> c_int;
 type RecvFreeVideo = unsafe extern "C" fn(*mut c_void, *const VideoFrameV2);
+type RecvFreeAudio = unsafe extern "C" fn(*mut c_void, *const AudioFrameV2);
 type RecvDestroy = unsafe extern "C" fn(*mut c_void);
 
 /// The runtime's finding and receiving entry points (every NDI 5 / 6 runtime
@@ -113,6 +133,7 @@ struct RecvApi {
     recv_create: RecvCreateFn,
     recv_capture: RecvCapture,
     recv_free_video: RecvFreeVideo,
+    recv_free_audio: RecvFreeAudio,
     recv_destroy: RecvDestroy,
 }
 
@@ -213,6 +234,7 @@ fn load(path: PathBuf) -> Result<Runtime> {
                 recv_create: *lib.get(b"NDIlib_recv_create_v3\0")?,
                 recv_capture: *lib.get(b"NDIlib_recv_capture_v2\0")?,
                 recv_free_video: *lib.get(b"NDIlib_recv_free_video_v2\0")?,
+                recv_free_audio: *lib.get(b"NDIlib_recv_free_audio_v2\0")?,
                 recv_destroy: *lib.get(b"NDIlib_recv_destroy\0")?,
             })
         })()
@@ -415,6 +437,26 @@ pub struct ReceivedFrame<'a> {
     pub frame_rate: (u32, u32),
 }
 
+/// One received block of sound: `channels` planes of `samples` floats.
+pub struct ReceivedAudio<'a> {
+    pub sample_rate: u32,
+    pub channels: usize,
+    pub samples: usize,
+    /// Floats between the starts of two channels' planes.
+    pub channel_stride: usize,
+    pub data: &'a [f32],
+}
+
+impl ReceivedAudio<'_> {
+    /// Sample `i` of channel `ch` (silence past the end).
+    pub fn sample(&self, ch: usize, i: usize) -> f32 {
+        self.data
+            .get(ch * self.channel_stride + i)
+            .copied()
+            .unwrap_or(0.0)
+    }
+}
+
 /// A connection to one NDI source.
 pub struct NdiReceiver {
     api: &'static RecvApi,
@@ -456,18 +498,58 @@ impl NdiReceiver {
     /// Wait up to `timeout_ms` for the next video frame and hand it to `f`.
     /// `Ok(false)`: nothing arrived in time. Audio and metadata are dropped.
     pub fn next_video(&mut self, timeout_ms: u32, f: impl FnOnce(&ReceivedFrame)) -> Result<bool> {
+        self.next(timeout_ms, None, f)
+    }
+
+    /// Like [`Self::next_video`], and sound goes to `on_audio` when given
+    /// (otherwise the runtime drops it). `Ok(true)`: a picture arrived.
+    pub fn next(
+        &mut self,
+        timeout_ms: u32,
+        on_audio: Option<&mut dyn FnMut(&ReceivedAudio)>,
+        f: impl FnOnce(&ReceivedFrame),
+    ) -> Result<bool> {
         let mut frame: VideoFrameV2 = unsafe { std::mem::zeroed() };
+        let mut audio: AudioFrameV2 = unsafe { std::mem::zeroed() };
+        let want_audio = on_audio.is_some();
         let kind = unsafe {
             (self.api.recv_capture)(
                 self.instance,
                 &mut frame,
-                std::ptr::null_mut(),
+                if want_audio {
+                    &mut audio
+                } else {
+                    std::ptr::null_mut()
+                },
                 std::ptr::null_mut(),
                 timeout_ms,
             )
         };
         match kind {
             FRAME_VIDEO => {}
+            FRAME_AUDIO => {
+                let (ch, n) = (
+                    audio.no_channels.max(0) as usize,
+                    audio.no_samples.max(0) as usize,
+                );
+                let stride = (audio.channel_stride_in_bytes.max(0) as usize) / 4;
+                if let Some(cb) = on_audio {
+                    if !audio.p_data.is_null() && ch > 0 && n > 0 && stride >= n {
+                        // SAFETY: the runtime owns `ch` planes of `stride`
+                        // floats until the frame is freed.
+                        let data = unsafe { std::slice::from_raw_parts(audio.p_data, stride * ch) };
+                        cb(&ReceivedAudio {
+                            sample_rate: audio.sample_rate.max(1) as u32,
+                            channels: ch,
+                            samples: n,
+                            channel_stride: stride,
+                            data,
+                        });
+                    }
+                }
+                unsafe { (self.api.recv_free_audio)(self.instance, &audio) };
+                return Ok(false);
+            }
             FRAME_ERROR => return Err(anyhow!("the NDI connection failed")),
             _ => return Ok(false),
         }
@@ -536,6 +618,15 @@ mod tests {
         assert_eq!(std::mem::offset_of!(RecvCreate, allow_video_fields), 24);
         assert_eq!(std::mem::offset_of!(RecvCreate, p_ndi_recv_name), 32);
         assert_eq!(std::mem::size_of::<FindCreate>(), 24);
+        // NDIlib_audio_frame_v2_t: 3 ints, timecode at 16, data at 24,
+        // stride at 32, metadata at 40, timestamp at 48.
+        assert_eq!(std::mem::offset_of!(AudioFrameV2, timecode), 16);
+        assert_eq!(std::mem::offset_of!(AudioFrameV2, p_data), 24);
+        assert_eq!(
+            std::mem::offset_of!(AudioFrameV2, channel_stride_in_bytes),
+            32
+        );
+        assert_eq!(std::mem::size_of::<AudioFrameV2>(), 56);
         assert_eq!(FOURCC_UYVY, 0x5956_5955);
     }
 }

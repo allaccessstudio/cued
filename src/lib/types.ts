@@ -539,6 +539,12 @@ export interface CameraCueData extends CueSummary {
   video_fade_out_curve: FadeCurve | null;
   geometry: VideoGeometry;
   layer_style: LayerStyle;
+  /** NDI sources: play the source's sound too. */
+  ndi_audio?: boolean;
+  /** Output Patch for that sound (null = the workspace default). */
+  audio_output_patch_id?: string | null;
+  /** Level of that sound, dB. */
+  audio_volume_db?: number;
 }
 
 // ---------------------------------------------------------------------------

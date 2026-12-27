@@ -3,6 +3,23 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.57 (2026-12-27)
+
+### Added
+- **NDI sound**: a Camera cue with an NDI® source can play the source's
+  sound too (Camera tab → *Play the source's sound*), through an Output
+  Patch of your choice at its own volume, with a live meter. It is resampled
+  to the audio device's rate when the source's differs.
+
+### Fixed
+- **Mic cues now play on their Output Patch's device.** They used to stay
+  on the main audio device whatever the patch said; a second device now
+  captures the input it needs. If the patch's device can't be opened the mic
+  plays on the main output and a warning says so, as for other cues.
+- **Mic cues in the mixer and meters**: the patch's fader and meter now
+  include Mic cues, and the Mic tab has a live meter.
+- **Timecode cues (LTC) play on their Output Patch's device** too.
+
 ## 1.5.56 (2026-12-27)
 
 ### Added
