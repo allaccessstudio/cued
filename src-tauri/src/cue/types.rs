@@ -294,6 +294,10 @@ pub struct FadeAction {
     /// Crossfade: a visual cue the Fade starts, so the picture dissolves from
     /// the targets into it.  `None` = plain fade.
     pub crossfade_into: Option<CueId>,
+    /// How the crossfade's new picture replaces the old one.
+    pub transition: crate::engine::output_engine::Transition,
+    /// Wipe / iris edge softness (0–1).
+    pub transition_softness: f32,
     /// Rising envelope (the incoming picture and sound of a crossfade).
     pub up_curve: crate::engine::ring_command::FadeCurve,
     /// Falling envelope (the outgoing sound, an outgoing picture on another

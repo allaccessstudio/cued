@@ -1067,7 +1067,8 @@ pub(super) fn link_crossfade(incoming: &Arc<VideoSlot>, request: &CrossfadeReque
             Some(Outgoing { voice, departure })
         })
         .collect();
-    let mut link = CrossfadeLink::new(outgoing, request.duration_ms, request.up, request.down);
+    let mut link = CrossfadeLink::new(outgoing, request.duration_ms, request.up, request.down)
+        .with_transition(request.transition, request.softness);
 
     let previous = {
         let Ok(mut guard) = incoming.state.lock() else {
@@ -1158,7 +1159,10 @@ pub(super) fn release_crossfade(slot: &Arc<VideoSlot>) {
 /// The dissolve this slot's content renders on its own output: the voices it
 /// mixes away there and the incoming weight.  `None` when nothing dissolves on
 /// this output.
-pub(super) fn dissolve_of(slot: &Arc<VideoSlot>, now: Instant) -> Option<(Vec<VoiceId>, f32)> {
+pub(super) fn dissolve_of(
+    slot: &Arc<VideoSlot>,
+    now: Instant,
+) -> Option<(Vec<VoiceId>, f32, super::types::Transition, f32)> {
     let st = slot.state.lock().ok()?;
     let link = st.crossfade.as_ref()?;
     if !link.dissolves_on_its_output() {
@@ -1170,7 +1174,12 @@ pub(super) fn dissolve_of(slot: &Arc<VideoSlot>, now: Instant) -> Option<(Vec<Vo
         .filter(|o| o.departure == Departure::Mixed)
         .map(|o| o.voice)
         .collect();
-    Some((mixed, link.incoming_weight(now)))
+    Some((
+        mixed,
+        link.incoming_weight(now),
+        link.transition,
+        link.softness,
+    ))
 }
 
 // ---------------------------------------------------------------------------

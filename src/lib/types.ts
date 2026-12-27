@@ -621,6 +621,10 @@ export interface FadeCueData extends CueSummary {
   /** Crossfade: a visual cue started by this Fade so the picture dissolves from
    *  the targets into it. null = plain fade. */
   crossfade_into_id: string | null;
+  /** How the crossfade's new picture replaces the old one. */
+  transition?: Transition;
+  /** Wipe / iris edge softness, 0–1. */
+  transition_softness?: number;
   /** Geometry fade on the visual targets (QLab's Geometry tab). null = none. */
   geometry: GeometryFade | null;
   /** When true (default) the fade drives the pictures' brightness toward
@@ -1306,6 +1310,10 @@ export interface VideoOutputInfo {
 export const MAIN_OUTPUT_ID = "00000000-0000-0000-0000-000000000000";
 
 /** A cue's wall-clock trigger (QLab "Wall Clock"). */
+/** A crossfade's transition (see `output_engine/types.rs` Transition). */
+export type Transition =
+  | "dissolve" | "wipe_right" | "wipe_left" | "wipe_up" | "wipe_down" | "iris" | "barn_doors";
+
 /** Start a cue when an input gets loud (see `show/level_trigger.rs`). */
 export interface LevelTrigger {
   input_patch_id: string;

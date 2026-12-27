@@ -208,7 +208,7 @@ struct TickInputs {
     /// Acting cues (Fade, Stop, Start…) a Group started: each workspace acts
     /// on the ones in its own lists. Taken from the queue once, here — taking
     /// it per workspace would let the first one swallow everyone's.
-    acting: Vec<CueId>,
+    acting: Vec<crate::cue::action_queue::Queued>,
     /// Input level monitors: device → per-channel peak since the last tick.
     input_levels: HashMap<String, Vec<f32>>,
 }
@@ -1155,7 +1155,12 @@ fn tick_workspace(
     // 9c. Acting cues (Fade, Stop, Devamp, Start, Goto…) that a Group started
     //     — at once or after a Pre-Wait — queued themselves in their go();
     //     carry out what they do to other cues here, with the list in hand.
-    for &acting_id in &inputs.acting {
+    for queued in &inputs.acting {
+        // The transport may have acted on it while this tick began (GO).
+        if crate::cue::action_queue::was_handled(queued) {
+            continue;
+        }
+        let acting_id = queued.id;
         let Some(cl) = ws
             .cue_lists
             .iter_mut()

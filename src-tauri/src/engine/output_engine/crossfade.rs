@@ -27,7 +27,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::types::{CrossfadePhase, VoiceId};
+use super::types::{CrossfadePhase, Transition, VoiceId};
 use crate::engine::ring_command::FadeCurve;
 
 /// Dissolves rendered exactly at the same time on one output.  Each one in
@@ -151,6 +151,10 @@ pub(super) struct CrossfadeLink {
     /// Shape of an outgoing picture's fall on another output.
     pub down: FadeCurve,
     pub clock: DissolveClock,
+    /// How the new picture replaces the old on the incoming output.
+    pub transition: Transition,
+    /// Wipe / iris edge softness (share of the picture).
+    pub softness: f32,
 }
 
 impl CrossfadeLink {
@@ -166,7 +170,20 @@ impl CrossfadeLink {
             up,
             down,
             clock: DissolveClock::new(),
+            transition: Transition::Dissolve,
+            softness: 0.1,
         }
+    }
+
+    /// The same crossfade as a wipe or iris (see [`Transition`]).
+    pub(super) fn with_transition(mut self, transition: Transition, softness: f32) -> Self {
+        self.transition = transition;
+        self.softness = if softness.is_finite() {
+            softness.clamp(0.0, 1.0)
+        } else {
+            0.1
+        };
+        self
     }
 
     /// Linear progress, `0 → 1`.
@@ -229,6 +246,9 @@ pub(super) struct MixLink {
     pub outgoing: Vec<(usize, u64)>,
     /// Share of the picture that belongs to the incoming layer, `0..=1`.
     pub weight: f32,
+    /// Dissolve, or a wipe whose edge is at `weight`.
+    pub transition: Transition,
+    pub softness: f32,
 }
 
 /// One composite of the layer stack with some layers left out, and its share
@@ -250,6 +270,20 @@ pub(super) struct DissolvePlan {
     /// upper layers only: `(slot index, opacity factor)`.  Exact as long as
     /// the lower content is opaque.
     pub approximated: Vec<(usize, f32)>,
+    /// A wipe / iris: the plan's two passes (old picture, then new) are
+    /// mixed by [`Transition::mask`] instead of evenly. Only when it is the
+    /// one transition in flight on the output; alongside another one it
+    /// dissolves, so the weights still add up.
+    pub wipe: Option<Wipe>,
+}
+
+/// A wipe to draw between a plan's two passes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Wipe {
+    pub transition: Transition,
+    pub softness: f32,
+    /// How far through it is, `0..=1` (the fade curve applied).
+    pub progress: f32,
 }
 
 impl DissolvePlan {
@@ -302,9 +336,19 @@ pub(super) fn plan_dissolves(links: &[MixLink]) -> DissolvePlan {
         passes.push(StackPass { excluded, weight });
     }
 
+    let wipe = match in_flight.as_slice() {
+        [only] if only.transition != Transition::Dissolve => Some(Wipe {
+            transition: only.transition,
+            softness: only.softness,
+            progress: only.weight.clamp(0.0, 1.0),
+        }),
+        _ => None,
+    };
+
     DissolvePlan {
         passes,
         approximated,
+        wipe,
     }
 }
 
@@ -348,7 +392,68 @@ mod tests {
             incoming_key: 100 + incoming as u64,
             outgoing: outgoing.iter().map(|&s| (s, 100 + s as u64)).collect(),
             weight,
+            transition: Transition::Dissolve,
+            softness: 0.1,
         }
+    }
+
+    #[test]
+    fn a_wipe_mixes_the_two_pictures_across_the_frame() {
+        // One wipe in flight: old picture first, then the new one.
+        let mut w = link(2, &[1], 0.5);
+        w.transition = Transition::WipeRight;
+        let plan = plan_dissolves(&[w.clone()]);
+        assert_eq!(plan.passes.len(), 2);
+        assert_eq!(
+            plan.passes[0].excluded,
+            vec![2],
+            "first pass: without the new"
+        );
+        assert_eq!(
+            plan.passes[1].excluded,
+            vec![1],
+            "second pass: without the old"
+        );
+        let wipe = plan.wipe.expect("a wipe");
+        assert_eq!(wipe.transition, Transition::WipeRight);
+        assert!((wipe.progress - 0.5).abs() < 1e-6);
+        // Alongside another transition in flight it dissolves.
+        let plan = plan_dissolves(&[w, link(4, &[3], 0.5)]);
+        assert!(plan.wipe.is_none());
+        // A plain dissolve has no wipe.
+        assert!(plan_dissolves(&[link(2, &[1], 0.5)]).wipe.is_none());
+    }
+
+    #[test]
+    fn transition_masks() {
+        use Transition::*;
+        let m = |t: Transition, u: f32, v: f32, p: f32| t.mask(u, v, 16.0 / 9.0, p, 0.1);
+        for t in [WipeRight, WipeLeft, WipeUp, WipeDown, Iris, BarnDoors] {
+            for (u, v) in [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (0.0, 1.0), (1.0, 0.0)] {
+                assert_eq!(m(t, u, v, 0.0), 0.0, "{t:?} starts on the old picture");
+                assert_eq!(m(t, u, v, 1.0), 1.0, "{t:?} lands on the new picture");
+            }
+        }
+        // Halfway: the edge is in the middle, sharp outside the soft band.
+        assert_eq!(m(WipeRight, 0.2, 0.5, 0.5), 1.0, "left part already new");
+        assert_eq!(m(WipeRight, 0.8, 0.5, 0.5), 0.0, "right part still old");
+        assert_eq!(m(WipeLeft, 0.8, 0.5, 0.5), 1.0);
+        assert_eq!(m(WipeUp, 0.5, 0.2, 0.5), 1.0, "bottom first");
+        assert_eq!(m(WipeDown, 0.5, 0.8, 0.5), 1.0, "top first");
+        assert_eq!(m(Iris, 0.5, 0.5, 0.3), 1.0, "centre first");
+        assert_eq!(m(Iris, 0.0, 0.0, 0.3), 0.0, "corners last");
+        assert_eq!(m(BarnDoors, 0.5, 0.1, 0.3), 1.0, "middle first");
+        assert_eq!(m(BarnDoors, 0.02, 0.5, 0.3), 0.0, "sides last");
+        // Monotone in progress, soft across the edge.
+        let mut last = 0.0;
+        for i in 0..=20 {
+            let x = m(WipeRight, 0.5, 0.5, i as f32 / 20.0);
+            assert!(x >= last);
+            last = x;
+        }
+        let soft = m(WipeRight, 0.5, 0.5, 0.5 / 1.1 + 0.05 / 1.1);
+        assert!(soft > 0.0 && soft < 1.0, "inside the soft band: {soft}");
+        assert_eq!(Dissolve.mask(0.1, 0.9, 1.0, 0.25, 0.1), 0.25);
     }
 
     fn total_weight(plan: &DissolvePlan) -> f32 {

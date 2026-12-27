@@ -2,7 +2,7 @@
 // Extracted from BasicsTab so Basics stays identity-only.
 
 import { useEffect, useState } from "react";
-import type { CueSummary, CurveGeometry, FadeCueData, FadeShapes, ScreenInfo } from "../../lib/types";
+import type { CueSummary, CurveGeometry, FadeCueData, FadeShapes, ScreenInfo, Transition } from "../../lib/types";
 import { listVideoScreens, liveFadePreview } from "../../lib/commands";
 import { useViewPrefsStore } from "../../stores/viewPrefsStore";
 import { CurveEditor } from "../Curve/CurveEditor";
@@ -20,6 +20,16 @@ import { Grid2, MiniField, NumberInput, Section, Segmented, SliderRow, ToggleRow
 import { DEFAULT_PATH, PathFadeFields } from "./PathFadeFields";
 import { CueTargetPicker } from "./CueTargetPicker";
 import { Select } from "../common/Select";
+
+const TRANSITIONS: { value: Transition; label: string }[] = [
+  { value: "dissolve", label: "Dissolve" },
+  { value: "wipe_right", label: "Wipe → (left to right)" },
+  { value: "wipe_left", label: "Wipe ← (right to left)" },
+  { value: "wipe_up", label: "Wipe ↑ (bottom to top)" },
+  { value: "wipe_down", label: "Wipe ↓ (top to bottom)" },
+  { value: "iris", label: "Iris (circle from the centre)" },
+  { value: "barn_doors", label: "Barn doors (open from the centre)" },
+];
 
 const NO_GEOMETRY: CurveGeometry = { translation: null, scale: null, rotation_deg: null };
 
@@ -132,6 +142,32 @@ export function FadeCueTab({
               <option value={crossfadeInto}>(missing cue)</option>
             )}
           </Select>
+          {crossfadeInto && (
+            <Grid2>
+              <MiniField label="Transition">
+                <Select
+                  style={inputStyle}
+                  value={cue.transition ?? "dissolve"}
+                  onChange={(e) => onSave({ transition: e.target.value as Transition })}
+                >
+                  {TRANSITIONS.map((t) => (
+                    <option key={t.value} value={t.value}>{t.label}</option>
+                  ))}
+                </Select>
+              </MiniField>
+              {(cue.transition ?? "dissolve") !== "dissolve" && (
+                <MiniField label="Edge softness (%)">
+                  <NumberInput
+                    value={Math.round((cue.transition_softness ?? 0.1) * 100)}
+                    step={1}
+                    min={0}
+                    max={100}
+                    onCommit={(v) => onSave({ transition_softness: Math.max(0, Math.min(100, v)) / 100 })}
+                  />
+                </MiniField>
+              )}
+            </Grid2>
+          )}
           <div style={hintStyle}>
             {crossfadeInto
               ? "GO starts this cue. From its first frame, the targets' pictures dissolve into it over the fade time, along the curve — on another output they fade out on their own screen. Their sound fades out with them, and they stop when the dissolve ends."

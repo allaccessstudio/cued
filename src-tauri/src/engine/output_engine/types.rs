@@ -944,6 +944,76 @@ pub struct CrossfadeRequest {
     pub up: crate::engine::ring_command::FadeCurve,
     /// Falling shape: an outgoing picture on another output.
     pub down: crate::engine::ring_command::FadeCurve,
+    /// How the new picture replaces the old on the same output.
+    pub transition: Transition,
+    /// Edge softness of a wipe or iris, as a share of the picture (0–1).
+    pub softness: f32,
+}
+
+/// How a crossfade's new picture replaces the old one on an output — a
+/// vision mixer's transitions (QLab cookbook "Wipes & Transitions").
+///
+/// Every transition is a mix of the two whole pictures, like a dissolve
+/// (`crossfade.rs`), only with a weight that varies across the frame:
+/// [`Transition::mask`] is that weight, and the executable spec of the
+/// shader in `render.rs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Transition {
+    /// The whole picture at once.
+    #[default]
+    Dissolve,
+    /// An edge sweeping left to right.
+    WipeRight,
+    /// An edge sweeping right to left.
+    WipeLeft,
+    /// An edge sweeping bottom to top.
+    WipeUp,
+    /// An edge sweeping top to bottom.
+    WipeDown,
+    /// A circle opening from the centre.
+    Iris,
+    /// Two doors opening from the centre to the sides.
+    BarnDoors,
+}
+
+impl Transition {
+    /// The shader's number for it (0 = dissolve).
+    pub fn shader_kind(self) -> i32 {
+        match self {
+            Self::Dissolve => 0,
+            Self::WipeRight => 1,
+            Self::WipeLeft => 2,
+            Self::WipeUp => 3,
+            Self::WipeDown => 4,
+            Self::Iris => 5,
+            Self::BarnDoors => 6,
+        }
+    }
+
+    /// How much of the new picture shows at `(u, v)` (0–1 across the frame,
+    /// `v` up) when the transition is `progress` (0–1) of the way through.
+    /// `aspect` = width ÷ height keeps the iris round.
+    pub fn mask(self, u: f32, v: f32, aspect: f32, progress: f32, softness: f32) -> f32 {
+        let s = match self {
+            Self::Dissolve => return progress.clamp(0.0, 1.0),
+            Self::WipeRight => u,
+            Self::WipeLeft => 1.0 - u,
+            Self::WipeUp => v,
+            Self::WipeDown => 1.0 - v,
+            Self::Iris => {
+                let (dx, dy) = ((u - 0.5) * aspect, v - 0.5);
+                let corner = (0.25 * aspect * aspect + 0.25).sqrt();
+                (dx * dx + dy * dy).sqrt() / corner
+            }
+            Self::BarnDoors => (u - 0.5).abs() * 2.0,
+        };
+        let e = softness.clamp(0.0001, 1.0);
+        // The edge runs from just before the frame to just past it, so the
+        // transition starts on the old picture and lands on the new one.
+        let edge = progress.clamp(0.0, 1.0) * (1.0 + e);
+        ((edge - s) / e).clamp(0.0, 1.0)
+    }
 }
 
 /// Where a crossfade stands, as the Fade Cue driving it sees it.
