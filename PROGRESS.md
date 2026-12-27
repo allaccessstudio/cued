@@ -229,14 +229,21 @@ swap ~0.6 ms). On Linux, `INKUE_OUTPUT_BACKEND=wayland` additionally renders a c
 (smaller) output FBO instead of the XWayland-scaled one, for extra headroom on weak iGPUs if
 ever needed.
 
-### Long-video A/V drift (minor, future tuning)
+### Long-video A/V drift — corrected (1.5.60)
 
-Video frames are timed by mpv's display clock; the video's audio voice plays on
-the cpal device clock. These are independent oscillators, so over a long video
-(several minutes) audio and video can drift by a few ms. For typical event clips
-this is imperceptible. Future refinement: periodically nudge the audio voice rate
-to track mpv's `time-pos`. Looping videos re-align at each loop only to within
-this drift.
+Video frames are timed by mpv; the video's audio voice plays on the sound
+card's clock. These are independent oscillators, so over a long video they
+drift apart. Since 1.5.60 `output_engine/av_sync.rs` corrects it: on each mpv
+`time-pos` reading the slot's event thread compares the picture with the audio
+voice's frame cursor and nudges mpv's `speed` (at most ±0.2 %, normally a few
+hundredths of a percent) so the picture follows the sound. The offset after
+playback settles (5 s, then a 10 s trimmed-mean baseline) is kept as "in sync";
+only drift from it is corrected. Slow by design (≈30 s filter, 8 ms deadband with
+hysteresis): it holds drift to ~10–15 ms instead of chasing jitter. Loops,
+seeks, slices and stalls are jumps, not drift, and are skipped. Each load
+resets mpv's speed to 1. Simulated in unit tests (300 ppm and 50 ppm clocks over
+30 min, a noisy machine, loops, stalls, pauses); in the Linux harness, where
+both clocks are the same system clock, it correctly left speed at 1.0.
 
 ---
 
@@ -2296,7 +2303,7 @@ not just a console trigger.
 See `WHATSNEXT.md` for the full roadmap; cross-platform detail is in `PORTAGE.md`.
 
 1. **macOS runtime verification** — the unified GL output port (NSWindow via objc2) compiles clean on CI for all 3 OS; confirm window show/hide, video/image playback, and dip-to-black fades on real Apple hardware. First thing to watch: glutin/CGL surface creation on the render thread (fallback: build the GL stack on the main thread). See the *Unreleased* change-history entry.
-2. **Active A/V resync** (optional) — nudge the video's audio-voice rate to track mpv `time-pos` for drift-free long videos / tight loops (see Known issues).
+2. ~~**Active A/V resync**~~ — done in 1.5.60 (mpv speed follows the sound; see Known issues).
 3. ~~Output Patch routing (rebuild)~~ — **done 2026-07-04** (multi-device aux streams +
    UI; see the Unreleased change-history entry). Remaining niche: Mic/live voices still
    play on the main device only.

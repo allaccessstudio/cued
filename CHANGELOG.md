@@ -3,6 +3,16 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.60 (2026-12-27)
+
+### Fixed
+- **Long videos stay in sync with their sound**: the picture and the sound
+  run on different clocks, so over a long video they slowly drifted apart.
+  Cued now watches the gap and speeds the picture up or slows it down by a
+  tiny fraction of a percent, too small to see, so it keeps pace with the
+  sound for the whole video. Loops, seeks and pauses are not mistaken for
+  drift.
+
 ## 1.5.59 (2026-12-27)
 
 ### Fixed
