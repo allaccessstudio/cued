@@ -4,6 +4,7 @@ pub mod crossfade;
 pub mod cue_list;
 pub mod event_loop;
 pub mod recorder;
+pub mod show_log;
 pub mod transport;
 pub mod undo_stack;
 pub mod wallclock;

@@ -25,6 +25,7 @@ import { CAN_CHECK_FOR_UPDATES, useUpdateStore } from "./stores/updateStore";
 import { CuedMark } from "./components/common/CuedMark";
 import { PreflightModal } from "./components/Preflight/PreflightModal";
 import { LogViewerModal } from "./components/Logs/LogViewerModal";
+import { ShowLogModal } from "./components/Logs/ShowLogModal";
 import { HealthBanner } from "./components/Health/HealthBanner";
 import { AlwaysAuditionBanner, OverridesBanner, OverridesPanel } from "./components/Overrides/OverridesPanel";
 import { useAlwaysAuditionStore } from "./stores/alwaysAuditionStore";
@@ -630,6 +631,7 @@ export default function App() {
   const [showAbout, setShowAbout]                 = useState(false);
   const [preflightOpen, setPreflightOpen]         = useState(false);
   const [logsOpen, setLogsOpen]                   = useState(false);
+  const [showLogOpen, setShowLogOpen]             = useState(false);
   const [searchQuery, setSearchQuery]             = useState("");
   const [recoveryInfo, setRecoveryInfo]           = useState<RecoveryInfo | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -1437,6 +1439,7 @@ export default function App() {
         item("window.lighting", "Lighting"),
         item("window.status", "Workspace Status"),
         check("window.overrides", "Override Controls", overridePanelOpen),
+        item("window.showlog", "Show Log"),
         item("window.logs", "Logs"),
         // The open workspaces: tick on this window's.
         ...(openWorkspaces.length > 1
@@ -1509,6 +1512,7 @@ export default function App() {
     "window.lighting": () => document.dispatchEvent(new Event("cued:toggle-lighting")),
     "window.overrides": () => setOverridePanelOpen(!overridePanelOpen),
     "window.logs": () => setLogsOpen(true),
+    "window.showlog": () => setShowLogOpen(true),
     "help.guide": () => void openExternalUrl("https://github.com/allaccessstudio/cued#readme"),
     "help.releases": () => void openExternalUrl("https://github.com/allaccessstudio/cued/releases"),
     "help.issue": () => void openExternalUrl("https://github.com/allaccessstudio/cued/issues/new"),
@@ -1677,6 +1681,7 @@ export default function App() {
       <UpdateDialog />
       {preflightOpen && <PreflightModal onClose={() => setPreflightOpen(false)} />}
       {logsOpen && <LogViewerModal onClose={() => setLogsOpen(false)} />}
+      {showLogOpen && <ShowLogModal onClose={() => setShowLogOpen(false)} />}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
       {statusOpen && (
         <WorkspaceStatusDialog

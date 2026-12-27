@@ -44,6 +44,8 @@ pub struct WorkspaceSlot {
     /// workspace open): its UI takes it once to run the same steps as opening
     /// in place — the Script-cue check, Open Recent, the "on open" cue.
     pub opened_from: Mutex<Option<String>>,
+    /// What happened during the show (`show::show_log`).
+    pub show_log: Mutex<crate::show::show_log::ShowLog>,
 }
 
 impl WorkspaceSlot {
@@ -56,6 +58,7 @@ impl WorkspaceSlot {
             undo_stack: Arc::new(Mutex::new(UndoHistory::new())),
             last_go_at: Arc::new(AtomicU64::new(0)),
             opened_from: Mutex::new(None),
+            show_log: Mutex::new(Default::default()),
         }
     }
 
@@ -263,7 +266,41 @@ pub fn emit_to_slot<S: serde::Serialize + Clone>(
     event: &str,
     payload: S,
 ) {
+    // Every cue state change the UI hears goes in the show log too.
+    if event == "cue-state-changed" {
+        if let Ok(v) = serde_json::to_value(&payload) {
+            let recorded = slot
+                .show_log
+                .lock()
+                .map(|mut log| log.record_state_change(&v))
+                .unwrap_or(false);
+            if recorded {
+                emit_to_label(app, &slot.label, "show-log-updated", serde_json::json!({}));
+            }
+        }
+    }
     emit_to_label(app, &slot.label, event, payload);
+}
+
+/// Record the cue a GO fired in the show log: the UI learns of it from
+/// `playhead-moved` rather than `cue-state-changed`, so it isn't seen there.
+pub fn log_cue_started(app: &tauri::AppHandle, slot: &WorkspaceSlot, cue_id: uuid::Uuid) {
+    if let Ok(mut log) = slot.show_log.lock() {
+        log.record(Some(cue_id), crate::show::show_log::ShowEvent::Started);
+    }
+    emit_to_label(app, &slot.label, "show-log-updated", serde_json::json!({}));
+}
+
+/// Record Stop All or Panic in a workspace's show log.
+pub fn log_show_event(
+    app: &tauri::AppHandle,
+    slot: &WorkspaceSlot,
+    event: crate::show::show_log::ShowEvent,
+) {
+    if let Ok(mut log) = slot.show_log.lock() {
+        log.record(None, event);
+    }
+    emit_to_label(app, &slot.label, "show-log-updated", serde_json::json!({}));
 }
 
 /// [`emit_to_slot`] by window label.

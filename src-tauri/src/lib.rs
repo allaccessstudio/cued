@@ -102,6 +102,7 @@ use commands::{
     },
     preflight_cmds::{check_workspace, relink_media},
     recovery_cmds::{check_recovery, discard_recovery, restore_recovery},
+    show_log_cmds::{clear_show_log, get_show_log, save_show_log},
     sync_cmds::{
         collab_select, get_sync_config, get_sync_status, set_sync_config, sync_follow_again,
         sync_take_control,
@@ -750,6 +751,9 @@ pub fn run() {
             set_default_output_patch,
             set_output_patch_gain,
             set_output_patch_mix,
+            get_show_log,
+            clear_show_log,
+            save_show_log,
             open_mixer_window,
             refresh_devices,
             // Preferences
