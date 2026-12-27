@@ -638,7 +638,9 @@ export interface CurveGeometry {
 }
 
 /** A property one axis of a path drives. */
-export type PathParam = "translation_x" | "translation_y";
+/** What a path axis drives: position (fractions of the output, + = right /
+ *  up), scale (a factor, 1 = as set) or rotation (degrees, + = anticlockwise). */
+export type PathParam = "translation_x" | "translation_y" | "scale" | "rotation";
 
 /** Path-mode geometry (QLab 5.4): constant speed along the path; the fade's
  *  curve shapes do not apply. */

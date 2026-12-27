@@ -18,7 +18,41 @@ const POINT_EPSILON = 1e-9;
 /** How many output pixels (per pixel of output height) one unit of `param`
  *  spans — motion.rs `MotionParam::metric_scale`. */
 export function metricScale(param: PathParam, aspect: number): number {
-  return param === "translation_x" ? aspect : 1;
+  switch (param) {
+    case "translation_x":
+      return aspect;
+    case "rotation":
+      // One full turn moves as far as one output height (motion.rs).
+      return 1 / 360;
+    default:
+      return 1;
+  }
+}
+
+/** How each kind of path axis is shown and edited. */
+export const AXES: Record<PathParam, { label: string; unit: string; range: [number, number]; min: number; max: number; step: number }> = {
+  translation_x: { label: "Position X", unit: "± of width", range: [-0.5, 0.5], min: -2, max: 2, step: 0.01 },
+  translation_y: { label: "Position Y", unit: "± of height", range: [-0.5, 0.5], min: -2, max: 2, step: 0.01 },
+  scale: { label: "Scale", unit: "×", range: [0, 2], min: 0, max: 10, step: 0.05 },
+  rotation: { label: "Rotation", unit: "°", range: [-180, 180], min: -3600, max: 3600, step: 1 },
+};
+
+/** A value on axis `from` moved to the same place on axis `to`'s range —
+ *  so switching what an axis drives keeps the drawn shape. */
+export function convertAxisValue(value: number, from: PathParam, to: PathParam): number {
+  if (from === to) return value;
+  const [a0, a1] = AXES[from].range;
+  const [b0, b1] = AXES[to].range;
+  const t = (value - a0) / (a1 - a0);
+  const v = b0 + t * (b1 - b0);
+  const step = AXES[to].step;
+  return Math.round(v / step) * step;
+}
+
+/** The values to show on an axis: its usual range, widened to the points. */
+export function axisView(param: PathParam, values: number[]): [number, number] {
+  const [r0, r1] = AXES[param].range;
+  return [Math.min(r0, ...values), Math.max(r1, ...values)];
 }
 
 const distance = (a: PathPoint, b: PathPoint) => Math.hypot(b[0] - a[0], b[1] - a[1]);

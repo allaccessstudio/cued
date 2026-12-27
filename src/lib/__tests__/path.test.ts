@@ -50,3 +50,19 @@ describe("nearest segment", () => {
     expect(nearestSegment(points, [0.95, 0.6])).toBe(1);
   });
 });
+
+describe("path axes beyond position", () => {
+  it("measures scale and rotation like the engine", async () => {
+    const { metricScale } = await import("../path");
+    expect(metricScale("scale", 16 / 9)).toBe(1);
+    expect(metricScale("rotation", 16 / 9)).toBeCloseTo(1 / 360);
+  });
+
+  it("keeps the drawn shape when an axis changes what it drives", async () => {
+    const { convertAxisValue, axisView } = await import("../path");
+    expect(convertAxisValue(0, "translation_x", "scale")).toBe(1);
+    expect(convertAxisValue(0.5, "translation_x", "rotation")).toBe(180);
+    expect(convertAxisValue(-0.25, "translation_y", "translation_y")).toBe(-0.25);
+    expect(axisView("rotation", [0, 720])).toEqual([-180, 720]);
+  });
+});

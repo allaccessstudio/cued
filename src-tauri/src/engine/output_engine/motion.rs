@@ -78,6 +78,8 @@ impl LayerMotion {
         match param {
             MotionParam::TranslationX => self.tx,
             MotionParam::TranslationY => self.ty,
+            MotionParam::Scale => self.scale,
+            MotionParam::Rotation => self.rotation_deg,
         }
     }
 
@@ -85,6 +87,10 @@ impl LayerMotion {
         match param {
             MotionParam::TranslationX => self.tx = value,
             MotionParam::TranslationY => self.ty = value,
+            // Never through zero: a layer scaled to nothing (or mirrored by
+            // a path dipping below 0) is not what a drawn path means.
+            MotionParam::Scale => self.scale = value.max(0.001),
+            MotionParam::Rotation => self.rotation_deg = value,
         }
     }
 }
@@ -102,6 +108,10 @@ pub enum MotionParam {
     TranslationX,
     /// [`LayerMotion::ty`].
     TranslationY,
+    /// [`LayerMotion::scale`].
+    Scale,
+    /// [`LayerMotion::rotation_deg`].
+    Rotation,
 }
 
 impl MotionParam {
@@ -112,6 +122,10 @@ impl MotionParam {
         match self {
             MotionParam::TranslationX => aspect,
             MotionParam::TranslationY => 1.0,
+            // A change of 1.0 in scale, or one full turn, moves as far as one
+            // output height: what "constant speed" means across mixed axes.
+            MotionParam::Scale => 1.0,
+            MotionParam::Rotation => 1.0 / 360.0,
         }
     }
 }
@@ -735,6 +749,42 @@ mod tests {
     /// The path editor (`src/lib/path.ts`) redraws this flattening in the UI;
     /// `src/lib/__tests__/path.test.ts` asserts these exact numbers, so a
     /// change on either side fails one of the two.
+    #[test]
+    fn a_path_can_drive_scale_and_rotation() {
+        // Grow from 1× to 2× while turning a full circle, then back to 1.5×.
+        let mut p = path(&[[1.0, 0.0], [2.0, 360.0], [1.5, 360.0]]);
+        p.x_param = MotionParam::Scale;
+        p.y_param = MotionParam::Rotation;
+        let program = MotionProgram::Path(p);
+        let start = LayerMotion::IDENTITY;
+        let (end, done) = at(&program, start, 3.0);
+        assert!(done);
+        assert!(close(end.scale, 1.5, 1e-9) && close(end.rotation_deg, 360.0, 1e-9));
+        assert_eq!((end.tx, end.ty), (0.0, 0.0), "position untouched");
+        // Constant speed: the first leg is √2 long in metric units, the
+        // second 0.5 — so the corner is reached at √2 / (√2 + 0.5) of the time.
+        let corner = 3.0 * 2f64.sqrt() / (2f64.sqrt() + 0.5);
+        let (mid, _) = at(&program, start, corner);
+        assert!(
+            close(mid.scale, 2.0, 1e-6) && close(mid.rotation_deg, 360.0, 1e-4),
+            "{mid:?}"
+        );
+        let (half, _) = at(&program, start, corner / 2.0);
+        assert!(
+            close(half.scale, 1.5, 1e-6) && close(half.rotation_deg, 180.0, 1e-3),
+            "{half:?}"
+        );
+    }
+
+    #[test]
+    fn a_scale_path_never_goes_through_zero() {
+        let mut p = path(&[[1.0, 0.0], [-1.0, 0.0]]);
+        p.x_param = MotionParam::Scale;
+        p.y_param = MotionParam::Rotation;
+        let (end, _) = at(&MotionProgram::Path(p), LayerMotion::IDENTITY, 3.0);
+        assert!(end.scale > 0.0);
+    }
+
     #[test]
     fn shared_path_vector() {
         let mut p = path(&[[-0.4, -0.3], [0.35, -0.3], [-0.4, 0.3], [0.4, 0.35]]);

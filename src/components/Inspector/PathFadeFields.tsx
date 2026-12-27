@@ -6,6 +6,7 @@ import type { PathGeometry, PathParam } from "../../lib/types";
 import { Grid2, MiniField, NumberInput, ToggleRow, inputStyle } from "./Field";
 import { Select } from "../common/Select";
 import { PathEditor } from "./PathEditor";
+import { AXES, axisView, convertAxisValue } from "../../lib/path";
 
 /** A new path: a short horizontal move through the centre. */
 export const DEFAULT_PATH: PathGeometry = {
@@ -17,10 +18,9 @@ export const DEFAULT_PATH: PathGeometry = {
   y_param: "translation_y",
 };
 
-const PARAMS: { value: PathParam; label: string }[] = [
-  { value: "translation_x", label: "Position X" },
-  { value: "translation_y", label: "Position Y" },
-];
+const PARAMS: PathParam[] = ["translation_x", "translation_y", "scale", "rotation"];
+
+const isPosition = (p: PathParam) => p === "translation_x" || p === "translation_y";
 
 const smallButton = {
   padding: "2px 8px",
@@ -48,22 +48,46 @@ export function PathFadeFields({
   const removePoint = (index: number) => patch({ points: path.points.filter((_, i) => i !== index) });
   const addPoint = () => {
     const last = path.points[path.points.length - 1] ?? [0, 0];
-    patch({ points: [...path.points, [last[0] + 0.1, last[1]]] });
+    const nudge = (AXES[path.x_param].range[1] - AXES[path.x_param].range[0]) / 10;
+    patch({ points: [...path.points, [last[0] + nudge, last[1]]] });
   };
+
+  // Switching what an axis drives: keep the drawn shape, in the new units.
+  const setAxis = (axis: 0 | 1, to: PathParam) => {
+    const from = axis === 0 ? path.x_param : path.y_param;
+    patch({
+      [axis === 0 ? "x_param" : "y_param"]: to,
+      points: path.points.map((pt) => {
+        const next: [number, number] = [pt[0], pt[1]];
+        next[axis] = convertAxisValue(pt[axis], from, to);
+        return next;
+      }),
+    });
+  };
+  const xa = AXES[path.x_param];
+  const ya = AXES[path.y_param];
+  // Position on both axes: draw the stage. Anything else: a plain graph.
+  const view =
+    isPosition(path.x_param) && isPosition(path.y_param)
+      ? undefined
+      : {
+          x: axisView(path.x_param, path.points.map((p) => p[0])),
+          y: axisView(path.y_param, path.points.map((p) => p[1])),
+        };
 
   return (
     <>
-      <PathEditor path={path} aspect={aspect} onChange={onChange} />
+      <PathEditor path={path} aspect={aspect} onChange={onChange} view={view} />
       <div style={{ fontSize: 11, color: "var(--wc-text-secondary)", marginBottom: 4 }}>
-        Points (± of width / height, + = right / up)
+        Points ({xa.label} {xa.unit} · {ya.label} {ya.unit})
       </div>
       {path.points.map(([x, y], i) => (
         <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
           <span style={{ width: 34, fontSize: 11, color: "var(--wc-text-faint)" }}>
             {i === 0 ? "Start" : i === path.points.length - 1 ? "End" : i + 1}
           </span>
-          <NumberInput value={x} step={0.01} min={-2} max={2} onCommit={(v) => setPoint(i, [v, y])} />
-          <NumberInput value={y} step={0.01} min={-2} max={2} onCommit={(v) => setPoint(i, [x, v])} />
+          <NumberInput value={x} step={xa.step} min={xa.min} max={xa.max} onCommit={(v) => setPoint(i, [v, y])} />
+          <NumberInput value={y} step={ya.step} min={ya.min} max={ya.max} onCommit={(v) => setPoint(i, [x, v])} />
           <button
             style={smallButton}
             title="Remove this point"
@@ -95,18 +119,18 @@ export function PathFadeFields({
           <Select
             style={inputStyle}
             value={path.x_param}
-            onChange={(e) => patch({ x_param: e.target.value as PathParam })}
+            onChange={(e) => setAxis(0, e.target.value as PathParam)}
           >
-            {PARAMS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+            {PARAMS.map((p) => <option key={p} value={p}>{AXES[p].label}</option>)}
           </Select>
         </MiniField>
         <MiniField label="Vertical axis">
           <Select
             style={inputStyle}
             value={path.y_param}
-            onChange={(e) => patch({ y_param: e.target.value as PathParam })}
+            onChange={(e) => setAxis(1, e.target.value as PathParam)}
           >
-            {PARAMS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+            {PARAMS.map((p) => <option key={p} value={p}>{AXES[p].label}</option>)}
           </Select>
         </MiniField>
       </Grid2>

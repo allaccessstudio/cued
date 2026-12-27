@@ -53,8 +53,50 @@ struct LayerDraw {
     /// `u_layer_xform`: the layer's motion (geometry / path fade), as the
     /// output-UV → layer-UV matrix.
     xform: [f32; 9],
+    /// `u_content`: where the picture is in the layer (layer UV: x0, y0, x1,
+    /// y1). Outside it — mpv's letterbox / pillarbox bars — is transparent,
+    /// whatever background the libmpv build paints there.
+    content: [f32; 4],
     has_new_frame: bool,
     render_ctx: *mut c_void,
+    /// The slot's mpv handle (to read where it put the picture).
+    mpv_ctx: *mut c_void,
+}
+
+/// The whole layer is picture (no bars known).
+const FULL_AREA: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
+/// The picture's area in a rendered frame of `w`×`h` with mpv's margins
+/// (`osd-dimensions/ml|mt|mr|mb`, pixels; negative when the picture overflows
+/// the frame), as layer UV — y up, the top margin at the top. Pure.
+fn picture_area(w: i64, h: i64, ml: i64, mt: i64, mr: i64, mb: i64) -> [f32; 4] {
+    if w <= 0 || h <= 0 {
+        return FULL_AREA;
+    }
+    let (w, h) = (w as f32, h as f32);
+    let m = |v: i64, of: f32| (v.max(0) as f32 / of).min(0.5);
+    // Exact edges: pixel centres sit half a pixel in, so the picture's first
+    // and last columns are inside and the bars' are not.
+    [m(ml, w), m(mb, h), 1.0 - m(mr, w), 1.0 - m(mt, h)]
+}
+
+/// [`picture_area`] of the frame mpv last rendered for `ctx`; `None` before
+/// it has one.
+///
+/// # Safety
+/// `ctx` must be a live mpv handle from `lib`.
+unsafe fn read_picture_area(lib: &MpvLib, ctx: *mut c_void) -> Option<[f32; 4]> {
+    use super::get_prop_i64 as get;
+    let w = get(lib, ctx, "osd-dimensions/w")?;
+    let h = get(lib, ctx, "osd-dimensions/h")?;
+    Some(picture_area(
+        w,
+        h,
+        get(lib, ctx, "osd-dimensions/ml").unwrap_or(0),
+        get(lib, ctx, "osd-dimensions/mt").unwrap_or(0),
+        get(lib, ctx, "osd-dimensions/mr").unwrap_or(0),
+        get(lib, ctx, "osd-dimensions/mb").unwrap_or(0),
+    ))
 }
 
 /// GL side of the video tap for one output.
@@ -471,6 +513,8 @@ fn render_thread_main(
     let mut overlay_target: Option<WarpTarget> = None;
     let mut slot_targets: Vec<Option<WarpTarget>> = Vec::new();
     let mut slot_valid: Vec<bool> = Vec::new();
+    // Each slot's picture area (`LayerDraw::content`), re-read on new frames.
+    let mut picture_areas: Vec<[f32; 4]> = Vec::new();
     let mut pingpong: [Option<WarpTarget>; 2] = [None, None];
     let mut mix_targets: [Option<WarpTarget>; 2] = [None, None];
     // Spout / Syphon tap (only allocated while this output is shared).
@@ -642,9 +686,18 @@ fn render_thread_main(
                 if let Some(v) = slot_valid.get_mut(s.index) {
                     *v = false;
                 }
+                if let Some(a) = picture_areas.get_mut(s.index) {
+                    *a = FULL_AREA;
+                }
                 continue;
             };
             any_slot_frame |= s_new_frame;
+            if picture_areas.len() <= s.index {
+                picture_areas.resize(s.index + 1, FULL_AREA);
+            }
+            // Updated after each render below (mpv knows where it put the
+            // picture only once it has drawn the frame).
+            let content = picture_areas[s.index];
             let layer_motion = slot::motion_frame(s, w_px, h_px);
             let xform = if layer_motion.is_identity() {
                 motion::IDENTITY_MATRIX
@@ -659,8 +712,10 @@ fn render_thread_main(
                 blend_mode,
                 color,
                 xform,
+                content,
                 has_new_frame: s_new_frame,
                 render_ctx: rc,
+                mpv_ctx: s.mpv_ctx.0,
             });
         }
         layers.sort_by_key(|l| l.layer_key);
@@ -790,7 +845,7 @@ fn render_thread_main(
         }
         let overlay_valid = overlay_on;
 
-        for l in &layers {
+        for l in layers.iter_mut() {
             let needs = l.has_new_frame || !slot_valid.get(l.slot_index).copied().unwrap_or(false);
             if !needs {
                 continue;
@@ -827,6 +882,14 @@ fn render_thread_main(
                 }
                 if let Some(v) = slot_valid.get_mut(l.slot_index) {
                     *v = true;
+                }
+                // Where mpv put the picture in the frame it just drew.
+                // SAFETY: the slot (and its handle) outlives this frame.
+                if let Some(area) = unsafe { read_picture_area(&lib, l.mpv_ctx) } {
+                    l.content = area;
+                    if let Some(a) = picture_areas.get_mut(l.slot_index) {
+                        *a = area;
+                    }
                 }
             }
         }
@@ -871,6 +934,7 @@ fn render_thread_main(
                     1.0,
                     &NO_COLOR,
                     &motion::IDENTITY_MATRIX,
+                    &FULL_AREA,
                     w_px,
                     h_px,
                     dst.fbo,
@@ -1324,6 +1388,7 @@ uniform sampler2D u_layer;
 uniform int   u_blend_mode;
 uniform float u_opacity;
 uniform mat3  u_layer_xform;
+uniform vec4  u_content;     // the picture's area in the layer (x0, y0, x1, y1)
 // [0] brightness, contrast, saturation, hue (radians)
 // [1] gamma, invert, blur radius (px), key mode (0 none, 1 chroma, 2 luma)
 // [2] key colour rgb, threshold   [3] softness
@@ -1386,7 +1451,8 @@ void main() {{
     // Layer motion (motion.rs): where in the layer this output pixel comes
     // from.  Outside the layer is transparent, not a smeared edge.
     vec2 luv = (u_layer_xform * vec3(v_uv, 1.0)).xy;
-    bool inside = all(greaterThanEqual(luv, vec2(0.0))) && all(lessThanEqual(luv, vec2(1.0)));
+    // Outside the layer, and in its letterbox bars, is transparent.
+    bool inside = all(greaterThanEqual(luv, u_content.xy)) && all(lessThanEqual(luv, u_content.zw));
     vec4 s = inside ? sample_layer(luv) : vec4(0.0);
     s.a *= key_alpha(s.rgb);
     s.rgb = adjust(s.rgb);
@@ -1483,6 +1549,7 @@ fn draw_composite_pass(
     opacity: f32,
     color: &[f32; 16],
     layer_xform: &[f32; 9],
+    content: &[f32; 4],
     w: u32,
     h: u32,
     dst_fbo: glow::Framebuffer,
@@ -1513,6 +1580,9 @@ fn draw_composite_pass(
         }
         if let Some(loc) = gl.get_uniform_location(program, "u_color[0]") {
             gl.uniform_4_f32_slice(Some(&loc), color);
+        }
+        if let Some(loc) = gl.get_uniform_location(program, "u_content") {
+            gl.uniform_4_f32_slice(Some(&loc), content);
         }
         gl.bind_vertex_array(Some(vao));
         gl.draw_arrays(glow::TRIANGLES, 0, 3);
@@ -1572,6 +1642,7 @@ fn composite_stack(
             l.opacity,
             &l.color,
             &l.xform,
+            &l.content,
             targets.w,
             targets.h,
             out.fbo,
@@ -1875,5 +1946,41 @@ fn draw_warp_pass(
         }
         gl.bind_texture(glow::TEXTURE_2D, None);
         gl.use_program(None);
+    }
+}
+
+#[cfg(test)]
+mod picture_area_tests {
+    use super::*;
+
+    #[test]
+    fn pillarbox_and_letterbox_bars_are_outside_the_picture() {
+        // 4:3 in 16:9 at 1280×720: 160 px bars left and right.
+        let [x0, y0, x1, y1] = picture_area(1280, 720, 160, 0, 160, 0);
+        let centre = |px: f32| (px + 0.5) / 1280.0;
+        assert!(
+            x0 <= centre(160.0) && centre(159.0) < x0,
+            "first picture column in, last bar column out"
+        );
+        assert!(centre(1119.0) <= x1 && x1 < centre(1120.0));
+        assert_eq!((y0, y1), (0.0, 1.0));
+        // 2.39:1 letterbox: top and bottom.
+        let a = picture_area(1920, 1080, 0, 138, 0, 138);
+        assert!(a[1] > 0.12 && a[3] < 0.88);
+        // Asymmetric (panned up): the top margin is at the top (y up).
+        let b = picture_area(1000, 1000, 0, 100, 0, 300);
+        assert!((b[1] - 0.3).abs() < 1e-6 && (b[3] - 0.9).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_picture_bigger_than_the_frame_fills_it() {
+        assert_eq!(picture_area(1280, 720, -50, -10, -50, -10), FULL_AREA);
+        assert_eq!(picture_area(0, 0, 10, 10, 10, 10), FULL_AREA);
+        // Never inside out.
+        let a = picture_area(100, 100, 90, 90, 90, 90);
+        assert!(
+            a[0] <= a[2] && a[1] <= a[3],
+            "empty at worst, never inside out"
+        );
     }
 }
