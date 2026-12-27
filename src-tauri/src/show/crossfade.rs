@@ -181,6 +181,8 @@ fn link(
         duration_ms: u32::try_from(spec.duration_ms).unwrap_or(u32::MAX),
         up: spec.up_curve,
         down: spec.down_curve,
+        transition: spec.transition,
+        softness: spec.transition_softness,
     };
     if !ctx.output_engine.link_crossfade(&request) {
         return false;

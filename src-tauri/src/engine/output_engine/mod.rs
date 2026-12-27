@@ -50,8 +50,8 @@ pub use slot::{playback_speed, MAX_SPEED, MIN_SPEED};
 use types::compose_display_props;
 pub use types::{
     pan_from_translation, ContentRequest, CrossfadePhase, CrossfadeRequest, FitMode, LayerStyle,
-    OutputConfig, OutputId, OutputStatus, OutputTransform, ScreenInfo, TestPattern, VideoGeometry,
-    VoiceId, MAIN_OUTPUT,
+    OutputConfig, OutputId, OutputStatus, OutputTransform, ScreenInfo, TestPattern, Transition,
+    VideoGeometry, VoiceId, MAIN_OUTPUT,
 };
 
 use std::collections::{HashMap, HashSet};

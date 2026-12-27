@@ -96,6 +96,10 @@ pub struct FadeCue {
     /// Crossfade: a visual cue this Fade starts, so the picture dissolves from
     /// the targets into it (`show/crossfade.rs`, `engine/output_engine/crossfade.rs`).
     pub crossfade_into: Option<CueId>,
+    /// How a crossfade's new picture replaces the old: dissolve, wipe, iris…
+    pub transition: crate::engine::output_engine::Transition,
+    /// Edge softness of a wipe or iris (share of the picture, 0–1).
+    pub transition_softness: f32,
     /// Geometry fade on the visual targets (QLab's Geometry tab).  `None` =
     /// position, scale and rotation are left alone.
     pub geometry: Option<GeometryFade>,
@@ -173,6 +177,8 @@ impl FadeCue {
             shapes: FadeShapes::default(),
             stop_at_end: false,
             crossfade_into: None,
+            transition: Default::default(),
+            transition_softness: 0.1,
             geometry: None,
             fade_opacity: true,
             is_disabled: false,
@@ -736,6 +742,8 @@ impl Cue for FadeCue {
             curve: self.legacy_curve(),
             stop_at_end: self.stop_at_end,
             crossfade_into: self.crossfade_into,
+            transition: self.transition,
+            transition_softness: self.transition_softness,
             up_curve: self.shapes.up.to_engine(),
             down_curve: self.shapes.for_direction(false).to_engine(),
         })
@@ -920,6 +928,8 @@ impl Cue for FadeCue {
             "fade_shapes": self.shapes,
             "stop_at_end": self.stop_at_end,
             "crossfade_into_id": self.crossfade_into.map(|id| id.to_string()),
+            "transition": self.transition,
+            "transition_softness": self.transition_softness,
             "geometry": self.geometry,
             "fade_opacity": self.fade_opacity,
             "is_disabled": self.is_disabled,
@@ -1025,6 +1035,15 @@ impl CueFactory for FadeCueFactory {
             .get("crossfade_into_id")
             .and_then(|v| v.as_str())
             .and_then(|s| s.parse().ok());
+        if let Some(t) = value
+            .get("transition")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+        {
+            cue.transition = t;
+        }
+        if let Some(s) = value.get("transition_softness").and_then(|v| v.as_f64()) {
+            cue.transition_softness = (s as f32).clamp(0.0, 1.0);
+        }
         // Absent (any show written before geometry fades) = no geometry, and
         // the opacity fade every older Fade always ran.
         if let Some(g) = value.get("geometry").filter(|g| !g.is_null()) {

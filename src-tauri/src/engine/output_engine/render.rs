@@ -1665,8 +1665,15 @@ fn mix_dissolves(
 ) -> Option<(glow::Texture, usize)> {
     let mut accumulated = 0.0_f32;
     let mut average: Option<usize> = None; // mix_targets[i] holds the average so far
-    for pass in &plan.passes {
+    for (i, pass) in plan.passes.iter().enumerate() {
         let (composite, _) = composite_stack(gl, compositor, layers, &pass.excluded, targets)?;
+        // A wipe mixes its second pass (the new picture) in across the frame.
+        let wipe = plan.wipe.filter(|_| i == 1).map(|w| MixWipe {
+            kind: w.transition.shader_kind(),
+            progress: w.progress,
+            softness: w.softness,
+            aspect: targets.w as f32 / targets.h.max(1) as f32,
+        });
         let dst = average.map_or(0, |current| 1 - current);
         let out = mix_targets[dst].as_ref()?;
         let (previous, factor) = match average {
@@ -1683,6 +1690,7 @@ fn mix_dissolves(
             previous,
             composite,
             factor,
+            wipe,
             targets.w,
             targets.h,
             out.fbo,
@@ -1702,7 +1710,7 @@ fn mix_links(slots: &[Arc<slot::VideoSlot>], layers: &[LayerDraw]) -> Vec<MixLin
         .iter()
         .filter_map(|l| {
             let incoming = slots.iter().find(|s| s.index == l.slot_index)?;
-            let (mixed, weight) = slot::dissolve_of(incoming, now)?;
+            let (mixed, weight, transition, softness) = slot::dissolve_of(incoming, now)?;
             let outgoing = mixed
                 .iter()
                 .filter_map(|voice| layers.iter().find(|o| o.voice == *voice))
@@ -1713,6 +1721,8 @@ fn mix_links(slots: &[Arc<slot::VideoSlot>], layers: &[LayerDraw]) -> Vec<MixLin
                 incoming_key: l.layer_key,
                 outgoing,
                 weight,
+                transition,
+                softness,
             })
         })
         .collect()
@@ -1735,14 +1745,46 @@ void main() {
 uniform sampler2D u_a;
 uniform sampler2D u_b;
 uniform float u_t;
+// Wipes (Transition::mask in types.rs is the spec): 0 = dissolve (u_t).
+uniform int u_kind;
+uniform float u_progress;
+uniform float u_soft;
+uniform float u_aspect;
 in vec2 v_uv;
 out vec4 color;
-void main() { color = mix(texture(u_a, v_uv), texture(u_b, v_uv), u_t); }
+float mask() {
+    float s;
+    if (u_kind == 1) s = v_uv.x;
+    else if (u_kind == 2) s = 1.0 - v_uv.x;
+    else if (u_kind == 3) s = v_uv.y;
+    else if (u_kind == 4) s = 1.0 - v_uv.y;
+    else if (u_kind == 5) {
+        vec2 d = vec2((v_uv.x - 0.5) * u_aspect, v_uv.y - 0.5);
+        s = length(d) / sqrt(0.25 * u_aspect * u_aspect + 0.25);
+    } else s = abs(v_uv.x - 0.5) * 2.0;
+    float e = clamp(u_soft, 0.0001, 1.0);
+    float edge = clamp(u_progress, 0.0, 1.0) * (1.0 + e);
+    return clamp((edge - s) / e, 0.0, 1.0);
+}
+void main() {
+    float t = u_kind == 0 ? u_t : mask();
+    color = mix(texture(u_a, v_uv), texture(u_b, v_uv), t);
+}
 "#;
     build_program(gl, VERT, FRAG, "mix")
 }
 
-/// One fold of the dissolve average into `dst_fbo`.
+/// A wipe's shape for one mix pass (see `Transition::mask`).
+#[derive(Debug, Clone, Copy)]
+struct MixWipe {
+    kind: i32,
+    progress: f32,
+    softness: f32,
+    aspect: f32,
+}
+
+/// One fold of the dissolve average into `dst_fbo`: `mix(a, b, t)`, or by a
+/// wipe's mask across the frame.
 #[allow(clippy::too_many_arguments)]
 fn draw_mix_pass(
     gl: &glow::Context,
@@ -1751,6 +1793,7 @@ fn draw_mix_pass(
     a: glow::Texture,
     b: glow::Texture,
     t: f32,
+    wipe: Option<MixWipe>,
     w: u32,
     h: u32,
     dst_fbo: glow::Framebuffer,
@@ -1772,6 +1815,24 @@ fn draw_mix_pass(
         }
         if let Some(loc) = gl.get_uniform_location(program, "u_t") {
             gl.uniform_1_f32(Some(&loc), t);
+        }
+        let wp = wipe.unwrap_or(MixWipe {
+            kind: 0,
+            progress: t,
+            softness: 0.1,
+            aspect: 1.0,
+        });
+        if let Some(loc) = gl.get_uniform_location(program, "u_kind") {
+            gl.uniform_1_i32(Some(&loc), wp.kind);
+        }
+        for (name, v) in [
+            ("u_progress", wp.progress),
+            ("u_soft", wp.softness),
+            ("u_aspect", wp.aspect),
+        ] {
+            if let Some(loc) = gl.get_uniform_location(program, name) {
+                gl.uniform_1_f32(Some(&loc), v);
+            }
         }
         gl.bind_vertex_array(Some(vao));
         gl.draw_arrays(glow::TRIANGLES, 0, 3);

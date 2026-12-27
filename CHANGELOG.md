@@ -3,6 +3,20 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.66 (2026-12-27)
+
+### Added
+- **Wipes and transitions for crossfades**: a Fade cue that crossfades into
+  a picture can now wipe (left, right, up or down), open an iris from the
+  centre, or open barn doors, as well as dissolve. Set the edge softness to
+  taste.
+
+### Fixed
+- **Crossfades no longer dip**: the outgoing picture sometimes faded twice
+  during a crossfade (its own fade on top of the dissolve), so the middle of
+  the crossfade looked darker than either picture. It depended on timing;
+  a cue set to act could be acted on a second time by the show's clock.
+
 ## 1.5.65 (2026-12-27)
 
 ### Added
