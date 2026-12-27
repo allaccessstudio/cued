@@ -3,6 +3,18 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.59 (2026-12-27)
+
+### Fixed
+- **Patch meters with several workspaces open**: each Output Patch now has a
+  meter of its own across the whole machine. Before, the first patch of two
+  open shows shared one meter (and the second, and so on), so the Mixer and
+  Preferences could show one show's sound on the other's patch.
+- **Meters can no longer crowd out a cue finishing**: if the show's event
+  loop fell behind, level updates could fill the audio engine's message
+  queue and drop the message that a cue had ended, leaving it shown as
+  running. Levels now stop at half the queue; a meter skips a frame instead.
+
 ## 1.5.58 (2026-12-27)
 
 ### Added

@@ -2411,13 +2411,20 @@ fn fill_buffer(
         *s *= master;
     }
 
+    // Meters only while the status ring has room to spare: if the event
+    // loop falls behind, levels (one set per callback) must never crowd out
+    // what can't be lost — a voice's Completed. Dropped levels are just a
+    // meter that skips a frame.
+    if !meter_headroom(status_prod) {
+        return;
+    }
     let _ = status_prod.try_push(AudioStatus::MasterLevels {
         peak_l: peak_l * master,
         peak_r: peak_r * master,
     });
     for slot in 0..PATCH_VU_SLOTS {
         let (l, r) = (patch_peaks[slot * 2], patch_peaks[slot * 2 + 1]);
-        if l > 0.0 || r > 0.0 {
+        if (l > 0.0 || r > 0.0) && meter_headroom(status_prod) {
             let _ = status_prod.try_push(AudioStatus::PatchLevels {
                 slot: slot as u8,
                 peak_l: l * master,
@@ -2425,6 +2432,11 @@ fn fill_buffer(
             });
         }
     }
+}
+
+/// Whether the status ring has room for meter levels: more than half free.
+fn meter_headroom(prod: &impl ringbuf::traits::Observer) -> bool {
+    prod.vacant_len() > prod.capacity().get() / 2
 }
 
 /// Number of Output Patches metered by the per-patch VU (fixed so the RT
@@ -3600,6 +3612,31 @@ mod insert_bus_mix_tests {
         v.out_r = 1;
         v.set_playing();
         Arc::new(v)
+    }
+
+    #[test]
+    fn meters_never_crowd_out_completions() {
+        let (mut prod, _cons) = HeapRb::<AudioStatus>::new(8).split();
+        // Callbacks keep coming while nobody reads: levels stop at half full.
+        let mut levels = 0;
+        for _ in 0..100 {
+            if meter_headroom(&prod) {
+                let _ = prod.try_push(AudioStatus::MasterLevels {
+                    peak_l: 0.5,
+                    peak_r: 0.5,
+                });
+                levels += 1;
+            }
+        }
+        assert_eq!(levels, 4);
+        // A voice finishing still gets through.
+        for _ in 0..4 {
+            assert!(prod
+                .try_push(AudioStatus::Completed {
+                    voice_id: Uuid::new_v4()
+                })
+                .is_ok());
+        }
     }
 
     #[test]

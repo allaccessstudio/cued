@@ -396,11 +396,7 @@ impl VideoCue {
             }
             voice.patched = true;
             voice.patch_id = Some(patch.id);
-            voice.patch_slot = context
-                .output_patches
-                .iter()
-                .position(|p| p.id == patch.id)
-                .map(|i| i as u8);
+            voice.patch_slot = crate::engine::patch_meters::slot_for(patch.id);
             voice
                 .inner
                 .set_patch_gain(crate::cue::types::db_to_linear(patch.gain_db as f64) as f32);

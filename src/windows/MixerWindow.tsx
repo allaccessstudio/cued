@@ -27,6 +27,8 @@ const HOLD_DECAY_PER_FRAME = 0.006;
 
 interface PatchLevel {
   slot: number;
+  /** The patch this meter belongs to (meters are machine-wide, by patch). */
+  patch_id?: string | null;
   peak_l: number;
   peak_r: number;
 }
@@ -318,7 +320,9 @@ function MixerStrip({
 export function MixerWindow() {
   const [patches, setPatches] = useState<OutputPatch[]>([]);
   const [gains, setGains] = useState<Record<string, number>>({});
-  const [levels, setLevels] = useState<Record<number, PatchLevel>>({});
+  // By patch id: with several workspaces open, two shows' patches never share
+  // a meter.
+  const [levels, setLevels] = useState<Record<string, PatchLevel>>({});
 
   // Follow the main window's theme (persisted by App in localStorage).
   useEffect(() => {
@@ -345,7 +349,7 @@ export function MixerWindow() {
     const unlistenLevels = listen<{ levels: PatchLevel[] }>("patch-levels", (e) => {
       setLevels((prev) => {
         const next = { ...prev };
-        for (const l of e.payload.levels) next[l.slot] = { ...l };
+        for (const l of e.payload.levels) if (l.patch_id) next[l.patch_id] = { ...l };
         return next;
       });
     });
@@ -420,12 +424,12 @@ export function MixerWindow() {
         </div>
       ) : (
         <div style={{ flex: 1, display: "flex", overflowX: "auto", minHeight: 0 }}>
-          {patches.map((patch, index) => (
+          {patches.map((patch) => (
             <MixerStrip
               key={patch.id}
               patch={patch}
               gain={gains[patch.id] ?? 0}
-              level={levels[index]}
+              level={levels[patch.id]}
               onGain={(v) => commitGain(patch.id, v)}
             />
           ))}

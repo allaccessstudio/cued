@@ -152,7 +152,7 @@ export function OutputPatchesPanel({ backend }: { backend?: string }) {
         </div>
       )}
 
-      {patches.map((patch, slot) => {
+      {patches.map((patch) => {
         const deviceMissing = !devices.some((d) => d.id === patch.device_id);
         return (
         <div key={patch.id}>
@@ -229,7 +229,7 @@ export function OutputPatchesPanel({ backend }: { backend?: string }) {
           </button>
         </div>
         <div style={{ margin: "0 30px 8px 24px" }}>
-          <PatchMeter slot={slot} name={patch.name} />
+          <PatchMeter patchId={patch.id} name={patch.name} />
         </div>
         {effectsOpen === patch.id && (
           <div style={{ margin: "4px 0 12px 24px", padding: 10, border: "1px solid var(--wc-border)", borderRadius: 6 }}>
