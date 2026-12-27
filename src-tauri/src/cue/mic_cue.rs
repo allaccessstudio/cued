@@ -132,11 +132,7 @@ impl MicCue {
         if let Some(op) = context.resolve_patch(self.output_patch_id) {
             route.output_device = Some(op.device_id.clone());
             route.patch_id = Some(op.id);
-            route.patch_slot = context
-                .output_patches
-                .iter()
-                .position(|p| p.id == op.id)
-                .map(|i| i as u8);
+            route.patch_slot = crate::engine::patch_meters::slot_for(op.id);
             route.patch_gain = crate::cue::types::db_to_linear(op.gain_db as f64) as f32;
             if let Some(&c) = op.channels.first() {
                 out_l = c as usize;

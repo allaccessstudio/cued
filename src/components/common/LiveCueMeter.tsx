@@ -48,13 +48,13 @@ export function LiveCueMeter({ cueId, label = "Output" }: { cueId: string; label
   return <StereoMeter chans={chans} playing={playing} label={label} idleTitle="Not playing" liveTitle="Live level of this cue (before the main volume)" />;
 }
 
-/** The live level of output patch number `slot` (its place in the patch
- *  table), from the engine's `patch-levels` updates. */
-export function PatchMeter({ slot, name }: { slot: number; name: string }) {
+/** The live level of output patch `patchId`, from the engine's
+ *  `patch-levels` updates (each carries the patch it belongs to). */
+export function PatchMeter({ patchId, name }: { patchId: string; name: string }) {
   const latest = useRef<{ p: Peaks; at: number }>({ p: undefined, at: 0 });
   useEffect(() => {
-    const un = listen<{ levels: { slot: number; peak_l: number; peak_r: number }[] }>("patch-levels", (e) => {
-      const l = e.payload.levels.find((x) => x.slot === slot);
+    const un = listen<{ levels: { patch_id?: string | null; peak_l: number; peak_r: number }[] }>("patch-levels", (e) => {
+      const l = e.payload.levels.find((x) => x.patch_id === patchId);
       if (!l) return;
       const prev = latest.current.p;
       latest.current = {
@@ -63,13 +63,13 @@ export function PatchMeter({ slot, name }: { slot: number; name: string }) {
       };
     });
     return () => void un.then((f) => f());
-  }, [slot]);
+  }, [patchId]);
   const { chans, playing } = useStereoMeter(async () => {
     const { p, at } = latest.current;
     latest.current = { p: undefined, at };
     // Quiet for a moment = nothing playing through this patch.
     return p ?? (performance.now() - at < 400 ? { peak_l: 0, peak_r: 0 } : undefined);
-  }, String(slot));
+  }, patchId);
   return <StereoMeter chans={chans} playing={playing} label={name} idleTitle="Nothing playing through this patch" liveTitle={`Live level of “${name}” (first two channels)`} />;
 }
 

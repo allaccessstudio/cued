@@ -338,7 +338,11 @@ fn gather_inputs(
             .iter()
             .enumerate()
             .filter(|(_, (l, r))| *l > 0.0 || *r > 0.0)
-            .map(|(slot, (l, r))| serde_json::json!({ "slot": slot, "peak_l": l, "peak_r": r }))
+            .map(|(slot, (l, r))| {
+                // Which patch this meter is (slots are machine-wide, by patch).
+                let patch = crate::engine::patch_meters::patch_in(slot);
+                serde_json::json!({ "slot": slot, "patch_id": patch, "peak_l": l, "peak_r": r })
+            })
             .collect();
         let _ = handle.emit("patch-levels", serde_json::json!({ "levels": levels }));
     }
