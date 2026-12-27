@@ -184,6 +184,14 @@ pub struct CueList {
     pub level_triggers: HashMap<CueId, crate::show::level_trigger::LevelTrigger>,
     /// Their runtime state (fired / re-arming; not persisted).
     pub level_gates: HashMap<CueId, crate::show::level_trigger::LevelGate>,
+    /// The list's tempo grid, for cues that start on the beat (`show::tempo`).
+    pub tempo: Option<crate::show::tempo::TempoGrid>,
+    /// Cues that start on the next beat or bar when GO lands on them.
+    pub quantize: HashMap<CueId, crate::show::tempo::Quantize>,
+    /// Beat 1 of the grid: when the anchor cue started (runtime).
+    pub tempo_anchor: Option<std::time::Instant>,
+    /// GOs waiting for their beat: cue → when (runtime).
+    pub pending_quantized: Vec<(CueId, std::time::Instant)>,
     /// Flagged cues (QLab's yellow flag: "come back to this one").
     pub flagged: std::collections::HashSet<CueId>,
     /// Local time of the previous wall-clock check (runtime, not persisted).
@@ -233,6 +241,10 @@ impl CueList {
             wallclock_triggers: HashMap::new(),
             level_triggers: HashMap::new(),
             level_gates: HashMap::new(),
+            tempo: None,
+            quantize: HashMap::new(),
+            tempo_anchor: None,
+            pending_quantized: Vec::new(),
             flagged: Default::default(),
             wallclock_last_checked: None,
             pending_continues: HashMap::new(),
@@ -982,6 +994,11 @@ impl CueList {
                 .filter(|(id, _)| live_ids.contains(id))
                 .map(|(id, t)| serde_json::json!({ "cue_id": id, "trigger": t }))
                 .collect::<Vec<_>>(),
+            "tempo": self.tempo,
+            "quantize": self.quantize.iter()
+                .filter(|(id, _)| live_ids.contains(id))
+                .map(|(id, q)| serde_json::json!({ "cue_id": id, "quantize": q }))
+                .collect::<Vec<_>>(),
             "level_triggers": self.level_triggers.iter()
                 .filter(|(id, _)| live_ids.contains(id))
                 .map(|(id, t)| serde_json::json!({ "cue_id": id, "trigger": t }))
@@ -1151,6 +1168,24 @@ impl CueList {
             })
             .unwrap_or_default();
 
+        let tempo = value
+            .get("tempo")
+            .and_then(|v| serde_json::from_value::<crate::show::tempo::TempoGrid>(v.clone()).ok())
+            .map(|g| g.sanitized());
+        let quantize: HashMap<CueId, crate::show::tempo::Quantize> = value
+            .get("quantize")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let id: CueId = item.get("cue_id")?.as_str()?.parse().ok()?;
+                        let q = serde_json::from_value(item.get("quantize")?.clone()).ok()?;
+                        Some((id, q))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let flagged = value
             .get("flagged_cues")
             .and_then(|v| v.as_array())
@@ -1175,6 +1210,10 @@ impl CueList {
             wallclock_triggers,
             level_triggers,
             level_gates: HashMap::new(),
+            tempo,
+            quantize,
+            tempo_anchor: None,
+            pending_quantized: Vec::new(),
             flagged,
             wallclock_last_checked: None,
             pending_continues: HashMap::new(),

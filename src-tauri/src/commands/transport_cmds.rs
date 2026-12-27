@@ -277,6 +277,29 @@ pub fn go(
         }
     }
 
+    // On the beat: a cue set to start on the next beat or bar waits for it
+    // (the event loop GOs it then — `show::tempo`).
+    if let Some((ph, label)) = cue_list
+        .playhead_cue()
+        .map(|c| (c.id(), cue_label(c.number().unwrap_or(""), c.name())))
+    {
+        let now = std::time::Instant::now();
+        if let Some(due) = crate::show::tempo::quantized_go(cue_list, ph, now) {
+            if !cue_list.pending_quantized.iter().any(|&(id, _)| id == ph) {
+                cue_list.pending_quantized.push((ph, due));
+                let what = match cue_list.quantize.get(&ph) {
+                    Some(crate::show::tempo::Quantize::Beat) => "beat",
+                    _ => "bar",
+                };
+                let _ = app_handle.emit(
+                    "transport-notice",
+                    serde_json::json!({ "message": format!("{label} starts on the next {what}.") }),
+                );
+            }
+            return Ok(());
+        }
+    }
+
     let result = transport.go(cue_list).map_err(|e| e.to_string())?;
     if let Some(&fired) = result.triggered.first() {
         note_recorded_go(fired, cue_list, &app_handle);

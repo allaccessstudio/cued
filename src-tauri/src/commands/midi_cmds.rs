@@ -400,3 +400,94 @@ pub fn level_trigger_input_unavailable(
         .find(|p| p.id == id)
         .is_some_and(|p| crate::engine::level_monitor::is_unavailable(&p.device_id))
 }
+
+// ---------------------------------------------------------------------------
+// Bars and beats: the active Cue List's tempo grid, and cues that start on it
+// ---------------------------------------------------------------------------
+
+/// What the Triggers tab shows for "Start on the beat".
+#[derive(serde::Serialize)]
+pub struct BeatSettings {
+    /// The cue's quantize, if any.
+    pub quantize: Option<crate::show::tempo::Quantize>,
+    /// The list's tempo grid, if any.
+    pub tempo: Option<crate::show::tempo::TempoGrid>,
+    /// Whether the grid is running (its anchor cue is playing).
+    pub running: bool,
+}
+
+/// A cue's "start on the beat" setting and its Cue List's tempo.
+#[tauri::command]
+pub fn get_cue_beat_settings(
+    cue_id: String,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+) -> Option<BeatSettings> {
+    let slot = state.slot(&window);
+    let id: Uuid = cue_id.parse().ok()?;
+    let ws = slot.workspace.lock().ok()?;
+    let cl = ws.active_cue_list()?;
+    Some(BeatSettings {
+        quantize: cl.quantize.get(&id).copied(),
+        tempo: cl.tempo,
+        running: cl.tempo_anchor.is_some(),
+    })
+}
+
+/// Set (or clear) a cue's "start on the next beat / bar".
+#[tauri::command]
+pub fn set_cue_quantize(
+    cue_id: String,
+    quantize: Option<crate::show::tempo::Quantize>,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
+    let id: Uuid = cue_id.parse().map_err(|e: uuid::Error| e.to_string())?;
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
+    ws.mark_modified();
+    let cl = ws.active_cue_list_mut().ok_or("No active cue list")?;
+    match quantize {
+        Some(q) => {
+            cl.quantize.insert(id, q);
+        }
+        None => {
+            cl.quantize.remove(&id);
+            cl.pending_quantized.retain(|&(c, _)| c != id);
+        }
+    }
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
+    Ok(())
+}
+
+/// Set (or clear) the active Cue List's tempo grid.
+#[tauri::command]
+pub fn set_cue_list_tempo(
+    tempo: Option<crate::show::tempo::TempoGrid>,
+    state: State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let slot = state.slot(&window);
+    let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
+    ws.mark_modified();
+    let cl = ws.active_cue_list_mut().ok_or("No active cue list")?;
+    let anchor_changed = cl.tempo.map(|t| t.anchor_cue) != tempo.map(|t| t.anchor_cue);
+    cl.tempo = tempo.map(|t| t.sanitized());
+    if anchor_changed || cl.tempo.is_none() {
+        cl.tempo_anchor = None;
+    }
+    crate::state::workspaces::emit_to_slot(
+        &app_handle,
+        &slot,
+        "workspace-modified",
+        serde_json::json!({}),
+    );
+    Ok(())
+}
