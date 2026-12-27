@@ -3,6 +3,19 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.62 (2026-12-27)
+
+### Added
+- **Live clocks and countdowns in Text cues**: put `{time}`, `{time:hm}`,
+  `{time12}`, `{date}`, `{countdown:5:00}`, `{until:19:30}`, `{remaining}`
+  or `{elapsed}` in the text and it updates while the cue shows. The Text
+  tab has an "Insert live clock or countdown" menu. Countdowns stop at 0:00
+  and hold while the cue is paused.
+
+### Fixed
+- **Braces in Text cues** now show as typed. Before, text in `{ }` vanished
+  from the output.
+
 ## 1.5.61 (2026-12-27)
 
 ### Added
