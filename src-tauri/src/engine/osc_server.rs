@@ -1727,7 +1727,10 @@ mod tests {
         assert_eq!(c["field"], "mute");
         assert_eq!(c["value"], true);
         assert!(cmd("/cued/patch/Main/solo", vec![]).unwrap()["value"].is_null());
-        assert_eq!(cmd("/cued/patch/Main/level", vec![Float(-90.0)]).unwrap()["value"], -60.0);
+        assert_eq!(
+            cmd("/cued/patch/Main/level", vec![Float(-90.0)]).unwrap()["value"],
+            -60.0
+        );
         assert!(cmd("/cued/patch/Main/level", vec![]).is_none());
         assert!(cmd("/cued/patch/Main/pan", vec![Int(1)]).is_none());
         assert!(cmd("/cued/patch//mute", vec![]).is_none());
