@@ -306,6 +306,9 @@ pub fn go(
 
     // Emit state changes for chained cues (skip the primary — the frontend
     // already shows it as triggered via playhead-moved + cue-list-refresh).
+    if let Some(&fired) = result.triggered.first() {
+        crate::state::workspaces::log_cue_started(&app_handle, &slot, fired);
+    }
     for &id in result.triggered.iter().skip(1) {
         crate::state::workspaces::emit_to_slot(
             &app_handle,
@@ -437,6 +440,9 @@ fn fire_cue(
             }),
         );
     }
+    if let Some(&fired) = result.triggered.first() {
+        crate::state::workspaces::log_cue_started(&app_handle, slot, fired);
+    }
     for &triggered_id in result.triggered.iter().skip(1) {
         crate::state::workspaces::emit_to_slot(
             &app_handle,
@@ -478,6 +484,11 @@ pub fn stop_all(
         &state.workspaces,
         &slot,
         crate::sync::protocol::TransportEvent::StopAll,
+    );
+    crate::state::workspaces::log_show_event(
+        &app_handle,
+        &slot,
+        crate::show::show_log::ShowEvent::StopAll,
     );
     let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
     let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
@@ -526,6 +537,11 @@ pub fn hard_stop_all(
     // otherwise another workspace's cues would show RUNNING with their sound
     // gone. It is the emergency button; Stop All stays per workspace.
     for slot in state.workspaces.all() {
+        crate::state::workspaces::log_show_event(
+            &app_handle,
+            &slot,
+            crate::show::show_log::ShowEvent::Panic,
+        );
         let mut ws = slot.workspace.lock().map_err(|e| e.to_string())?;
         let stop_fade_ms = ws.preferences.audio.default_fade_out_ms;
         let context = make_context(&state, &slot, stop_fade_ms);

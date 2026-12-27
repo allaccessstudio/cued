@@ -792,6 +792,16 @@ export interface RelinkResult {
 
 // --- Logs ------------------------------------------------------------------
 
+/** One line of the show log (what fired when). */
+export interface ShowLogRow {
+  /** Local time, `2026-12-27 19:30:05.120`. */
+  at: string;
+  /** Started, Ended, Paused, Resumed, Stop All or Panic. */
+  event: string;
+  number: string;
+  name: string;
+}
+
 export interface LogLine {
   ts: string;
   level: string;

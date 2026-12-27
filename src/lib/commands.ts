@@ -28,6 +28,7 @@ import type {
   ImportReport,
   InputPatch,
   LogLine,
+  ShowLogRow,
   MidiTrigger,
   MidiTriggerConfig,
   MidiMessage,
@@ -310,6 +311,10 @@ export const relinkMedia = (cueId: CueId, newPath: string) =>
 export const getRecentLogs = (limit?: number) =>
   invoke<LogLine[]>("get_recent_logs", { limit });
 export const clearLogs = () => invoke<void>("clear_logs");
+/** The show log of this window's workspace. */
+export const getShowLog = () => invoke<ShowLogRow[]>("get_show_log");
+export const clearShowLog = () => invoke<void>("clear_show_log");
+export const saveShowLog = (path: string) => invoke<void>("save_show_log", { path });
 export const openLogsFolder = () => invoke<void>("open_logs_folder");
 
 // ---------------------------------------------------------------------------

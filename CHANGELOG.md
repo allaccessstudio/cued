@@ -3,6 +3,13 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.63 (2026-12-27)
+
+### Added
+- **Show Log** (Window → Show Log): a timestamped record of every cue that
+  started, ended, paused or resumed, and every Stop All and Panic, in this
+  workspace since it opened. Save it as a CSV file for show reports.
+
 ## 1.5.62 (2026-12-27)
 
 ### Added
