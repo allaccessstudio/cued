@@ -1,6 +1,7 @@
 // Tab bar for switching between multiple cue lists.
 
 import { useState, useRef, useEffect } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import {
   addCueList, removeCueList, renameCueList, setActiveCueList, setCueListMode,
@@ -11,7 +12,7 @@ import { Select } from "../common/Select";
 import { DragNumber } from "../common/DragNumber";
 
 export function CueListTabs({ onRefresh }: { onRefresh: () => void }) {
-  const { cueLists, activeCueListId, refreshCueLists } = useWorkspaceStore();
+  const { cueLists, activeCueListId, refreshCueLists } = useWorkspaceStore(useShallow((s) => ({ cueLists: s.cueLists, activeCueListId: s.activeCueListId, refreshCueLists: s.refreshCueLists })));
 
   const [renamingId, setRenamingId]   = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");

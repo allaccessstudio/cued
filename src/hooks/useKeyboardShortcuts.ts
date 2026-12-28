@@ -1,6 +1,7 @@
 // Global keyboard shortcut handler, mirroring QLab's key bindings.
 
 import { useEffect, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { stepPlayhead } from "../lib/playhead";
 
 const isMac = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
@@ -49,7 +50,7 @@ export function useKeyboardShortcuts(
 ) {
   const lastEscapeRef = useRef<number>(0);
   const lastGoRef = useRef<number>(0);
-  const { selectedCueId, generalPrefs } = useWorkspaceStore();
+  const { selectedCueId, generalPrefs } = useWorkspaceStore(useShallow((s) => ({ selectedCueId: s.selectedCueId, generalPrefs: s.generalPrefs })));
   const activeCueListId = useWorkspaceStore((s) => s.activeCueListId);
   // Per-cue hotkeys of the active Cue List: combo → cue ids. Kept in a ref so
   // the key handler reads it synchronously (a trigger must fire on keydown,

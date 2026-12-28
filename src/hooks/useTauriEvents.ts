@@ -2,6 +2,7 @@
 // Set up once at the App level.
 
 import { useAlwaysAuditionStore } from "../stores/alwaysAuditionStore";
+import { useShallow } from "zustand/react/shallow";
 import { useEffect } from "react";
 import { useOverrideStore } from "../stores/overrideStore";
 import { useRecordStore } from "../stores/recordStore";
@@ -28,10 +29,19 @@ interface TauriEventsOptions {
 }
 
 export function useTauriEvents({ onLoadError }: TauriEventsOptions = {}) {
+  // Only the stores' actions (stable): subscribing to whole stores here would
+  // re-render App — and the whole cue list — on every meter and timing update.
   const { refreshCues, refreshWorkspaceInfo, refreshValidation, refreshVideoOutputs, refreshHealth, loadDisplayPrefs, loadGeneralPrefs, setPlayheadCueId, updateCueState, setCueLists } =
-    useWorkspaceStore();
-  const { updateMasterLevels, markOscActivity, addOscLog } = useTransportStore();
-  const { setTiming, clearTiming } = useTimingStore();
+    useWorkspaceStore(useShallow((s) => ({
+      refreshCues: s.refreshCues, refreshWorkspaceInfo: s.refreshWorkspaceInfo, refreshValidation: s.refreshValidation,
+      refreshVideoOutputs: s.refreshVideoOutputs, refreshHealth: s.refreshHealth, loadDisplayPrefs: s.loadDisplayPrefs,
+      loadGeneralPrefs: s.loadGeneralPrefs, setPlayheadCueId: s.setPlayheadCueId, updateCueState: s.updateCueState,
+      setCueLists: s.setCueLists,
+    })));
+  const { updateMasterLevels, markOscActivity, addOscLog } = useTransportStore(useShallow((s) => ({
+    updateMasterLevels: s.updateMasterLevels, markOscActivity: s.markOscActivity, addOscLog: s.addOscLog,
+  })));
+  const { setTiming, clearTiming } = useTimingStore(useShallow((s) => ({ setTiming: s.setTiming, clearTiming: s.clearTiming })));
 
   // Mirror the selection to the backend so OSC `/cue/selected/...` reads work.
   useEffect(() => {

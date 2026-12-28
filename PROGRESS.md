@@ -252,6 +252,22 @@ both clocks are the same system clock, it correctly left speed at 1.0.
 Condensed log — what each version changed and the key files. Bug entries keep the
 fix, not the full investigation.
 
+### 1.5.68 (2026-12-28) — large workspaces
+
+Measured on Linux (debug build, software GL) with a 2,000-cue list (500 Audio): opening
+took ~17 s, each GO stalled the UI ~0.5 s and playback blocked the page 100–200 ms a
+second. Causes and fixes: every MiniWaveform asked for its peaks at open, keyed by cue
+(500 scans of one file) → keyed by file and fetched when the row is on screen; App and
+`useTauriEvents` subscribed to whole stores (`useTransportStore()`, `useTimingStore()`,
+`useWorkspaceStore()`), so App and the cue list re-rendered ~60×/s while anything played
+→ `useShallow` selectors everywhere; `flaggedIds` was a new Set every refresh → kept when
+equal; 2,000 rows in the DOM re-laid-out on every update → **windowed CueListView**
+(> 300 rows: rows near the view + 1200 px margin, measured heights per cue id with the
+average for the rest, `lib/listWindow.ts`; reveal by index then exact `scrollIntoView` once
+heights settle; drag-and-drop hit-tests rendered rows by `data-cue-index`). After: open
+~1.6 s, GO refresh ~20 ms, no stalls while playing. Text cues tick while paused
+(`Cue::ticks_while_paused`).
+
 ### 1.5.61–1.5.67 (2026-12-27) — QLab cookbook features
 
 - **1.5.61 Mixer mute/solo** (`device_manager.rs` `OutputPatch::effective_gain`,

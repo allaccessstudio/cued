@@ -1,6 +1,7 @@
 // Read-only "Show Mode" cue list — bubble cards, no editing.
 
 import { useEffect, useRef, useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useTimingStore } from "../../stores/timingStore";
 import { setActiveCueList, setPlayhead } from "../../lib/commands";
@@ -151,6 +152,9 @@ function ShowCard({ cue, isArmed, isCompleted, onStandBy }: CardProps) {
         opacity,
         overflow: "hidden",
         flexShrink: 0,
+        // Cards out of view skip layout and paint: a long show stays light.
+        contentVisibility: "auto",
+        containIntrinsicSize: "auto 60px",
       }}
     >
       {/* Progress bar */}
@@ -222,7 +226,7 @@ function ShowCard({ cue, isArmed, isCompleted, onStandBy }: CardProps) {
 /** Switch-only cue list tabs: in Show mode the operator can move between
  *  lists (Act 1 → Act 2) but not add, rename or remove them. */
 function ShowListTabs({ onRefresh }: { onRefresh: () => void }) {
-  const { cueLists, activeCueListId } = useWorkspaceStore();
+  const { cueLists, activeCueListId } = useWorkspaceStore(useShallow((s) => ({ cueLists: s.cueLists, activeCueListId: s.activeCueListId })));
   if (cueLists.length < 2) return null;
   return (
     <div
@@ -264,7 +268,7 @@ function ShowListTabs({ onRefresh }: { onRefresh: () => void }) {
 }
 
 export function ShowModeView({ onRefresh }: { onRefresh: () => void }) {
-  const { cues, playheadCueId } = useWorkspaceStore();
+  const { cues, playheadCueId } = useWorkspaceStore(useShallow((s) => ({ cues: s.cues, playheadCueId: s.playheadCueId })));
   const wentPastEnd = useWorkspaceStore((s) => s.playheadPastEnd);
   const scrollRef = useRef<HTMLDivElement>(null);
 

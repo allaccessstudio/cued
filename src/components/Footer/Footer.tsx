@@ -3,6 +3,7 @@
 // Inspector toggle.
 
 import { useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import type { CueSummary } from "../../lib/types";
 import { problemText } from "../../lib/cueProblems";
@@ -70,7 +71,7 @@ export function Footer({ showMode, onShowMode, inspectorOpen, onToggleInspector,
   /** Select a cue and bring the Inspector up on it. */
   onRevealCue: (id: string) => void;
 }) {
-  const { cues, cueLists, flaggedIds } = useWorkspaceStore();
+  const { cues, cueLists, flaggedIds } = useWorkspaceStore(useShallow((s) => ({ cues: s.cues, cueLists: s.cueLists, flaggedIds: s.flaggedIds })));
   const all = flattenCues(cues);
   const problems = all.filter((c) => c.is_broken || c.is_warning);
   const lists = cueLists.length;

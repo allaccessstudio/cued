@@ -873,7 +873,10 @@ fn tick_workspace(
         // 5. Tick all Running cues.
         if let Some(cl) = ws.cue_list_by_id_mut(list_id) {
             for cue in cl.cues.iter_mut() {
-                if cue.state() == CueState::Running {
+                let state = cue.state();
+                if state == CueState::Running
+                    || (state == CueState::Paused && cue.ticks_while_paused())
+                {
                     let _ = cue.tick(&tick_ctx);
                 }
             }

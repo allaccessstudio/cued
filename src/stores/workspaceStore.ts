@@ -76,6 +76,12 @@ function withState(cues: CueSummary[], cueId: CueId, state: CueSummary["state"])
 }
 
 /** Re-apply state changes that arrived after a snapshot was asked for. */
+function sameSet<T>(a: Set<T>, b: Set<T>): boolean {
+  if (a.size !== b.size) return false;
+  for (const x of a) if (!b.has(x)) return false;
+  return true;
+}
+
 function applyNewerStates(cues: CueSummary[], since: number): CueSummary[] {
   let out = cues;
   for (const [id, ev] of stateEvents) {
@@ -108,7 +114,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, _get) => ({
       const playheadCueId = await getPlayhead();
       const flaggedIds = new Set(await listFlaggedCues().catch(() => [] as string[]));
       // Reuse unchanged cue objects so only changed rows re-render.
-      set((prev) => ({ cues: shareUnchanged(prev.cues, cues), playheadCueId, flaggedIds }));
+      set((prev) => ({
+        cues: shareUnchanged(prev.cues, cues),
+        playheadCueId,
+        // Same flags: keep the same Set, so nothing re-renders for it.
+        flaggedIds: sameSet(prev.flaggedIds, flaggedIds) ? prev.flaggedIds : flaggedIds,
+      }));
     } catch (e) {
       console.error("Failed to refresh cues:", e);
     }

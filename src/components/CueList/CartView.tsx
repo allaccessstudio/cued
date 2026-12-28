@@ -2,6 +2,7 @@
 // Click fires, drag reorders with live tile reflowing around the drop slot.
 
 import { CueTypeIcon } from "../icons/CueTypeIcon";
+import { useShallow } from "zustand/react/shallow";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
@@ -329,7 +330,7 @@ function CartTile({ cue, selected, onMouseDown, onFire, onSelect }: TileProps) {
 // ---------------------------------------------------------------------------
 
 export function CartView({ onRefresh }: { onRefresh: () => void }) {
-  const { cues, selectedCueId } = useWorkspaceStore();
+  const { cues, selectedCueId } = useWorkspaceStore(useShallow((s) => ({ cues: s.cues, selectedCueId: s.selectedCueId })));
   const select = (id: string) => {
     const ws = useWorkspaceStore.getState();
     ws.setSelectedCueId(id);
