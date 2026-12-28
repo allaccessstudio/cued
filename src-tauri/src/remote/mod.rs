@@ -64,19 +64,114 @@ static LOCKOUT_TABLE: crate::net_guard::Lockout =
 /// At most this many requests handled at once; more are refused.
 static CONNS: crate::net_guard::ConnLimit = crate::net_guard::ConnLimit::new(32);
 
+/// Health-banner key for "the remote's port can't be opened".
+const REMOTE_PORT_ALERT: &str = "remote-port";
+/// How often a busy port is tried again.
+const RETRY_EVERY: Duration = Duration::from_secs(5);
+
+/// Whether the phone remote is serving, for Preferences → Remote.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RemoteStatus {
+    /// Turned on.
+    pub enabled: bool,
+    /// The port asked for.
+    pub port: u16,
+    /// Serving on it.
+    pub serving: bool,
+    /// Why not, when it isn't (retrying every 5 s).
+    pub error: Option<String>,
+}
+
+static STATUS: std::sync::Mutex<Option<RemoteStatus>> = std::sync::Mutex::new(None);
+
+/// The remote's status now.
+pub fn status() -> RemoteStatus {
+    STATUS
+        .lock()
+        .ok()
+        .and_then(|s| s.clone())
+        .unwrap_or_default()
+}
+
+fn set_status(app: &tauri::AppHandle, st: RemoteStatus) {
+    if let Ok(mut s) = STATUS.lock() {
+        *s = Some(st.clone());
+    }
+    use tauri::Emitter;
+    let _ = app.emit("remote-status", &st);
+    match &st.error {
+        Some(e) if st.enabled => crate::health::set(crate::health::HealthAlert::new(
+            REMOTE_PORT_ALERT,
+            crate::health::HealthLevel::Warning,
+            format!("Phone remote: {e} — Cued retries every 5 s"),
+        )),
+        _ => crate::health::clear(REMOTE_PORT_ALERT),
+    }
+}
+
+/// Start the remote as the app launches: when its port is taken (another
+/// app, an older Cued still quitting), keep trying every few seconds until it
+/// is free, rather than giving up for the session (QLab 5.6 does the same).
+pub fn configure_retrying(app: &tauri::AppHandle, config: RemoteConfig) {
+    match configure(app, config.clone()) {
+        Ok(()) => {}
+        Err(e) if config.enabled && !config.passcode.trim().is_empty() => {
+            log::warn!("[remote] not started yet: {e}");
+            // The generation our own last try left; anything else means a
+            // new configuration (Preferences) took over.
+            let mut ours = GENERATION.load(Ordering::SeqCst);
+            let app = app.clone();
+            let _ = std::thread::Builder::new()
+                .name("cued-remote-retry".into())
+                .spawn(move || loop {
+                    std::thread::sleep(RETRY_EVERY);
+                    if GENERATION.load(Ordering::SeqCst) != ours {
+                        return;
+                    }
+                    if configure(&app, config.clone()).is_ok() {
+                        log::info!("[remote] port free again: serving");
+                        return;
+                    }
+                    ours = GENERATION.load(Ordering::SeqCst);
+                });
+        }
+        Err(e) => log::warn!("[remote] not started: {e}"),
+    }
+}
+
 /// Start (or stop) the remote with `config`. Returns an error message when it
 /// cannot run (no passcode, port in use).
 pub fn configure(app: &tauri::AppHandle, config: RemoteConfig) -> Result<(), String> {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let status = |serving: bool, error: Option<String>| RemoteStatus {
+        enabled: config.enabled,
+        port: config.port,
+        serving,
+        error,
+    };
     if !config.enabled {
+        set_status(app, status(false, None));
         return Ok(());
     }
     if config.passcode.trim().is_empty() {
-        return Err("set a passcode to turn the remote on".into());
+        let e = "set a passcode to turn the remote on".to_string();
+        set_status(app, status(false, None));
+        return Err(e);
     }
     let addr = SocketAddr::new(crate::engine::net_interface::bind_ip(), config.port);
-    let listener =
-        TcpListener::bind(addr).map_err(|e| format!("cannot use port {}: {e}", config.port))?;
+    let listener = match TcpListener::bind(addr) {
+        Ok(l) => l,
+        Err(e) => {
+            let msg = if e.kind() == std::io::ErrorKind::AddrInUse {
+                format!("port {} is in use by another app", config.port)
+            } else {
+                format!("cannot use port {}: {e}", config.port)
+            };
+            set_status(app, status(false, Some(msg.clone())));
+            return Err(msg);
+        }
+    };
+    set_status(app, status(true, None));
     listener.set_nonblocking(true).ok();
     log::info!("[remote] serving on {addr}");
     let app = app.clone();

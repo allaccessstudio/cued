@@ -189,3 +189,17 @@ pub fn set_osc_config(config: OscReceiveConfig, state: State<'_, AppState>) -> R
     state.osc_server.reconfigure(config);
     Ok(())
 }
+
+/// Whether the OSC listener has its port (Preferences → OSC).
+#[tauri::command]
+pub fn get_osc_port_status() -> crate::engine::osc_server::OscPortStatus {
+    crate::engine::osc_server::port_status()
+}
+
+/// Try the OSC port again now, instead of waiting for the next retry.
+#[tauri::command]
+pub fn retry_osc_port(state: State<'_, AppState>) {
+    state
+        .osc_server
+        .reconfigure(crate::machine_config::load_osc());
+}

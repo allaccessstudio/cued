@@ -3,6 +3,17 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.69 (2026-12-28)
+
+### Improved
+- **Busy network ports recover by themselves**: if the phone remote's port
+  is taken when Cued starts (another app, or an older Cued still quitting),
+  Cued now keeps trying every 5 seconds instead of leaving the remote off
+  until you restart. OSC already did this.
+- **Port status in Preferences → Network**: OSC shows whether it's listening
+  and, when another app has the port, why, with a **Retry now** button. The
+  phone remote shows the same. A banner also says when a port is in use.
+
 ## 1.5.68 (2026-12-28)
 
 ### Improved

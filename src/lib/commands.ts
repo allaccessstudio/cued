@@ -482,6 +482,11 @@ export const removeOscPatch = (patchId: string) =>
 // ---------------------------------------------------------------------------
 
 export const getOscConfig = () => invoke<OscReceiveConfig>("get_osc_config");
+/** Whether OSC input has its port. Updates: `osc-port-status`. */
+export interface OscPortStatus { enabled: boolean; port: number; listening: boolean; error: string | null }
+export const getOscPortStatus = () => invoke<OscPortStatus>("get_osc_port_status");
+/** Try the OSC port again now. */
+export const retryOscPort = () => invoke<void>("retry_osc_port");
 export const setOscConfig = (config: OscReceiveConfig) =>
   invoke<void>("set_osc_config", { config });
 export const sendOscTest = (patchId: string, message: import("./types").OscMessage) =>
@@ -657,6 +662,9 @@ export const loadCueToTime = (cueId: CueId, positionMs: number) =>
 /** Phone / tablet remote settings (machine-level). */
 export interface RemoteConfig { enabled: boolean; port: number; passcode: string }
 export const getRemoteConfig = () => invoke<RemoteConfig>("get_remote_config");
+/** Whether the phone remote is serving (and why not). Updates: `remote-status`. */
+export interface RemoteStatus { enabled: boolean; port: number; serving: boolean; error: string | null }
+export const getRemoteStatus = () => invoke<RemoteStatus>("get_remote_status");
 export const setRemoteConfig = (config: RemoteConfig) => invoke<void>("set_remote_config", { config });
 export const remoteUrls = (port: number) => invoke<string[]>("remote_urls", { port });
 

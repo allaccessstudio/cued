@@ -103,6 +103,48 @@ impl OscServer {
 /// Health-banner key for "the OSC port can't be opened".
 const OSC_PORT_ALERT: &str = "osc-port";
 
+/// Whether the OSC listener has its port, for Preferences → OSC.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct OscPortStatus {
+    /// OSC input is turned on.
+    pub enabled: bool,
+    /// The port asked for.
+    pub port: u16,
+    /// Listening on it.
+    pub listening: bool,
+    /// Why not, when it isn't.
+    pub error: Option<String>,
+}
+
+static STATUS: std::sync::Mutex<Option<OscPortStatus>> = std::sync::Mutex::new(None);
+
+/// The OSC listener's port status now.
+pub fn port_status() -> OscPortStatus {
+    STATUS
+        .lock()
+        .ok()
+        .and_then(|s| s.clone())
+        .unwrap_or_default()
+}
+
+fn set_status(app: &tauri::AppHandle, status: OscPortStatus) {
+    let changed = STATUS
+        .lock()
+        .map(|mut s| {
+            let changed = s
+                .as_ref()
+                .map(|o| (o.enabled, o.port, o.listening, &o.error))
+                != Some((status.enabled, status.port, status.listening, &status.error));
+            *s = Some(status.clone());
+            changed
+        })
+        .unwrap_or(false);
+    if changed {
+        use tauri::Emitter;
+        let _ = app.emit("osc-port-status", &status);
+    }
+}
+
 fn port_error_message(port: u16, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::AddrInUse {
         format!(
@@ -122,6 +164,15 @@ fn server_loop(
     loop {
         if !config.enabled {
             crate::health::clear(OSC_PORT_ALERT);
+            set_status(
+                &app_handle,
+                OscPortStatus {
+                    enabled: false,
+                    port: config.port,
+                    listening: false,
+                    error: None,
+                },
+            );
             // Wait for a new config that re-enables the server.
             match config_rx.recv() {
                 Ok(Some(new)) => {
@@ -139,11 +190,21 @@ fn server_loop(
                 log::error!("OSC server: failed to bind {addr}: {e}");
                 // Like QLab's "Network Port In Use": tell the operator, and
                 // keep retrying so it recovers once the port is free.
+                let message = port_error_message(config.port, &e);
                 crate::health::set(crate::health::HealthAlert::new(
                     OSC_PORT_ALERT,
                     crate::health::HealthLevel::Error,
-                    port_error_message(config.port, &e),
+                    message.clone(),
                 ));
+                set_status(
+                    &app_handle,
+                    OscPortStatus {
+                        enabled: true,
+                        port: config.port,
+                        listening: false,
+                        error: Some(message),
+                    },
+                );
                 // Wait a bit then retry or accept a new config.
                 match config_rx.recv_timeout(Duration::from_secs(5)) {
                     Ok(Some(new)) => {
@@ -161,6 +222,15 @@ fn server_loop(
 
         log::info!("OSC server listening on {addr}");
         crate::health::clear(OSC_PORT_ALERT);
+        set_status(
+            &app_handle,
+            OscPortStatus {
+                enabled: true,
+                port: config.port,
+                listening: true,
+                error: None,
+            },
+        );
         set_passcode_flag(&config.passcode);
         let mut buf = [0u8; 4096];
         // 50 ms window catches Windows loopback duplicates and OSC controllers
