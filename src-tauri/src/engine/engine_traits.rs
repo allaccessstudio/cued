@@ -262,6 +262,20 @@ pub trait OutputEngineApi: Send + Sync {
     fn pause_voice_motion(&self, _voice_id: VoiceId, _owner: Uuid, _paused: bool) {}
     /// End `owner`'s motion on a voice; one another owner started is left alone.
     fn stop_voice_motion(&self, _voice_id: VoiceId, _owner: Uuid, _how: MotionStop) {}
+    /// A voice's layer effects now (`None` = not on an output).
+    fn get_voice_color(
+        &self,
+        _voice_id: VoiceId,
+    ) -> Option<crate::engine::output_engine::ColorAdjust> {
+        None
+    }
+    /// Set a voice's layer effects (Fade cue), nothing else of its layer.
+    fn set_voice_color(
+        &self,
+        _voice_id: VoiceId,
+        _color: &crate::engine::output_engine::ColorAdjust,
+    ) {
+    }
 }
 
 impl OutputEngineApi for OutputEngine {
@@ -336,6 +350,19 @@ impl OutputEngineApi for OutputEngine {
     }
     fn stop_voice_motion(&self, voice_id: VoiceId, owner: Uuid, how: MotionStop) {
         OutputEngine::stop_voice_motion(self, voice_id, owner, how)
+    }
+    fn get_voice_color(
+        &self,
+        voice_id: VoiceId,
+    ) -> Option<crate::engine::output_engine::ColorAdjust> {
+        OutputEngine::get_voice_color(self, voice_id)
+    }
+    fn set_voice_color(
+        &self,
+        voice_id: VoiceId,
+        color: &crate::engine::output_engine::ColorAdjust,
+    ) {
+        OutputEngine::set_voice_color(self, voice_id, color)
     }
 }
 

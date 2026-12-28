@@ -49,7 +49,7 @@ struct LayerDraw {
     opacity: f32,
     blend_mode: i32,
     /// `u_color[4]` (`ColorAdjust::shader_params`).
-    color: [f32; 16],
+    color: [f32; 20],
     /// `u_layer_xform`: the layer's motion (geometry / path fade), as the
     /// output-UV → layer-UV matrix.
     xform: [f32; 9],
@@ -255,8 +255,9 @@ impl TapState {
 }
 
 /// `u_color` that leaves a layer unchanged.
-const NO_COLOR: [f32; 16] = [
-    0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.25, 0.1, 0.0, 0.0, 0.0,
+const NO_COLOR: [f32; 20] = [
+    0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.25, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0,
 ];
 
 /// The GL programs of the layer compositor.
@@ -1391,14 +1392,17 @@ uniform mat3  u_layer_xform;
 uniform vec4  u_content;     // the picture's area in the layer (x0, y0, x1, y1)
 // [0] brightness, contrast, saturation, hue (radians)
 // [1] gamma, invert, blur radius (px), key mode (0 none, 1 chroma, 2 luma)
-// [2] key colour rgb, threshold   [3] softness
-uniform vec4  u_color[4];
+// [2] key colour rgb, threshold
+// [3] softness, pixelate block (px), posterize levels (0 off), vignette
+// [4] sepia
+uniform vec4  u_color[5];
 in vec2 v_uv;
 out vec4 color;
 {}
 // Colour correction (types.rs ColorAdjust::apply is the CPU reference).
 vec3 adjust(vec3 rgb) {{
-    if (u_color[0] == vec4(0.0, 1.0, 1.0, 0.0) && u_color[1].xy == vec2(1.0, 0.0)) return rgb;
+    if (u_color[0] == vec4(0.0, 1.0, 1.0, 0.0) && u_color[1].xy == vec2(1.0, 0.0)
+        && u_color[3].z < 2.0 && u_color[4].x <= 0.0) return rgb;
     const vec3 k = vec3(0.57735027);
     float cs = cos(u_color[0].w), sn = sin(u_color[0].w);
     rgb = rgb * cs + cross(k, rgb) * sn + k * dot(k, rgb) * (1.0 - cs);
@@ -1406,6 +1410,14 @@ vec3 adjust(vec3 rgb) {{
     rgb = mix(vec3(luma), rgb, u_color[0].z);
     rgb = (rgb - 0.5) * u_color[0].y + 0.5 + u_color[0].x;
     rgb = pow(clamp(rgb, 0.0, 1.0), vec3(1.0 / u_color[1].x));
+    if (u_color[4].x > 0.0) {{
+        vec3 t = vec3(dot(rgb, vec3(0.393, 0.769, 0.189)),
+                      dot(rgb, vec3(0.349, 0.686, 0.168)),
+                      dot(rgb, vec3(0.272, 0.534, 0.131)));
+        rgb = clamp(mix(rgb, min(t, vec3(1.0)), u_color[4].x), 0.0, 1.0);
+    }}
+    float levels = u_color[3].z;
+    if (levels >= 2.0) rgb = clamp(floor(rgb * levels) / (levels - 1.0), 0.0, 1.0);
     if (u_color[1].y > 0.5) rgb = 1.0 - rgb;
     return rgb;
 }}
@@ -1453,9 +1465,22 @@ void main() {{
     vec2 luv = (u_layer_xform * vec3(v_uv, 1.0)).xy;
     // Outside the layer, and in its letterbox bars, is transparent.
     bool inside = all(greaterThanEqual(luv, u_content.xy)) && all(lessThanEqual(luv, u_content.zw));
-    vec4 s = inside ? sample_layer(luv) : vec4(0.0);
+    // Pixelate: sample each block at its centre (within the picture).
+    vec2 suv = luv;
+    float block = u_color[3].y;
+    if (block > 0.0) {{
+        vec2 cell = block / vec2(textureSize(u_layer, 0));
+        suv = clamp((floor(luv / cell) + 0.5) * cell, u_content.xy, u_content.zw);
+    }}
+    vec4 s = inside ? sample_layer(suv) : vec4(0.0);
     s.a *= key_alpha(s.rgb);
     s.rgb = adjust(s.rgb);
+    // Vignette (ColorAdjust::vignette_gain is the CPU reference), across the picture.
+    if (u_color[3].w > 0.0) {{
+        vec2 pc = (luv - u_content.xy) / max(u_content.zw - u_content.xy, vec2(1e-6));
+        float d = min(length(pc - 0.5) / 0.70711, 1.0);
+        s.rgb *= 1.0 - u_color[3].w * smoothstep(0.35, 1.0, d);
+    }}
     float sa = clamp(s.a * u_opacity, 0.0, 1.0);
     float ao = sa + b.a * (1.0 - sa);
     vec3 rgb = vec3(0.0);
@@ -1547,7 +1572,7 @@ fn draw_composite_pass(
     layer_tex: glow::Texture,
     blend_mode: i32,
     opacity: f32,
-    color: &[f32; 16],
+    color: &[f32; 20],
     layer_xform: &[f32; 9],
     content: &[f32; 4],
     w: u32,

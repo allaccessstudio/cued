@@ -3,6 +3,18 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.71 (2026-12-28)
+
+### Added
+- **More video effects** (Layer tab): Sepia, Posterize, Pixelate and
+  Vignette, alongside brightness, contrast, saturation, hue, gamma, blur,
+  invert and keying.
+- **Fade cues fade video effects**: turn on "Fade video effects" in a Fade
+  cue and each target picture fades from the effects it has to the ones you
+  set — blur a picture out of focus, drain its colour, close a vignette in.
+  Switches (Invert, key on or off) change at the start of the fade; a key
+  that turns on fades in from keying nothing.
+
 ## 1.5.70 (2026-12-28)
 
 ### Fixed
