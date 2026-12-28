@@ -89,6 +89,25 @@ export function LayerTab({
       </div>
     </Section>
     <Section title="Effects" hint="Applied to this layer on the output before blending; changes apply live.">
+      <EffectsControls color={color} patchColor={patchColor} />
+      <button className="cued-quick outlined" disabled={!colorChanged} onClick={() => patch({ color: undefined })}>
+        Reset effects
+      </button>
+    </Section>
+    </>
+  );
+}
+
+/** The effect sliders, keying included (also used by the Fade cue). */
+export function EffectsControls({
+  color,
+  patchColor,
+}: {
+  color: ColorAdjust;
+  patchColor: (partial: Partial<ColorAdjust>) => void;
+}) {
+  return (
+    <>
       <SliderRow label="Brightness" value={color.brightness} min={-1} max={1} step={0.01}
         format={(v) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}`} onChange={(v) => patchColor({ brightness: v })} />
       <SliderRow label="Contrast" value={color.contrast} min={0} max={2} step={0.01}
@@ -101,6 +120,14 @@ export function LayerTab({
         format={(v) => v.toFixed(2)} onChange={(v) => patchColor({ gamma: v })} />
       <SliderRow label="Blur" value={color.blur} min={0} max={64} step={0.5}
         format={(v) => `${v.toFixed(1)} px`} onChange={(v) => patchColor({ blur: v })} />
+      <SliderRow label="Sepia" value={color.sepia ?? 0} min={0} max={1} step={0.01}
+        format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => patchColor({ sepia: v })} />
+      <SliderRow label="Posterize" value={color.posterize ?? 0} min={0} max={32} step={1}
+        format={(v) => (v < 2 ? "Off" : `${Math.round(v)} levels`)} onChange={(v) => patchColor({ posterize: v < 2 ? 0 : v })} />
+      <SliderRow label="Pixelate" value={color.pixelate ?? 0} min={0} max={128} step={1}
+        format={(v) => (v < 1 ? "Off" : `${Math.round(v)} px`)} onChange={(v) => patchColor({ pixelate: v })} />
+      <SliderRow label="Vignette" value={color.vignette ?? 0} min={0} max={1} step={0.01}
+        format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => patchColor({ vignette: v })} />
       <ToggleRow label="Invert" checked={color.invert} onToggle={(v) => patchColor({ invert: v })} />
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
         <label style={{ width: 100, color: "var(--wc-text-secondary)", flexShrink: 0, fontSize: 12 }}>
@@ -133,10 +160,6 @@ export function LayerTab({
             format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => patchColor({ key_softness: v })} />
         </>
       )}
-      <button className="cued-quick outlined" disabled={!colorChanged} onClick={() => patch({ color: undefined })}>
-        Reset effects
-      </button>
-    </Section>
     </>
   );
 }

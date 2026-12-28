@@ -245,9 +245,10 @@ impl Default for LayerStyle {
     }
 }
 
-/// Per-layer video effects, applied in the compositor's GPU pass: blur,
-/// then hue rotation, saturation, contrast, brightness, gamma and invert,
-/// then a chroma or luma key that cuts the layer's alpha.
+/// Per-layer video effects, applied in the compositor's GPU pass:
+/// pixelate and blur, then hue rotation, saturation, contrast, brightness,
+/// gamma, sepia, posterize and invert, a vignette, and a chroma or luma key
+/// that cuts the layer's alpha.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ColorAdjust {
     /// Added to every channel, −1.0 … 1.0 (0 = unchanged).
@@ -284,6 +285,18 @@ pub struct ColorAdjust {
     /// Width of the soft edge above the threshold, 0 … 1.
     #[serde(default = "default_key_softness")]
     pub key_softness: f64,
+    /// Sepia tone, 0 … 1 (0 = off).
+    #[serde(default)]
+    pub sepia: f64,
+    /// Posterize to this many levels per channel, 2 … 32 (0 = off).
+    #[serde(default)]
+    pub posterize: f64,
+    /// Pixelate: block size in output pixels, 0 … 256 (0 = off).
+    #[serde(default)]
+    pub pixelate: f64,
+    /// Darken towards the edges, 0 … 1 (0 = off).
+    #[serde(default)]
+    pub vignette: f64,
 }
 
 /// What a layer's key cuts out.
@@ -312,6 +325,15 @@ fn one() -> f64 {
     1.0
 }
 
+/// Posterize levels for the shader: 0 (off) or 2 … 32.
+fn posterize_levels(v: f64) -> f32 {
+    if !v.is_finite() || v < 2.0 {
+        0.0
+    } else {
+        v.round().min(32.0) as f32
+    }
+}
+
 impl Default for ColorAdjust {
     fn default() -> Self {
         Self {
@@ -326,6 +348,10 @@ impl Default for ColorAdjust {
             key_color: default_key_color(),
             key_threshold: default_key_threshold(),
             key_softness: default_key_softness(),
+            sepia: 0.0,
+            posterize: 0.0,
+            pixelate: 0.0,
+            vignette: 0.0,
         }
     }
 }
@@ -352,11 +378,12 @@ impl ColorAdjust {
         } == d
     }
 
-    /// Clamped values for the shader's `u_color[4]`:
+    /// Clamped values for the shader's `u_color[5]`:
     /// `[brightness, contrast, saturation, hue (radians)]`,
     /// `[gamma, invert 0/1, blur px, key mode 0/1/2]`,
-    /// `[key r, g, b, threshold]`, `[softness, 0, 0, 0]`.
-    pub fn shader_params(&self) -> [f32; 16] {
+    /// `[key r, g, b, threshold]`, `[softness, pixelate px, posterize levels, vignette]`,
+    /// `[sepia, 0, 0, 0]`.
+    pub fn shader_params(&self) -> [f32; 20] {
         let f = |v: f64, lo: f64, hi: f64, d: f64| if v.is_finite() { v.clamp(lo, hi) } else { d } as f32;
         let key = match self.key {
             KeyMode::None => 0.0,
@@ -378,6 +405,10 @@ impl ColorAdjust {
             b,
             f(self.key_threshold, 0.0, 1.0, 0.25),
             f(self.key_softness, 0.0, 1.0, 0.1),
+            f(self.pixelate, 0.0, 256.0, 0.0),
+            posterize_levels(self.posterize),
+            f(self.vignette, 0.0, 1.0, 0.0),
+            f(self.sepia, 0.0, 1.0, 0.0),
             0.0,
             0.0,
             0.0,
@@ -407,11 +438,91 @@ impl ColorAdjust {
             *x = luma + (*x - luma) * s;
             *x = (*x - 0.5) * c + 0.5 + b;
             *x = x.clamp(0.0, 1.0).powf(1.0 / gamma);
+        }
+        let sepia = p[16];
+        if sepia > 0.0 {
+            let t = [
+                0.393 * v[0] + 0.769 * v[1] + 0.189 * v[2],
+                0.349 * v[0] + 0.686 * v[1] + 0.168 * v[2],
+                0.272 * v[0] + 0.534 * v[1] + 0.131 * v[2],
+            ];
+            for i in 0..3 {
+                v[i] = (v[i] + (t[i].min(1.0) - v[i]) * sepia).clamp(0.0, 1.0);
+            }
+        }
+        let levels = p[14];
+        for x in &mut v {
+            if levels >= 2.0 {
+                *x = ((*x * levels).floor() / (levels - 1.0)).clamp(0.0, 1.0);
+            }
             if invert {
                 *x = 1.0 - *x;
             }
         }
         v
+    }
+
+    /// The effects `t` (0–1) of the way from `self` to `to`, for a Fade cue.
+    /// Every amount moves smoothly; the switches (invert, key on/off) take
+    /// the target's setting from the start, so a key fades in by its
+    /// threshold rather than popping on at the end.
+    pub fn lerp(&self, to: &ColorAdjust, t: f64) -> ColorAdjust {
+        let t = if t.is_finite() {
+            t.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let m = |a: f64, b: f64| a + (b - a) * t;
+        // A key that is switched on fades from "nothing keyed" (threshold 0).
+        let (from_thr, from_soft) = if self.key == KeyMode::None && to.key != KeyMode::None {
+            (0.0, to.key_softness)
+        } else {
+            (self.key_threshold, self.key_softness)
+        };
+        let from_color = if self.key == to.key {
+            self.key_color
+        } else {
+            to.key_color
+        };
+        // Posterize "off" is 0; fading into it starts from the finest steps.
+        let post_from = if self.posterize < 2.0 && to.posterize >= 2.0 {
+            32.0
+        } else {
+            self.posterize
+        };
+        let post_to = if to.posterize < 2.0 && self.posterize >= 2.0 {
+            32.0
+        } else {
+            to.posterize
+        };
+        let post = m(post_from, post_to);
+        ColorAdjust {
+            brightness: m(self.brightness, to.brightness),
+            contrast: m(self.contrast, to.contrast),
+            saturation: m(self.saturation, to.saturation),
+            hue: m(self.hue, to.hue),
+            gamma: m(self.gamma, to.gamma),
+            invert: to.invert,
+            blur: m(self.blur, to.blur),
+            key: to.key,
+            key_color: [0, 1, 2].map(|i| m(from_color[i], to.key_color[i])),
+            key_threshold: m(from_thr, to.key_threshold),
+            key_softness: m(from_soft, to.key_softness),
+            sepia: m(self.sepia, to.sepia),
+            posterize: if t >= 1.0 { to.posterize } else { post },
+            pixelate: m(self.pixelate, to.pixelate),
+            vignette: m(self.vignette, to.vignette),
+        }
+    }
+
+    /// CPU reference of the vignette: the brightness multiplier at `(u, v)`
+    /// (0–1 across the picture).
+    pub fn vignette_gain(&self, u: f32, v: f32) -> f32 {
+        let amount = self.shader_params()[15];
+        let d = (((u - 0.5).powi(2) + (v - 0.5).powi(2)).sqrt() / std::f32::consts::FRAC_1_SQRT_2)
+            .min(1.0);
+        let t = ((d - 0.35) / 0.65).clamp(0.0, 1.0);
+        1.0 - amount * t * t * (3.0 - 2.0 * t)
     }
 
     /// CPU reference of the key: the alpha multiplier (0 = cut out) for a
@@ -580,6 +691,117 @@ mod color_adjust_tests {
             ..Default::default()
         };
         assert_eq!(bad.shader_params()[..2], [1.0, 1.0]);
+    }
+
+    #[test]
+    fn effects_fade_smoothly_between_settings() {
+        let from = ColorAdjust::default();
+        let to = ColorAdjust {
+            blur: 20.0,
+            saturation: 0.0,
+            sepia: 1.0,
+            key: KeyMode::Luma,
+            key_threshold: 0.4,
+            ..Default::default()
+        };
+        assert_eq!(from.lerp(&to, 0.0).blur, 0.0);
+        let half = from.lerp(&to, 0.5);
+        assert_eq!((half.blur, half.saturation, half.sepia), (10.0, 0.5, 0.5));
+        // The key is on from the start, keying nothing yet, then more.
+        assert_eq!(half.key, KeyMode::Luma);
+        assert_eq!(from.lerp(&to, 0.0).key_threshold, 0.0);
+        assert!((half.key_threshold - 0.2).abs() < 1e-9);
+        assert_eq!(from.lerp(&to, 1.0), to);
+        // Nonsense progress is the start.
+        assert_eq!(from.lerp(&to, f64::NAN).blur, 0.0);
+        // Posterize fades in from fine steps and lands exactly.
+        let post = ColorAdjust {
+            posterize: 4.0,
+            ..Default::default()
+        };
+        assert_eq!(from.lerp(&post, 0.0).posterize, 32.0);
+        assert_eq!(from.lerp(&post, 1.0).posterize, 4.0);
+        assert_eq!(post.lerp(&from, 1.0).posterize, 0.0);
+    }
+
+    #[test]
+    fn sepia_posterize_vignette_pixelate() {
+        // Sepia: full turns a grey into the classic warm brown, none leaves it.
+        let full = ColorAdjust {
+            sepia: 1.0,
+            ..Default::default()
+        };
+        let [r, g, b] = full.apply([0.5, 0.5, 0.5]);
+        assert!(r > g && g > b, "warm: {r} {g} {b}");
+        assert_eq!(
+            ColorAdjust::default().apply([0.3, 0.6, 0.9]),
+            [0.3, 0.6, 0.9]
+        );
+        // Posterize: 2 levels makes every channel black or white.
+        let two = ColorAdjust {
+            posterize: 2.0,
+            ..Default::default()
+        };
+        assert_eq!(two.apply([0.2, 0.7, 0.49]), [0.0, 1.0, 0.0]);
+        // Below 2 levels is off; above 32 is held at 32.
+        assert_eq!(
+            ColorAdjust {
+                posterize: 1.0,
+                ..Default::default()
+            }
+            .shader_params()[14],
+            0.0
+        );
+        assert_eq!(
+            ColorAdjust {
+                posterize: 99.0,
+                ..Default::default()
+            }
+            .shader_params()[14],
+            32.0
+        );
+        // Vignette: the centre stays, the corners darken by the amount.
+        let vig = ColorAdjust {
+            vignette: 0.8,
+            ..Default::default()
+        };
+        assert_eq!(vig.vignette_gain(0.5, 0.5), 1.0);
+        assert!((vig.vignette_gain(0.0, 0.0) - 0.2).abs() < 1e-4);
+        assert_eq!(ColorAdjust::default().vignette_gain(0.0, 0.0), 1.0);
+        // Pixelate is clamped and nonsense is off.
+        assert_eq!(
+            ColorAdjust {
+                pixelate: 1e9,
+                ..Default::default()
+            }
+            .shader_params()[13],
+            256.0
+        );
+        assert_eq!(
+            ColorAdjust {
+                pixelate: f64::NAN,
+                ..Default::default()
+            }
+            .shader_params()[13],
+            0.0
+        );
+        // None of them is an identity, and old shows read without them.
+        for c in [
+            full,
+            two,
+            vig,
+            ColorAdjust {
+                pixelate: 8.0,
+                ..Default::default()
+            },
+        ] {
+            assert!(!c.is_identity());
+        }
+        let old: ColorAdjust = serde_json::from_value(serde_json::json!({ "blur": 2.0 })).unwrap();
+        assert_eq!(
+            (old.sepia, old.posterize, old.pixelate, old.vignette),
+            (0.0, 0.0, 0.0, 0.0)
+        );
     }
 
     #[test]

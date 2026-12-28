@@ -2,6 +2,8 @@
 // Extracted from BasicsTab so Basics stays identity-only.
 
 import { useEffect, useState } from "react";
+import { EffectsControls } from "./LayerTab";
+import { DEFAULT_COLOR_ADJUST } from "../../lib/types";
 import type { CueSummary, CurveGeometry, FadeCueData, FadeShapes, ScreenInfo, Transition } from "../../lib/types";
 import { listVideoScreens, liveFadePreview } from "../../lib/commands";
 import { useViewPrefsStore } from "../../stores/viewPrefsStore";
@@ -36,7 +38,7 @@ const NO_GEOMETRY: CurveGeometry = { translation: null, scale: null, rotation_de
 const hintStyle = { fontSize: 11, color: "var(--wc-text-faint)", margin: "6px 0 10px", lineHeight: 1.5 } as const;
 
 /** Fields whose change a live preview should apply at once. */
-const LIVE_KEYS = ["target_volume_db", "fade_volume", "target_pan", "target_brightness_pct", "fade_opacity", "target_cue_ids"];
+const LIVE_KEYS = ["target_volume_db", "fade_volume", "target_pan", "target_brightness_pct", "fade_opacity", "fade_effects", "target_effects", "target_cue_ids"];
 
 export function FadeCueTab({
   cue,
@@ -274,6 +276,19 @@ export function FadeCueTab({
               step={1}
               format={(v) => `${Math.round(v)}%`}
               onChange={(v) => onSave({ target_brightness_pct: Math.round(v) })}
+            />
+          </ToggleRow>
+          <ToggleRow
+            label="Fade video effects"
+            checked={cue.fade_effects ?? false}
+            onToggle={(v) => onSave({ fade_effects: v })}
+          >
+            <div style={hintStyle}>
+              Each picture fades from the effects it has to these (switches like Invert change at the start).
+            </div>
+            <EffectsControls
+              color={{ ...DEFAULT_COLOR_ADJUST, ...cue.target_effects }}
+              patchColor={(p) => onSave({ target_effects: { ...DEFAULT_COLOR_ADJUST, ...cue.target_effects, ...p } })}
             />
           </ToggleRow>
         </Section>

@@ -107,6 +107,10 @@ pub struct FadeCue {
     /// toward `target_brightness_pct`.  `false` for a geometry-only fade that
     /// must leave the picture's brightness alone (QLab's unchecked Opacity box).
     pub fade_opacity: bool,
+    /// Fade the targets' video effects (blur, colour…) to `target_effects`.
+    pub fade_effects: bool,
+    /// The effects the pictures end on when `fade_effects` is on.
+    pub target_effects: crate::engine::output_engine::ColorAdjust,
     is_disabled: bool,
 
     // Runtime — injected by transport after go()
@@ -114,6 +118,8 @@ pub struct FadeCue {
     target_voices: Vec<(Uuid, f32, f32)>,
     /// (output_voice_id, start_opacity) for each visual target's layer.
     visual_targets: Vec<(Uuid, f32)>,
+    /// (output_voice_id, start effects), read on the first tick of the action.
+    effect_starts: Vec<(Uuid, crate::engine::output_engine::ColorAdjust)>,
     /// The crossfade this run drives, once the show layer has set it up.
     crossfade: FadeCrossfade,
     /// A crossfade holds the whole Fade until the incoming picture is on
@@ -141,6 +147,7 @@ struct FadeRun {
     action_elapsed_before_pause: Duration,
     target_voices: Vec<(Uuid, f32, f32)>,
     visual_targets: Vec<(Uuid, f32)>,
+    effect_starts: Vec<(Uuid, crate::engine::output_engine::ColorAdjust)>,
     visual_target_opacity: f32,
     crossfade: FadeCrossfade,
     awaiting_picture: bool,
@@ -181,9 +188,12 @@ impl FadeCue {
             transition_softness: 0.1,
             geometry: None,
             fade_opacity: true,
+            fade_effects: false,
+            target_effects: Default::default(),
             is_disabled: false,
             target_voices: Vec::new(),
             visual_targets: Vec::new(),
+            effect_starts: Vec::new(),
             crossfade: FadeCrossfade::None,
             awaiting_picture: false,
             visual_target_opacity: 0.0,
@@ -437,6 +447,7 @@ impl Cue for FadeCue {
         self.action_elapsed_before_pause = Duration::ZERO;
         self.target_voices = Vec::new();
         self.visual_targets = Vec::new();
+        self.effect_starts = Vec::new();
         self.crossfade = FadeCrossfade::None;
         self.awaiting_picture = false;
         self.visual_target_opacity = 0.0;
@@ -529,6 +540,7 @@ impl Cue for FadeCue {
         self.action_elapsed_before_pause = Duration::ZERO;
         self.target_voices = Vec::new();
         self.visual_targets = Vec::new();
+        self.effect_starts = Vec::new();
         self.crossfade = FadeCrossfade::None;
         self.awaiting_picture = false;
         self.visual_target_opacity = 0.0;
@@ -642,6 +654,24 @@ impl Cue for FadeCue {
             };
             let opacity = start_opacity + (self.visual_target_opacity - start_opacity) * progress;
             context.output_engine.set_voice_opacity(vid, opacity);
+        }
+
+        // Video effects: each picture from where its effects were to the
+        // target ones, on the rising shape.
+        if self.fade_effects {
+            if self.effect_starts.is_empty() {
+                self.effect_starts = self
+                    .visual_targets
+                    .iter()
+                    .filter_map(|&(vid, _)| {
+                        context.output_engine.get_voice_color(vid).map(|c| (vid, c))
+                    })
+                    .collect();
+            }
+            for (vid, start) in &self.effect_starts {
+                let now = start.lerp(&self.target_effects, rising_t as f64);
+                context.output_engine.set_voice_color(*vid, &now);
+            }
         }
 
         // A looping path has no end: stop-at-end would cut it after one pass.
@@ -869,6 +899,7 @@ impl Cue for FadeCue {
             action_elapsed_before_pause: self.action_elapsed_before_pause,
             target_voices: std::mem::take(&mut self.target_voices),
             visual_targets: std::mem::take(&mut self.visual_targets),
+            effect_starts: std::mem::take(&mut self.effect_starts),
             visual_target_opacity: self.visual_target_opacity,
             crossfade: std::mem::replace(&mut self.crossfade, FadeCrossfade::None),
             awaiting_picture: self.awaiting_picture,
@@ -887,6 +918,7 @@ impl Cue for FadeCue {
         self.action_elapsed_before_pause = run.action_elapsed_before_pause;
         self.target_voices = run.target_voices;
         self.visual_targets = run.visual_targets;
+        self.effect_starts = run.effect_starts;
         self.visual_target_opacity = run.visual_target_opacity;
         self.crossfade = run.crossfade;
         self.awaiting_picture = run.awaiting_picture;
@@ -932,6 +964,8 @@ impl Cue for FadeCue {
             "transition_softness": self.transition_softness,
             "geometry": self.geometry,
             "fade_opacity": self.fade_opacity,
+            "fade_effects": self.fade_effects,
+            "target_effects": self.target_effects,
             "is_disabled": self.is_disabled,
         })
     }
@@ -1054,6 +1088,15 @@ impl CueFactory for FadeCueFactory {
         }
         if let Some(b) = value.get("fade_opacity").and_then(|v| v.as_bool()) {
             cue.fade_opacity = b;
+        }
+        if let Some(b) = value.get("fade_effects").and_then(|v| v.as_bool()) {
+            cue.fade_effects = b;
+        }
+        if let Some(e) = value
+            .get("target_effects")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+        {
+            cue.target_effects = e;
         }
         if let Some(b) = value.get("is_disabled").and_then(|v| v.as_bool()) {
             cue.is_disabled = b;

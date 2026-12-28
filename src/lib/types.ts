@@ -393,6 +393,14 @@ export interface ColorAdjust {
   key_threshold: number;
   /** 0 … 1. */
   key_softness: number;
+  /** Sepia tone, 0 … 1. */
+  sepia?: number;
+  /** Levels per channel, 2 … 32 (0 = off). */
+  posterize?: number;
+  /** Block size in output pixels, 0 … 256 (0 = off). */
+  pixelate?: number;
+  /** Darken the edges, 0 … 1. */
+  vignette?: number;
 }
 
 export type KeyMode = "none" | "chroma" | "luma";
@@ -400,6 +408,7 @@ export type KeyMode = "none" | "chroma" | "luma";
 export const DEFAULT_COLOR_ADJUST: ColorAdjust = {
   brightness: 0, contrast: 1, saturation: 1, hue: 0, gamma: 1, invert: false, blur: 0,
   key: "none", key_color: [0, 1, 0], key_threshold: 0.25, key_softness: 0.1,
+  sepia: 0, posterize: 0, pixelate: 0, vignette: 0,
 };
 
 /** Default compositing (automatic layer, fully opaque, normal blending). */
@@ -630,6 +639,9 @@ export interface FadeCueData extends CueSummary {
   /** When true (default) the fade drives the pictures' brightness toward
    *  target_brightness_pct; false = a geometry-only fade. */
   fade_opacity: boolean;
+  /** Fade the targets' video effects to `target_effects`. */
+  fade_effects?: boolean;
+  target_effects?: ColorAdjust;
 }
 
 /** Curve-mode geometry targets; each null = not faded. */

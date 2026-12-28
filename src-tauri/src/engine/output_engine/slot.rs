@@ -232,7 +232,9 @@ pub(super) struct SlotState {
     pub layer_key: u64,
     pub blend_mode: BlendMode,
     /// Colour adjustment for the compositor (`ColorAdjust::shader_params`).
-    pub color: [f32; 16],
+    pub color: [f32; 20],
+    /// The effects behind `color` (a Fade cue fades from them).
+    pub color_adjust: super::types::ColorAdjust,
     /// The cue's base opacity; the animation multiplies against it.
     pub base_opacity: f32,
     /// Runtime opacity animation (0 → base on reveal, → 0 on stop).
@@ -297,6 +299,7 @@ impl SlotState {
             layer_key: 0,
             blend_mode: BlendMode::Normal,
             color: super::types::ColorAdjust::default().shader_params(),
+            color_adjust: super::types::ColorAdjust::default(),
             base_opacity: 1.0,
             anim: OpacityAnim::resting(0.0),
             pending_reveal: None,
@@ -666,6 +669,7 @@ pub(super) fn load_into_slot(slot: &Arc<VideoSlot>, load: SlotLoad) {
         st.layer_key = resolve_layer_key(load.layer_style.layer, seq);
         st.blend_mode = load.layer_style.blend_mode;
         st.color = load.layer_style.color.shader_params();
+        st.color_adjust = load.layer_style.color;
         st.base_opacity = load.layer_style.opacity.clamp(0.0, 1.0) as f32;
         st.pending_unload = false;
         st.clear_motion();
@@ -1204,12 +1208,27 @@ pub(super) fn dissolve_of(
 // Live property updates
 // ---------------------------------------------------------------------------
 
+/// Change only a layer's effects (a Fade cue fading them).
+pub(super) fn set_color(slot: &Arc<VideoSlot>, color: &super::types::ColorAdjust) {
+    if let Ok(mut st) = slot.state.lock() {
+        st.color = color.shader_params();
+        st.color_adjust = *color;
+    }
+    slot.wake();
+}
+
+/// A layer's effects now.
+pub(super) fn color_of(slot: &Arc<VideoSlot>) -> Option<super::types::ColorAdjust> {
+    slot.state.lock().ok().map(|st| st.color_adjust)
+}
+
 /// Live-apply a cue's LayerStyle edit (opacity edits retarget the animation
 /// so a running fade is not fought).
 pub(super) fn set_layer_style(slot: &Arc<VideoSlot>, style: &LayerStyle) {
     if let Ok(mut st) = slot.state.lock() {
         st.blend_mode = style.blend_mode;
         st.color = style.color.shader_params();
+        st.color_adjust = style.color;
         let new_base = style.opacity.clamp(0.0, 1.0) as f32;
         // Re-key only the explicit band; the sequence part is kept so the
         // stacking among same-layer content is stable.

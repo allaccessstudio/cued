@@ -49,9 +49,9 @@ pub use motion::{
 pub use slot::{playback_speed, MAX_SPEED, MIN_SPEED};
 use types::compose_display_props;
 pub use types::{
-    pan_from_translation, ContentRequest, CrossfadePhase, CrossfadeRequest, FitMode, LayerStyle,
-    OutputConfig, OutputId, OutputStatus, OutputTransform, ScreenInfo, TestPattern, Transition,
-    VideoGeometry, VoiceId, MAIN_OUTPUT,
+    pan_from_translation, ColorAdjust, ContentRequest, CrossfadePhase, CrossfadeRequest, FitMode,
+    LayerStyle, OutputConfig, OutputId, OutputStatus, OutputTransform, ScreenInfo, TestPattern,
+    Transition, VideoGeometry, VoiceId, MAIN_OUTPUT,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -836,6 +836,19 @@ impl OutputEngine {
             for o in output::all_outputs() {
                 o.mark_overlay_dirty();
             }
+        }
+    }
+
+    /// A voice's layer effects now (`None` = not on an output).
+    pub fn get_voice_color(&self, voice_id: VoiceId) -> Option<ColorAdjust> {
+        output::slot_for_voice(voice_id).and_then(|s| slot::color_of(&s))
+    }
+
+    /// Set a voice's layer effects (Fade cue tick), leaving its opacity,
+    /// blend mode and layer alone.
+    pub fn set_voice_color(&self, voice_id: VoiceId, color: &ColorAdjust) {
+        if let Some(slot) = output::slot_for_voice(voice_id) {
+            slot::set_color(&slot, color);
         }
     }
 
