@@ -21,3 +21,9 @@ pub fn set_remote_config(config: RemoteConfig, app_handle: tauri::AppHandle) -> 
 pub fn remote_urls(port: u16) -> Vec<String> {
     remote::urls(port)
 }
+
+/// Whether the remote is serving (and why not).
+#[tauri::command]
+pub fn get_remote_status() -> remote::RemoteStatus {
+    remote::status()
+}

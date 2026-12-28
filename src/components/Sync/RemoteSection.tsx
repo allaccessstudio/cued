@@ -1,7 +1,8 @@
 // Preferences → Network → Phone remote: serve a web page phones and tablets on
 // the show network can open for GO / Stop / Pause and the standby cue.
 import { useEffect, useState } from "react";
-import { getRemoteConfig, remoteUrls, setRemoteConfig, type RemoteConfig } from "../../lib/commands";
+import { listen } from "@tauri-apps/api/event";
+import { getRemoteConfig, getRemoteStatus, remoteUrls, setRemoteConfig, type RemoteConfig, type RemoteStatus } from "../../lib/commands";
 
 const field: React.CSSProperties = {
   background: "var(--wc-bg-input)", border: "1px solid var(--wc-border-strong)", borderRadius: 6,
@@ -15,6 +16,12 @@ export function RemoteSection() {
   const [saved, setSaved] = useState<RemoteConfig | null>(null);
   const [urls, setUrls] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<RemoteStatus | null>(null);
+  useEffect(() => {
+    getRemoteStatus().then(setStatus).catch(() => {});
+    const un = listen<RemoteStatus>("remote-status", (e) => setStatus(e.payload));
+    return () => { void un.then((f) => f()); };
+  }, []);
 
   useEffect(() => { getRemoteConfig().then((c) => { setCfg(c); setSaved(c); }).catch(console.error); }, []);
   useEffect(() => {
@@ -57,6 +64,12 @@ export function RemoteSection() {
         {cfg.enabled && !cfg.passcode.trim() && <span style={{ fontSize: 12, color: "var(--wc-text-muted)" }}>Set a passcode to turn it on.</span>}
       </div>
       {error && <p style={{ fontSize: 12, color: "var(--wc-error, #ff6b6b)", marginLeft: 120 }}>{error}</p>}
+      {!error && saved?.enabled && status?.error && (
+        <div style={{ ...row, marginLeft: 120 }}>
+          <span style={{ fontSize: 12, color: "var(--wc-error, #ff6b6b)" }}>Not serving: {status.error}. Cued retries every 5 s.</span>
+          <button className="cued-add-btn" onClick={() => void apply()}>Retry now</button>
+        </div>
+      )}
       {saved?.enabled && (
         <div style={{ marginLeft: 120, fontSize: 12 }}>
           <div style={{ color: "var(--wc-text-secondary)", marginBottom: 4 }}>Open on the phone:</div>

@@ -39,7 +39,7 @@ use commands::plugin_cmds::{
     get_inserts, open_insert_editor, restart_plugins, scan_plugins, set_insert_bypass,
     set_insert_param, set_inserts,
 };
-use commands::remote_cmds::{get_remote_config, remote_urls, set_remote_config};
+use commands::remote_cmds::{get_remote_config, get_remote_status, remote_urls, set_remote_config};
 use commands::{
     batch_edit_cmds::{add_targeting_cue, update_cues},
     cue_cmds::{
@@ -86,8 +86,8 @@ use commands::{
     },
     network_cmds::{get_network_config, list_network_interfaces, set_network_config},
     osc_cmds::{
-        add_osc_patch, get_osc_config, list_osc_patches, remove_osc_patch, send_osc_test,
-        set_osc_config, update_osc_patch,
+        add_osc_patch, get_osc_config, get_osc_port_status, list_osc_patches, remove_osc_patch,
+        retry_osc_port, send_osc_test, set_osc_config, update_osc_patch,
     },
     output_cmds::{
         add_video_output, delete_video_output, list_video_outputs, rename_video_output,
@@ -311,9 +311,7 @@ pub fn run() {
             // Main/Backup redundancy, as configured on this machine (needs the
             // managed AppState, so it starts only now).
             crate::sync::configure(app.handle(), crate::machine_config::load_sync());
-            if let Err(e) = crate::remote::configure(app.handle(), crate::machine_config::load_remote()) {
-                log::warn!("[remote] not started: {e}");
-            }
+            crate::remote::configure_retrying(app.handle(), crate::machine_config::load_remote());
             // Inject the machine buffer size into the runtime audio prefs so that
             // the CueContext can forward it to ensure_input_feed for Mic Cues.
             {
@@ -813,6 +811,7 @@ pub fn run() {
             object_audio_matrix,
             set_output_patch_speakers,
             get_remote_config,
+            get_remote_status,
             set_remote_config,
             remote_urls,
             set_sync_config,
@@ -841,6 +840,8 @@ pub fn run() {
             remove_osc_patch,
             get_osc_config,
             set_osc_config,
+            get_osc_port_status,
+            retry_osc_port,
             send_osc_test,
             // DMX / Lighting
             dmx_set_outputs,

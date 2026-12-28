@@ -27,6 +27,9 @@ import {
   listVideoScreens,
   previewOutputTimer,
   setOscConfig,
+  getOscPortStatus,
+  retryOscPort,
+  type OscPortStatus,
   setOutputScreen,
   testAudioDevice,
   updateAudioPreferences,
@@ -912,6 +915,29 @@ function PersonalizationContent({
 // OSC / Network content
 // ---------------------------------------------------------------------------
 
+/** Is the OSC port ours? With a Retry button when another app holds it. */
+function OscPortStatusRow() {
+  const [st, setSt] = useState<OscPortStatus | null>(null);
+  useEffect(() => {
+    getOscPortStatus().then(setSt).catch(() => {});
+    const un = listen<OscPortStatus>("osc-port-status", (e) => setSt(e.payload));
+    return () => { void un.then((f) => f()); };
+  }, []);
+  if (!st || !st.enabled) return null;
+  return (
+    <Row label="Status">
+      {st.listening ? (
+        <span style={{ fontSize: 12, color: "var(--wc-ok-fg, #4ade80)" }}>Listening on port {st.port}</span>
+      ) : (
+        <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 12, color: "var(--wc-error-fg, #f87171)" }}>{st.error ?? `Not listening on port ${st.port}`}</span>
+          <button className="cued-add-btn" onClick={() => void retryOscPort()}>Retry now</button>
+        </span>
+      )}
+    </Row>
+  );
+}
+
 function OscContent({
   config,
   onChange,
@@ -959,6 +985,7 @@ function OscContent({
           />
           <span style={{ fontSize: 11, color: "var(--wc-text-faint)" }}>default 53001</span>
         </Row>
+        <OscPortStatusRow />
         <Row label="IP Allowlist">
           <div style={{ flex: 1 }}>
             <textarea
