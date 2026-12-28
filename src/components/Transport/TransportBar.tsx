@@ -1,6 +1,7 @@
 // Bottom transport bar: GO / STOP + running cue info + horizontal VU-meter + volume slider.
 
 import { useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { go, stopAll, pauseCue, resumeCue, setMasterVolume, getPreferences, openMixerWindow, updateCue, setPlayhead } from "../../lib/commands";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { flattenCues } from "../../lib/cueTree";
@@ -208,7 +209,7 @@ function VolumeRow({
 const OSC_ACTIVITY_MS = 300;
 
 export function TransportBar({ onRefresh, toolbar, layout = "top" }: Props) {
-  const { cues, playheadCueId } = useWorkspaceStore();
+  const { cues, playheadCueId } = useWorkspaceStore(useShallow((s) => ({ cues: s.cues, playheadCueId: s.playheadCueId })));
   const nextCue = playheadCueId ? flattenCues(cues).find((c) => c.id === playheadCueId) : undefined;
   const { masterPeakL, masterPeakR, oscActivityAt } = useTransportStore();
 

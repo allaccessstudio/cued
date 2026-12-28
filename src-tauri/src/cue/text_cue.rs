@@ -466,6 +466,10 @@ impl Cue for TextCue {
         Ok(())
     }
 
+    fn ticks_while_paused(&self) -> bool {
+        self.last_rendered.is_some() && crate::cue::text_tokens::has_tokens(&self.text)
+    }
+
     fn tick(&mut self, context: &CueContext) -> Result<()> {
         if self.in_pre_wait && self.elapsed() >= self.pre_wait {
             if let Err(e) = self.start_text_action(context) {

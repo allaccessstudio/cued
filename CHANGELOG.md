@@ -3,6 +3,19 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.68 (2026-12-28)
+
+### Improved
+- **Large workspaces are much faster**: a 2,000-cue show opens about 8×
+  faster, and GO, playback and scrolling no longer slow the interface down.
+  The cue list now draws only the rows near the view, waveform thumbnails
+  are read once per file and only when their row is on screen, and the
+  window no longer redraws itself for every meter and timer update. Show
+  mode also skips the cards out of view.
+
+### Fixed
+- **A paused Text cue's clock keeps running** (its countdown still holds).
+
 ## 1.5.67 (2026-12-27)
 
 ### Added

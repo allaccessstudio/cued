@@ -1,6 +1,7 @@
 // Root application layout — mirrors QLab's three-zone layout.
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -600,7 +601,7 @@ async function runWorkspaceHookCue(open: boolean): Promise<void> {
 
 export default function App() {
   const { refreshCues, refreshWorkspaceInfo, refreshValidation, refreshHealth, brokenCueIds, loadGeneralPrefs, loadDisplayPrefs, displayPrefs, workspaceInfo, selectedCueId, selectedCueIds, cues, cueLists, activeCueListId } =
-    useWorkspaceStore();
+    useWorkspaceStore(useShallow((s) => ({ refreshCues: s.refreshCues, refreshWorkspaceInfo: s.refreshWorkspaceInfo, refreshValidation: s.refreshValidation, refreshHealth: s.refreshHealth, brokenCueIds: s.brokenCueIds, loadGeneralPrefs: s.loadGeneralPrefs, loadDisplayPrefs: s.loadDisplayPrefs, displayPrefs: s.displayPrefs, workspaceInfo: s.workspaceInfo, selectedCueId: s.selectedCueId, selectedCueIds: s.selectedCueIds, cues: s.cues, cueLists: s.cueLists, activeCueListId: s.activeCueListId })));
 
   const [inspectorOpen, setInspectorOpen]         = useState(() => loadUiLayout().inspectorOpen);
   const [showCueListTabs, setShowCueListTabs]     = useState(() => loadUiLayout().showCueListTabs);

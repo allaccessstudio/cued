@@ -216,6 +216,12 @@ pub trait Cue: Send {
         false
     }
 
+    /// True when the cue still needs `tick()` while paused — a Text cue
+    /// showing a live clock keeps it running (its countdown holds itself).
+    fn ticks_while_paused(&self) -> bool {
+        false
+    }
+
     fn tick(&mut self, _context: &CueContext) -> Result<()> {
         Ok(())
     }

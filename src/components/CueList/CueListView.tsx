@@ -9,8 +9,10 @@
 // rows regardless of window width.
 
 import { computePlaylistNextIds } from "../../lib/playlist";
+import { rowAt as rowAtY, rowTops } from "../../lib/listWindow";
+import { useShallow } from "zustand/react/shallow";
 import { CueTypeIcon } from "../icons/CueTypeIcon";
-import { useEffect, useRef, useState, useMemo, useCallback, Fragment } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useMemo, useCallback, Fragment } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useViewPrefsStore } from "../../stores/viewPrefsStore";
@@ -209,7 +211,7 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
   const {
     cues, selectedCueId, selectedCueIds, playheadCueId,
     setSelectedCueId, setSelectedCueIds, setPlayheadCueId, generalPrefs, displayPrefs,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(useShallow((s) => ({ cues: s.cues, selectedCueId: s.selectedCueId, selectedCueIds: s.selectedCueIds, playheadCueId: s.playheadCueId, setSelectedCueId: s.setSelectedCueId, setSelectedCueIds: s.setSelectedCueIds, setPlayheadCueId: s.setPlayheadCueId, generalPrefs: s.generalPrefs, displayPrefs: s.displayPrefs })));
 
   const rowHeight = generalPrefs.cue_row_height === "compact" ? 22
     : generalPrefs.cue_row_height === "tall" ? 32
@@ -218,8 +220,7 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
   // Auto-scroll to playhead when it moves
   useEffect(() => {
     if (!generalPrefs.auto_scroll_to_playhead || !playheadCueId) return;
-    const el = rowsScrollRef.current?.querySelector(`[data-cue-id="${playheadCueId}"]`);
-    if (el) el.scrollIntoView({ block: "nearest" });
+    revealRowRef.current(playheadCueId);
   }, [playheadCueId, generalPrefs.auto_scroll_to_playhead]);
 
   // ---------- Column config ----------
@@ -261,8 +262,7 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
       return; // scrolls on the next run, once the row exists
     }
     revealedRef.current = selectedCueId;
-    const el = rowsScrollRef.current?.querySelector(`[data-cue-id="${selectedCueId}"]`);
-    el?.scrollIntoView({ block: "nearest" });
+    revealRowRef.current(selectedCueId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCueId, expandedGroupIds]);
 
@@ -284,6 +284,89 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
     }
     return flatten(cues, 0, null);
   }, [cues, expandedGroupIds]);
+
+  // ---------- Windowing ----------
+  // A long cue list renders only the rows near the view (plus a margin);
+  // spacers stand in for the rest. Thousands of rows in the page made every
+  // timing update re-lay-out the whole list while cues played. Short lists
+  // render every row, as before. Drag-and-drop hit-tests the rendered rows by
+  // their `data-cue-index`, which covers the whole view. Rows differ a little
+  // in height (a waveform), so each rendered row's height is remembered and
+  // the rest are estimated from the average.
+  const WINDOW_FROM = 300;
+  const OVERSCAN_PX = 1200;
+  const [view, setView] = useState({ top: 0, height: 800 });
+  const heightsRef = useRef(new Map<string, number>());
+  const [heightsRev, setHeightsRev] = useState(0);
+  const windowed = flatItems.length > WINDOW_FROM;
+  const offsets = useMemo(
+    () => rowTops(flatItems.map((f) => f.cue.id), heightsRef.current, rowHeight),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [flatItems, heightsRev, rowHeight],
+  );
+  const rowAt = (y: number) => rowAtY(offsets, y);
+  const winStart = windowed ? rowAt(view.top - OVERSCAN_PX) : 0;
+  const winEnd = windowed
+    ? Math.min(flatItems.length, rowAt(view.top + view.height + OVERSCAN_PX) + 1)
+    : flatItems.length;
+  useLayoutEffect(() => {
+    if (!windowed) return;
+    const box = rowsScrollRef.current;
+    if (!box) return;
+    let changed = false;
+    for (const el of box.querySelectorAll<HTMLElement>("[data-cue-id]")) {
+      const id = el.dataset.cueId;
+      const h = el.offsetHeight;
+      if (!id || h <= 0) continue;
+      const prev = heightsRef.current.get(id);
+      if (prev === undefined || Math.abs(prev - h) > 0.5) {
+        heightsRef.current.set(id, h);
+        changed = true;
+      }
+    }
+    if (changed) setHeightsRev((r) => r + 1);
+    // A row revealed before it was rendered: now it is, put it in view exactly
+    // — once the measured heights have settled, or the rows above it move.
+    const pending = pendingRevealRef.current;
+    if (pending && !changed) {
+      const el = box.querySelector(`[data-cue-id="${pending}"]`);
+      if (el) {
+        pendingRevealRef.current = null;
+        el.scrollIntoView({ block: "nearest" });
+      }
+    }
+  });
+  const pendingRevealRef = useRef<string | null>(null);
+  useEffect(() => {
+    const el = rowsScrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setView({ top: el.scrollTop, height: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const scrollRaf = useRef(0);
+  const onRowsScroll = useCallback((top: number, height: number) => {
+    cancelAnimationFrame(scrollRaf.current);
+    scrollRaf.current = requestAnimationFrame(() => setView({ top, height }));
+  }, []);
+  /** Bring a cue's row into view, rendered or not. */
+  const revealRowRef = useRef<(id: string) => void>(() => {});
+  revealRowRef.current = (id: string) => {
+    const box = rowsScrollRef.current;
+    if (!box) return;
+    const el = box.querySelector(`[data-cue-id="${id}"]`);
+    if (el) {
+      el.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const idx = flatItems.findIndex((f) => f.cue.id === id);
+    if (idx < 0) return;
+    pendingRevealRef.current = id;
+    const top = offsets[idx];
+    const bottom = offsets[idx + 1];
+    if (top < box.scrollTop) box.scrollTop = top;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+  };
 
   // Inner playhead IDs — children shown with the playhead indicator because
   // their parent group is running and they are the active child (sequential)
@@ -1178,6 +1261,7 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
           if (headerScrollRef.current) {
             headerScrollRef.current.scrollLeft = e.currentTarget.scrollLeft;
           }
+          if (windowed) onRowsScroll(e.currentTarget.scrollTop, e.currentTarget.clientHeight);
         }}
       >
         {cues.length === 0 && (
@@ -1186,7 +1270,10 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
           </div>
         )}
 
-        {flatItems.map(({ cue, depth, parentGroupId }, flatIndex) => (
+        {winStart > 0 && <div aria-hidden style={{ height: offsets[winStart] }} />}
+        {flatItems.slice(winStart, winEnd).map(({ cue, depth, parentGroupId }, i) => {
+          const flatIndex = winStart + i;
+          return (
           <Fragment key={cue.id}>
             {/* Drop-target indicator ABOVE (file insert, cue reorder, new-cue drag) */}
             {isDragging && fileDragInsertIdx === flatIndex && (
@@ -1234,7 +1321,11 @@ export function CueListView({ onCueDoubleClick, onRefresh }: Props) {
               onRefresh={handleRowRefresh}
             />
           </Fragment>
-        ))}
+          );
+        })}
+        {winEnd < flatItems.length && (
+          <div aria-hidden style={{ height: offsets[flatItems.length] - offsets[winEnd] }} />
+        )}
 
         {/* Drop-target indicators AFTER the last row */}
         {isDragging && fileDragInsertIdx === flatItems.length && (

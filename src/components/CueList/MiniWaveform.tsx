@@ -2,7 +2,7 @@
 // come from the decoded file (`get_waveform_peaks`), fetched once per file
 // and cached; while the cue plays, the part already heard is drawn brighter.
 
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { getWaveformPeaks } from "../../lib/commands";
 import { useTimingStore } from "../../stores/timingStore";
 
@@ -10,17 +10,18 @@ import { useTimingStore } from "../../stores/timingStore";
 const BINS = 56;
 
 // file key → peaks (0–1). Module-level so rows re-mounting while scrolling,
-// or the same file on several cues, don't decode-scan again.
+// or the same file on several cues, don't scan it again: the peaks are of
+// the whole decoded file, which every cue playing that file shares.
 const cache = new Map<string, number[]>();
 const inflight = new Map<string, Promise<number[] | null>>();
 
-function keyOf(cueId: string, filePath: string, durationMs: number | null) {
-  return `${cueId}|${filePath}|${durationMs ?? ""}`;
+function keyOf(filePath: string, durationMs: number | null) {
+  return `${filePath}|${durationMs ?? ""}`;
 }
 
 /** Peaks for a cue, or null while its file is still decoding (or failed). */
 export function loadPeaks(cueId: string, filePath: string, durationMs: number | null): Promise<number[] | null> {
-  const key = keyOf(cueId, filePath, durationMs);
+  const key = keyOf(filePath, durationMs);
   const hit = cache.get(key);
   if (hit) return Promise.resolve(hit);
   const pending = inflight.get(key);
@@ -51,17 +52,32 @@ interface Props {
 }
 
 function MiniWaveformImpl({ cueId, filePath, durationMs, isLoading, isRunning, color }: Props) {
-  const key = keyOf(cueId, filePath, durationMs);
+  const key = keyOf(filePath, durationMs);
   const [peaks, setPeaks] = useState<number[] | null>(() => cache.get(key) ?? null);
+  // Fetch only once the row is on screen: a long cue list would otherwise
+  // ask for every file's peaks at once when the workspace opens.
+  const box = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (seen || !box.current) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setSeen(true);
+        io.disconnect();
+      }
+    }, { rootMargin: "200px" });
+    io.observe(box.current);
+    return () => io.disconnect();
+  }, [seen]);
 
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || !seen) return;
     const cached = cache.get(key);
     if (cached) { setPeaks(cached); return; }
     let live = true;
     void loadPeaks(cueId, filePath, durationMs).then((p) => { if (live) setPeaks(p); });
     return () => { live = false; };
-  }, [key, cueId, filePath, durationMs, isLoading]);
+  }, [key, cueId, filePath, durationMs, isLoading, seen]);
 
   // Fraction already played (only subscribes while running).
   const played = useTimingStore((s) => {
@@ -73,7 +89,7 @@ function MiniWaveformImpl({ cueId, filePath, durationMs, isLoading, isRunning, c
 
   if (!peaks) {
     return (
-      <div className="cued-mini-wave-empty" aria-hidden>
+      <div ref={box} className="cued-mini-wave-empty" aria-hidden>
         {isLoading ? "…" : ""}
       </div>
     );
