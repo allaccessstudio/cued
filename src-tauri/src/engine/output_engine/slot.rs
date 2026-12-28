@@ -37,9 +37,15 @@ use super::types::{
 };
 use super::{cs, opt_str, try_apply_crop, OUTPUT_STATUS_TX};
 
-/// Maximum simultaneously-open video slots (excluding the overlay context).
-/// Each active slot is a full decode pipeline; 8 covers any realistic stage.
-pub(super) const MAX_VIDEO_SLOTS: usize = 8;
+/// Maximum simultaneously-open video slots per output (excluding the
+/// overlay context). Each active slot is a full decode pipeline, created
+/// only when that many pictures are up at once; a show that stacks stills
+/// (a slideshow left building up) needs more than a handful.
+pub(super) const MAX_VIDEO_SLOTS: usize = 16;
+
+fn steal_alert_key(output: &Output) -> String {
+    format!("video-slots-{}", output.name())
+}
 
 /// Stacking sequence for automatic layering (newest on top) and steal order.
 static LAYER_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -410,6 +416,7 @@ pub(super) fn acquire_slot(
     for slot in output.slots_snapshot() {
         if let Ok(st) = slot.state.lock() {
             if st.voice_id.is_none() && !st.pending_unload {
+                crate::health::clear(&steal_alert_key(output));
                 return Ok(Arc::clone(&slot));
             }
         }
@@ -418,6 +425,7 @@ pub(super) fn acquire_slot(
     // 2. Create a new one below the cap.
     let count = output.slots_snapshot().len();
     if count < MAX_VIDEO_SLOTS {
+        crate::health::clear(&steal_alert_key(output));
         return create_slot(output, lib, audio_engine);
     }
 
@@ -437,6 +445,16 @@ pub(super) fn acquire_slot(
         output.name(),
         victim.index
     );
+    // Never silently: a picture just left the stage.
+    crate::health::set(crate::health::HealthAlert::new(
+        steal_alert_key(output),
+        crate::health::HealthLevel::Warning,
+        format!(
+            "Output “{}” had {MAX_VIDEO_SLOTS} pictures up at once — the oldest was taken \
+             off to show the new one. Stop or fade cues you no longer need.",
+            output.name()
+        ),
+    ));
     hard_unload(&victim, UnloadReport::Withdrawn);
     Ok(victim)
 }
