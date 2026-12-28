@@ -122,7 +122,7 @@ thread opens the stream. `cancel_fn` is written only for client API ≥ 1.106
   releases the current pass (continue or stop-at-slice-end) — resolved by the
   transport like Stop/Fade (`devamp_specification()`).
 - **Visual cues are layers** (QLab model): every Video/Image/Camera cue gets
-  its own mpv slot (`output_engine/slot.rs`, lazy pool cap 8) and is
+  its own mpv slot (`output_engine/slot.rs`, lazy pool cap 16 per output) and is
   composited in layer order with per-cue opacity + blend mode (`LayerStyle`).
   Visual cues always **stack** — launching one never stops another (a Stop/Fade
   cue does that explicitly). Fades drive the target's **own layer opacity**

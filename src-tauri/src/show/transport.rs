@@ -15,9 +15,10 @@ use crate::cue::{
 use super::cue_list::CueList;
 
 /// Hard cap on how many cues a single GO call will chain through via
-/// Auto-Continue / Auto-Follow before giving up. Guards against a cyclic
-/// chain (e.g. Goto routing back into itself) spinning forever.
-const MAX_CHAIN_STEPS: u32 = 1000;
+/// Auto-Continue / Auto-Follow. A cycle (a Goto routing a chain back into
+/// itself) is caught when the chain comes back to a cue it already fired;
+/// this only bounds a chain through a list far longer than any show.
+const MAX_CHAIN_STEPS: u32 = 100_000;
 
 /// What `Transport::run_actions` did, for the UI to refresh.
 #[derive(Debug, Default)]
@@ -231,13 +232,21 @@ impl Transport {
         // iteration instead of returning, so a cycle — e.g. a Goto cue that
         // routes an Auto-Continue chain back into itself — no longer recurses
         // the call stack without limit. MAX_CHAIN_STEPS bounds it outright:
-        // a real show chain is at most a few dozen cues long, so this is
-        // generous headroom before it's unambiguously a cycle.
+        // and a chain that comes back to a cue it already fired is a cycle.
+        // A long list of Auto-Continue cues (thousands) is fine.
+        let mut fired: std::collections::HashSet<CueId> = std::collections::HashSet::new();
         for _ in 0..MAX_CHAIN_STEPS {
             let cue_id = match cue_list.playhead_cue_id {
                 Some(id) => id,
                 None => return Ok(GoResult { triggered, stopped }),
             };
+            if !fired.insert(cue_id) {
+                log::error!(
+                    "GO chain came back to cue {cue_id} — an Auto-Continue/Goto cycle in \
+                     the show; stopping the chain there instead of looping forever."
+                );
+                return Ok(GoResult { triggered, stopped });
+            }
 
             // If the cue at the playhead is disabled (e.g., toggled while the
             // playhead was parked on it), advance past it and retry.

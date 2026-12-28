@@ -3,6 +3,19 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.70 (2026-12-28)
+
+### Fixed
+- **Long Auto-Continue chains run to the end**: a GO stopped after 1,000
+  chained cues, taking them for a loop. Cued now stops a chain only when it
+  really loops (comes back to a cue it already fired this GO), so a list of
+  thousands of Auto-Continue cues runs through, and a real loop still stops
+  at once.
+- **More pictures at once**: each output now holds up to 16 pictures at
+  the same time (was 8). If a show goes past that, the oldest picture is
+  still taken off to make room, but now a banner says so instead of it
+  vanishing silently.
+
 ## 1.5.69 (2026-12-28)
 
 ### Improved
