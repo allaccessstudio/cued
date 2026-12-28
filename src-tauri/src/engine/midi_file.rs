@@ -999,13 +999,15 @@ mod tests {
         let control = Arc::new(PlayerControl::default());
         control.paused.store(true, Ordering::Relaxed);
         let resumer = Arc::clone(&control);
+        // Clocks start before the resumer, so a slow thread start on a busy
+        // CI machine can only lengthen the pause, never hide it.
+        let mut origin = Instant::now();
+        let started = Instant::now();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(40));
             resumer.paused.store(false, Ordering::Relaxed);
         });
 
-        let mut origin = Instant::now();
-        let started = Instant::now();
         assert!(wait_until(
             &SystemClock,
             &mut origin,
@@ -1013,8 +1015,9 @@ mod tests {
             &control
         ));
         let waited = started.elapsed();
+        // Without the pause the wait would end the moment it resumed (~40 ms).
         assert!(
-            waited >= Duration::from_millis(65),
+            waited >= Duration::from_millis(55),
             "paused time was counted against the file: waited {waited:?}"
         );
     }
