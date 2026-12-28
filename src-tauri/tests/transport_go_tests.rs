@@ -809,3 +809,46 @@ fn undo_keeps_playing_cues_alive_and_hands_back_removed_ones() {
     assert_eq!(removed.len(), 1);
     assert_eq!(removed[0].id(), wait_id);
 }
+
+#[test]
+fn a_long_auto_continue_chain_fires_every_cue() {
+    // A list longer than the old 1,000-step guard: one GO runs it all.
+    let reg = full_registry();
+    let cues = (0..2500)
+        .map(|i| {
+            memo(
+                &reg,
+                &format!("M{i}"),
+                ContinueMode::AutoContinue,
+                Duration::ZERO,
+            )
+        })
+        .collect();
+    let mut list = list_of(cues);
+    list.playhead_cue_id = list.cues.first().map(|c| c.id());
+    let (ctx, _rx) = test_context();
+    let mut transport = Transport::new(ctx);
+    let result = transport.go(&mut list).unwrap();
+    assert_eq!(result.triggered.len(), 2500);
+}
+
+#[test]
+fn an_auto_continue_cycle_stops_where_it_comes_back() {
+    // M1 → M2 → Goto M1 (all Auto-Continue): a cycle. One GO fires each once.
+    let reg = full_registry();
+    let m1 = memo(&reg, "M1", ContinueMode::AutoContinue, Duration::ZERO);
+    let m1_id = m1.id();
+    let m2 = memo(&reg, "M2", ContinueMode::AutoContinue, Duration::ZERO);
+    let mut goto = command(&reg, CueType::Goto, vec![m1_id]);
+    goto.set_continue_mode(ContinueMode::AutoContinue);
+    let mut list = list_of(vec![m1, m2, goto]);
+    list.playhead_cue_id = Some(m1_id);
+    let (ctx, _rx) = test_context();
+    let mut transport = Transport::new(ctx);
+    let result = transport.go(&mut list).unwrap();
+    assert_eq!(
+        result.triggered.len(),
+        3,
+        "each cue once, then the chain stops"
+    );
+}
