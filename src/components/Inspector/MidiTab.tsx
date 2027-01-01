@@ -1,7 +1,7 @@
 // Inspector tab for MIDI cues — manages the list of MIDI messages to send on GO.
 
 import { useEffect, useState } from "react";
-import type { MidiCueData, MidiMessage, MidiMessageType, MscCommand } from "../../lib/types";
+import type { MidiCueData, MidiFade, MidiMessage, MidiMessageType, MscCommand } from "../../lib/types";
 import { listMidiOutputPorts, sendMidiMessageTest } from "../../lib/commands";
 import { Select } from "../common/Select";
 import { DragNumber } from "../common/DragNumber";
@@ -79,6 +79,76 @@ function data2Label(type: MidiMessageType): string {
 }
 
 /** Same rule as the backend's parse_sysex_hex: hex pairs, 7-bit data bytes. */
+/** Which messages have a value a fade can move, and its range. */
+export function fadeRange(type: MidiMessageType): [number, number] | null {
+  if (type === "pitch_bend") return [-8192, 8191];
+  if (type === "control_change" || type === "key_pressure" || type === "channel_pressure") return [0, 127];
+  return null;
+}
+
+/** The value a fade starts from: where the message is set. */
+function fadeStart(msg: MidiMessage): number {
+  if (msg.message_type === "pitch_bend") return msg.bend ?? 0;
+  if (msg.message_type === "channel_pressure") return msg.data1;
+  return msg.data2;
+}
+
+/** QLab's MIDI fade: step the value to an end value over time. */
+function MidiFadeEditor({ msg, onChange }: { msg: MidiMessage; onChange: (f: MidiFade | null) => void }) {
+  const range = fadeRange(msg.message_type);
+  if (!range) return null;
+  const fade = msg.fade ?? null;
+  const [lo, hi] = range;
+  const set = (f: Partial<MidiFade>) => fade && onChange({ ...fade, ...f });
+  const muted = { color: "var(--wc-text-secondary)" };
+  return (
+    <div style={{ marginTop: 6, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 12 }}>
+      <label style={{ display: "flex", gap: 6, alignItems: "center", ...muted }}>
+        <input
+          type="checkbox"
+          checked={!!fade}
+          onChange={(e) => onChange(e.target.checked
+            ? { duration_ms: 2000, end_value: fadeStart(msg) === hi ? lo : hi, curve: "linear" }
+            : null)}
+        />
+        Fade
+      </label>
+      {fade && (
+        <>
+          <span style={muted}>from {fadeStart(msg)} to</span>
+          <DragNumber
+            style={{ ...inputStyle, width: 64 }}
+            min={lo}
+            max={hi}
+            aria-label="Fade end value"
+            value={fade.end_value}
+            onChange={(e) => set({ end_value: clampInt(e.target.value, lo, hi, fade.end_value) })}
+          />
+          <span style={muted}>over</span>
+          <input
+            style={{ ...inputStyle, width: 60 }}
+            type="number"
+            min={0}
+            step={0.1}
+            aria-label="Fade time in seconds"
+            value={fade.duration_ms / 1000}
+            onChange={(e) => set({ duration_ms: Math.max(0, Math.round((parseFloat(e.target.value) || 0) * 1000)) })}
+          />
+          <span style={muted}>s</span>
+          <Select style={{ ...selectStyle, width: 90 }} value={fade.curve}
+            onChange={(e) => set({ curve: e.target.value as MidiFade["curve"] })}>
+            <option value="linear">Linear</option>
+            <option value="s_curve">S-curve</option>
+          </Select>
+          <span style={{ fontSize: 11, color: "var(--wc-text-muted)", flexBasis: "100%" }}>
+            The cue runs for the fade, sending each new value. Stop holds the value it reached.
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function sysexValid(text: string): boolean {
   const digits = text.replace(/0x/gi, "").replace(/[\s,:]/g, "");
   if (!digits || digits.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(digits)) return false;
@@ -380,6 +450,7 @@ export function MidiTab({ cue, onSave }: Props) {
               </button>
             </div>
           </div>
+          <MidiFadeEditor msg={msg} onChange={(fade) => updateMessage(idx, { fade })} />
         </div>
       ))}
 

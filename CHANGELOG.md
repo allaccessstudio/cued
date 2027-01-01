@@ -3,6 +3,19 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.74 (2027-01-02)
+
+### New
+- MIDI fades, as in QLab: a Control Change, pressure or pitch bend message
+  can fade its value to an end value over a time you set (linear or S-curve).
+  The MIDI Cue runs for the fade; pausing holds the value, stopping keeps the
+  value it reached.
+
+### Fixed
+- A Text cue showing a live clock inside a paused Group kept showing the
+  time it was paused at; its clock now keeps running, as it already did
+  outside a Group.
+
 ## 1.5.73 (2027-01-02)
 
 ### New (QLab 5.6)

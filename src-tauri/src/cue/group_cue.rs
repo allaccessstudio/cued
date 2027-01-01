@@ -604,6 +604,14 @@ impl Cue for GroupCue {
         Ok(())
     }
 
+    fn ticks_while_paused(&self) -> bool {
+        self.state == CueState::Paused
+            && self
+                .children
+                .iter()
+                .any(|c| c.state() == CueState::Paused && c.ticks_while_paused())
+    }
+
     fn pause(&mut self, ctx: &CueContext) -> Result<()> {
         for child in &mut self.children {
             if child.is_running() {
@@ -664,6 +672,16 @@ impl Cue for GroupCue {
             return Ok(());
         }
 
+        if self.state == CueState::Paused {
+            // Paused: only the children that keep ticking (a Text cue's live
+            // clock) run — no sequencing, no completion.
+            for child in &mut self.children {
+                if child.state() == CueState::Paused && child.ticks_while_paused() {
+                    child.tick(ctx)?;
+                }
+            }
+            return Ok(());
+        }
         if self.state != CueState::Running {
             return Ok(());
         }

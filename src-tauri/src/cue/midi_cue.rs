@@ -1,10 +1,14 @@
 //! [`MidiCue`] — sends one or more MIDI messages when triggered.
 //!
-//! All messages are dispatched synchronously at GO.  The cue completes
-//! instantly.  Supported message types: Note On, Note Off, Control Change,
-//! Program Change, Key (poly) Pressure, Channel Pressure, Pitch Bend,
-//! MIDI Show Control (MSC) and raw System Exclusive.
+//! Messages are dispatched at GO and the cue completes at once — unless one
+//! fades (QLab's MIDI fade: a Control Change, pressure or pitch bend value
+//! stepping to an end value over time), when the cue runs for the longest
+//! fade. Supported message types: Note On, Note Off, Control Change, Program
+//! Change, Key (poly) Pressure, Channel Pressure, Pitch Bend, MIDI Show
+//! Control (MSC) and raw System Exclusive.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -142,7 +146,41 @@ pub struct MidiMessage {
     /// Raw SysEx bytes as hex (`F0 … F7`; the framing bytes are added if absent).
     #[serde(default)]
     pub sysex_hex: String,
+    /// Fade the value to an end value (Control Change, pressures, pitch bend).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade: Option<MidiFade>,
 }
+
+/// A MIDI fade (QLab 5): the message's value steps from where it is set to
+/// `end_value` over `duration_ms`, one message per value change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MidiFade {
+    /// Fade length in milliseconds.
+    pub duration_ms: u64,
+    /// Where the value ends: 0–127, or −8192…8191 for pitch bend.
+    pub end_value: i32,
+    /// Shape of the ramp.
+    #[serde(default)]
+    pub curve: super::osc_types::NetFadeCurve,
+}
+
+impl MidiFade {
+    /// Position 0–1 after `elapsed`, shaped by the curve.
+    pub fn progress(&self, elapsed: Duration) -> f32 {
+        let t = if self.duration_ms == 0 {
+            1.0
+        } else {
+            (elapsed.as_secs_f64() * 1000.0 / self.duration_ms as f64).clamp(0.0, 1.0) as f32
+        };
+        match self.curve {
+            super::osc_types::NetFadeCurve::Linear => t,
+            super::osc_types::NetFadeCurve::SCurve => t * t * (3.0 - 2.0 * t),
+        }
+    }
+}
+
+/// Fastest a MIDI fade sends (a 7-bit value rarely changes this often).
+const MIDI_FADE_TICK: Duration = Duration::from_millis(10);
 
 impl MidiMessage {
     /// A plain voice message (no MSC / SysEx payload).
@@ -170,7 +208,50 @@ impl MidiMessage {
             msc_control: 0,
             msc_value: 0,
             sysex_hex: String::new(),
+            fade: None,
         }
+    }
+
+    /// Whether this kind of message has a value that can fade.
+    pub fn can_fade(&self) -> bool {
+        matches!(
+            self.message_type,
+            MidiMessageType::ControlChange
+                | MidiMessageType::KeyPressure
+                | MidiMessageType::ChannelPressure
+                | MidiMessageType::PitchBend
+        )
+    }
+
+    /// The fade, when this message has one it can use.
+    pub fn active_fade(&self) -> Option<&MidiFade> {
+        self.fade.as_ref().filter(|_| self.can_fade())
+    }
+
+    /// The value a fade moves (and its range).
+    fn fade_value(&self) -> (i32, i32, i32) {
+        match self.message_type {
+            MidiMessageType::PitchBend => (i32::from(self.bend), -8192, 8191),
+            MidiMessageType::ChannelPressure => (i32::from(self.data1), 0, 127),
+            _ => (i32::from(self.data2), 0, 127),
+        }
+    }
+
+    /// This message with its value at fade position `t` (0–1), rounded to
+    /// the nearest step; `None` without a fade.
+    pub fn faded(&self, t: f32) -> Option<MidiMessage> {
+        let fade = self.active_fade()?;
+        let (start, lo, hi) = self.fade_value();
+        let end = fade.end_value.clamp(lo, hi);
+        let v = (start as f32 + (end - start) as f32 * t.clamp(0.0, 1.0)).round() as i32;
+        let v = v.clamp(lo, hi);
+        let mut m = self.clone();
+        match self.message_type {
+            MidiMessageType::PitchBend => m.bend = v as i16,
+            MidiMessageType::ChannelPressure => m.data1 = v as u8,
+            _ => m.data2 = v as u8,
+        }
+        Some(m)
     }
 
     /// The bytes on the wire.  An unparsable SysEx yields an empty vector
@@ -360,6 +441,98 @@ pub fn send_midi_messages(messages: &[MidiMessage]) {
     }
 }
 
+/// Lets a MIDI Cue stop or pause the threads sending its fades.
+#[derive(Default)]
+struct FadeControl {
+    cancel: AtomicBool,
+    paused: AtomicBool,
+}
+
+/// Send `msg`'s fade until it ends or is cancelled: one connection for the
+/// whole fade, a message each time the value changes. A pause holds the
+/// value; the end value is always the last message sent.
+fn run_midi_fade(msg: MidiMessage, control: Arc<FadeControl>) {
+    let Some(fade) = msg.active_fade().cloned() else {
+        return;
+    };
+    let Ok(midi_out) = midir::MidiOutput::new("Cued") else {
+        log::warn!("MIDI fade: failed to create output");
+        return;
+    };
+    let port = midi_out
+        .ports()
+        .into_iter()
+        .find(|p| midi_out.port_name(p).ok().as_deref() == Some(msg.port_name.as_str()));
+    let Some(port) = port else {
+        log::warn!("MIDI fade: port '{}' not found", msg.port_name);
+        crate::health::set(crate::health::HealthAlert::new(
+            format!("midi:{}", msg.port_name),
+            crate::health::HealthLevel::Error,
+            format!("MIDI port \"{}\" not found", msg.port_name),
+        ));
+        return;
+    };
+    let mut conn = match midi_out.connect(&port, "cued-fade") {
+        Ok(c) => c,
+        Err(e) => {
+            log::warn!(
+                "MIDI fade: can't connect to '{}': {:?}",
+                msg.port_name,
+                e.kind()
+            );
+            return;
+        }
+    };
+    drive_fade(&msg, &fade, &control, |bytes| {
+        if !crate::engine::overrides::enabled(crate::engine::overrides::Channel::MidiOut) {
+            return false; // skipped, not sent: tried again on the next change
+        }
+        match conn.send(bytes) {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("MIDI fade send failed on '{}': {e}", msg.port_name);
+                false
+            }
+        }
+    });
+    conn.close();
+}
+
+/// The fade loop: calls `send` with each new value's bytes (it returns
+/// whether they went out) until the fade ends or is cancelled. A pause holds
+/// the value; the end value is always the last one sent.
+fn drive_fade(
+    msg: &MidiMessage,
+    fade: &MidiFade,
+    control: &FadeControl,
+    mut send: impl FnMut(&[u8]) -> bool,
+) {
+    let mut elapsed = Duration::ZERO;
+    let mut last = Instant::now();
+    let mut sent: Option<Vec<u8>> = None;
+    loop {
+        if control.cancel.load(Ordering::SeqCst) {
+            return;
+        }
+        let now = Instant::now();
+        if !control.paused.load(Ordering::SeqCst) {
+            elapsed += now - last;
+        }
+        last = now;
+        let t = fade.progress(elapsed);
+        if let Some(m) = msg.faded(t) {
+            let bytes = m.to_bytes();
+            if sent.as_ref() != Some(&bytes) && send(&bytes) {
+                sent = Some(bytes);
+            }
+        }
+        if t >= 1.0 {
+            return;
+        }
+        std::thread::sleep(MIDI_FADE_TICK);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // MidiCue
 // ---------------------------------------------------------------------------
@@ -376,11 +549,30 @@ pub struct MidiCue {
     post_wait: Duration,
     started_at: Option<Instant>,
     is_disabled: bool,
+    /// Time run before the last pause (fades).
+    elapsed_before_pause: Duration,
+    /// Shared with running fade threads: stop / pause them.
+    fade_control: Option<Arc<FadeControl>>,
     /// The MIDI messages to send on GO.
     pub messages: Vec<MidiMessage>,
 }
 
 impl MidiCue {
+    /// Longest fade among the messages (`None`: the cue is instant).
+    fn fade_length(&self) -> Option<Duration> {
+        self.messages
+            .iter()
+            .filter_map(MidiMessage::active_fade)
+            .map(|f| Duration::from_millis(f.duration_ms))
+            .max()
+    }
+
+    fn cancel_fades(&mut self) {
+        if let Some(c) = self.fade_control.take() {
+            c.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             id: Uuid::new_v4(),
@@ -394,6 +586,8 @@ impl MidiCue {
             post_wait: Duration::ZERO,
             started_at: None,
             is_disabled: false,
+            elapsed_before_pause: Duration::ZERO,
+            fade_control: None,
             messages: Vec::new(),
         }
     }
@@ -451,28 +645,71 @@ impl Cue for MidiCue {
     }
 
     fn go(&mut self, context: &CueContext) -> Result<()> {
+        self.cancel_fades();
         self.state = CueState::Running;
         self.started_at = Some(Instant::now());
+        self.elapsed_before_pause = Duration::ZERO;
         context.emit(CueEvent::ActionStarted { cue_id: self.id });
 
-        send_midi_messages(&self.messages);
-
-        self.state = CueState::Completed;
-        context.emit(CueEvent::ActionCompleted { cue_id: self.id });
+        let (fading, instant): (Vec<_>, Vec<_>) = self
+            .messages
+            .iter()
+            .cloned()
+            .partition(|m| m.active_fade().is_some());
+        send_midi_messages(&instant);
+        if fading.is_empty() {
+            self.state = CueState::Completed;
+            context.emit(CueEvent::ActionCompleted { cue_id: self.id });
+            return Ok(());
+        }
+        // Runs for the fade; the event loop completes it at `duration()`.
+        let control = Arc::new(FadeControl::default());
+        let midi_out =
+            crate::engine::overrides::enabled(crate::engine::overrides::Channel::MidiOut);
+        if !midi_out {
+            log::warn!("MIDI Cue: fades not sent — MIDI output is overridden off");
+        }
+        for msg in fading.into_iter().filter(|_| midi_out) {
+            let c = Arc::clone(&control);
+            std::thread::Builder::new()
+                .name("cued-midi-fade".into())
+                .spawn(move || run_midi_fade(msg, c))
+                .ok();
+        }
+        self.fade_control = Some(control);
         Ok(())
     }
 
     fn stop(&mut self, context: &CueContext) -> Result<()> {
+        // Stop holds the value a fade reached (as QLab).
+        self.cancel_fades();
         self.state = CueState::Standby;
         self.started_at = None;
+        self.elapsed_before_pause = Duration::ZERO;
         context.emit(CueEvent::Stopped { cue_id: self.id });
         Ok(())
     }
 
     fn pause(&mut self, _context: &CueContext) -> Result<()> {
+        if self.state == CueState::Running {
+            if let Some(t) = self.started_at.take() {
+                self.elapsed_before_pause += t.elapsed();
+            }
+            if let Some(c) = &self.fade_control {
+                c.paused.store(true, Ordering::SeqCst);
+            }
+            self.state = CueState::Paused;
+        }
         Ok(())
     }
     fn resume(&mut self, _context: &CueContext) -> Result<()> {
+        if self.state == CueState::Paused {
+            self.started_at = Some(Instant::now());
+            if let Some(c) = &self.fade_control {
+                c.paused.store(false, Ordering::SeqCst);
+            }
+            self.state = CueState::Running;
+        }
         Ok(())
     }
 
@@ -481,8 +718,12 @@ impl Cue for MidiCue {
     }
 
     fn reset(&mut self) -> Result<()> {
+        // A finished fade's thread ends by itself after its last value; only
+        // drop the handle so it is not cancelled before sending it.
+        self.fade_control = None;
         self.state = CueState::Standby;
         self.started_at = None;
+        self.elapsed_before_pause = Duration::ZERO;
         Ok(())
     }
 
@@ -500,13 +741,15 @@ impl Cue for MidiCue {
     }
 
     fn duration(&self) -> Option<Duration> {
-        None
+        self.fade_length()
     }
 
     fn elapsed(&self) -> Duration {
-        self.started_at
-            .map(|t| t.elapsed())
-            .unwrap_or(Duration::ZERO)
+        self.elapsed_before_pause
+            + self
+                .started_at
+                .map(|t| t.elapsed())
+                .unwrap_or(Duration::ZERO)
     }
 
     fn action_elapsed(&self) -> Duration {
@@ -632,6 +875,122 @@ impl CueFactory for MidiCueFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cc_fade(from: u8, to: i32, ms: u64) -> MidiMessage {
+        let mut m = MidiMessage::voice("p".into(), MidiMessageType::ControlChange, 1, 7, from);
+        m.fade = Some(MidiFade {
+            duration_ms: ms,
+            end_value: to,
+            curve: Default::default(),
+        });
+        m
+    }
+
+    #[test]
+    fn a_cc_fade_steps_from_its_value_to_the_end_value() {
+        let m = cc_fade(0, 100, 1000);
+        let at = |t: f32| m.faded(t).unwrap().to_bytes();
+        assert_eq!(at(0.0), vec![0xB0, 7, 0]);
+        assert_eq!(at(0.5), vec![0xB0, 7, 50]);
+        assert_eq!(at(1.0), vec![0xB0, 7, 100]);
+        // Fading down, and an end value out of range is clamped to 127.
+        assert_eq!(cc_fade(90, 10, 1).faded(1.0).unwrap().data2, 10);
+        assert_eq!(cc_fade(0, 500, 1).faded(1.0).unwrap().data2, 127);
+    }
+
+    #[test]
+    fn pitch_bend_and_channel_pressure_fade_their_own_value() {
+        let mut bend = MidiMessage::voice("p".into(), MidiMessageType::PitchBend, 1, 0, 0);
+        bend.bend = -8192;
+        bend.fade = cc_fade(0, 8191, 1000).fade;
+        assert_eq!(bend.faded(1.0).unwrap().bend, 8191);
+        assert!(
+            bend.faded(0.5).unwrap().bend.abs() <= 1,
+            "half way is the centre"
+        );
+        let mut cp = MidiMessage::voice("p".into(), MidiMessageType::ChannelPressure, 1, 20, 0);
+        cp.fade = cc_fade(0, 120, 1000).fade;
+        assert_eq!(cp.faded(1.0).unwrap().to_bytes(), vec![0xD0, 120]);
+    }
+
+    #[test]
+    fn only_value_messages_fade() {
+        let mut note = MidiMessage::voice("p".into(), MidiMessageType::NoteOn, 1, 60, 100);
+        note.fade = cc_fade(0, 0, 1000).fade;
+        assert!(note.active_fade().is_none() && note.faded(0.5).is_none());
+        let mut cue = MidiCue::new();
+        cue.messages = vec![note];
+        assert_eq!(
+            cue.duration(),
+            None,
+            "a note with a stray fade stays instant"
+        );
+        cue.messages.push(cc_fade(0, 127, 1500));
+        cue.messages.push(cc_fade(0, 127, 4000));
+        assert_eq!(cue.duration(), Some(Duration::from_millis(4000)));
+    }
+
+    #[test]
+    fn the_fade_loop_sends_each_value_once_and_ends_on_the_end_value() {
+        let m = cc_fade(0, 5, 100);
+        let fade = m.fade.clone().unwrap();
+        let mut got = Vec::new();
+        drive_fade(&m, &fade, &FadeControl::default(), |b| {
+            got.push(b[2]);
+            true
+        });
+        assert_eq!(got.first(), Some(&0));
+        assert_eq!(got.last(), Some(&5));
+        assert!(
+            got.windows(2).all(|w| w[0] < w[1]),
+            "one message per change: {got:?}"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_fade_stops_where_it_was() {
+        let m = cc_fade(0, 127, 60_000);
+        let fade = m.fade.clone().unwrap();
+        let control = FadeControl::default();
+        let mut n = 0;
+        drive_fade(&m, &fade, &control, |_| {
+            n += 1;
+            control.cancel.store(true, Ordering::SeqCst);
+            true
+        });
+        assert_eq!(n, 1, "only the start value went out");
+    }
+
+    #[test]
+    fn fade_progress_and_s_curve() {
+        let mut f = cc_fade(0, 127, 2000).fade.unwrap();
+        assert_eq!(f.progress(Duration::from_millis(1000)), 0.5);
+        assert_eq!(f.progress(Duration::from_secs(9)), 1.0);
+        f.curve = super::super::osc_types::NetFadeCurve::SCurve;
+        assert!(f.progress(Duration::from_millis(500)) < 0.25);
+        f.duration_ms = 0;
+        assert_eq!(f.progress(Duration::ZERO), 1.0);
+    }
+
+    #[test]
+    fn fades_save_and_old_messages_load() {
+        let m = cc_fade(3, 90, 2500);
+        let json = serde_json::to_value(&m).unwrap();
+        let back: MidiMessage = serde_json::from_value(json).unwrap();
+        assert_eq!(back.fade, m.fade);
+        // Saved before fades existed: no field, no fade.
+        let plain = serde_json::to_value(MidiMessage::voice(
+            "p".into(),
+            MidiMessageType::ControlChange,
+            1,
+            7,
+            3,
+        ))
+        .unwrap();
+        assert!(plain.get("fade").is_none());
+        let old: MidiMessage = serde_json::from_value(plain).unwrap();
+        assert!(old.fade.is_none());
+    }
 
     #[test]
     fn note_on_bytes() {

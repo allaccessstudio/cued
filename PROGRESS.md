@@ -252,6 +252,19 @@ both clocks are the same system clock, it correctly left speed at 1.0.
 Condensed log — what each version changed and the key files. Bug entries keep the
 fix, not the full investigation.
 
+### 1.5.74 (2027-01-02) — MIDI fades
+- **MIDI fades** (QLab 5): a Control Change, key / channel pressure or pitch
+  bend message can fade its value to `MidiFade::end_value` over time
+  (`cue/midi_cue.rs`). The cue runs for the longest fade (`duration()`; the
+  event loop completes it), one `cued-midi-fade` thread per fading message
+  holding one port connection and sending each new value once
+  (`drive_fade`, 10 ms tick). Pause holds, Stop holds the value reached.
+  MIDI Tab: Fade row under each value message. Not mapped from QLab import yet
+  (needs a real QLab file to confirm the property names).
+- **Paused Group keeps its Text clock ticking**: `GroupCue::ticks_while_paused`
+  / `tick` in Paused state tick only the paused children that tick while
+  paused (no sequencing).
+
 ### 1.5.73 (2027-01-02) — QLab 5.6 catch-up
 - **Grey meters on silent patches**: the RT mix reads the patch gain once per
   block (`block_patch_gain` in `engine/audio_engine.rs`); a silent patch

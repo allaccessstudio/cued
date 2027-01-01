@@ -595,6 +595,16 @@ export interface MidiMessage {
   msc_value?: number;
   /** Raw SysEx as hex (sysex only) */
   sysex_hex?: string;
+  /** QLab MIDI fade: the value steps to `end_value` over the time
+   *  (Control Change, pressures, pitch bend). */
+  fade?: MidiFade | null;
+}
+
+export interface MidiFade {
+  duration_ms: number;
+  /** 0–127, or −8192…8191 for pitch bend. */
+  end_value: number;
+  curve: "linear" | "s_curve";
 }
 
 /** Full cue data returned by get_cue for a MIDI Cue. */
