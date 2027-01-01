@@ -177,7 +177,14 @@ fn pick_asset(assets: &[GhAsset], want: PackageKind) -> Option<&GhAsset> {
 
 fn client() -> Result<reqwest::Client, String> {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // rustls 0.23.48 deprecates the *ring* provider only because it has no
+        // post-quantum key exchange; it is still supported and secure. The
+        // post-quantum one (aws-lc-rs) needs a C/CMake toolchain on every
+        // build machine, which isn't worth it for a public update check.
+        // Revisit when rustls 0.24 settles the providers.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
     }
     reqwest::Client::builder()
         .user_agent(concat!("Cued/", env!("CARGO_PKG_VERSION")))
