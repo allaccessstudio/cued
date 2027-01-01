@@ -207,7 +207,7 @@ fn build_ass_text(
 /// Local wall-clock time, for live text. Falls back to UTC when the time
 /// zone can't be found.
 fn local_now() -> jiff::civil::DateTime {
-    jiff::Zoned::now().datetime()
+    jiff::ZonedDateTime::now().datetime()
 }
 
 // ---------------------------------------------------------------------------

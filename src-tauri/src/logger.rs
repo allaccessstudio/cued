@@ -78,7 +78,9 @@ impl Log for CuedLogger {
             return;
         }
         let line = LogLine {
-            ts: jiff::Zoned::now().strftime("%H:%M:%S%.3f").to_string(),
+            ts: jiff::ZonedDateTime::now()
+                .strftime("%H:%M:%S%.3f")
+                .to_string(),
             level: record.level().to_string(),
             target: record.target().to_string(),
             message: record.args().to_string(),

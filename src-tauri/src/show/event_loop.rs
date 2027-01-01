@@ -664,7 +664,7 @@ fn tick_workspace(
     // Wall-clock triggers: fire cues whose time of day was just crossed. A
     // missed tick (lock busy) is caught up next tick — the window is edge-based.
     if let Ok(mut ws) = workspace.try_lock() {
-        let now = jiff::Zoned::now().datetime();
+        let now = jiff::ZonedDateTime::now().datetime();
         for cl in ws.cue_lists.iter_mut() {
             if cl.wallclock_triggers.is_empty() {
                 continue;

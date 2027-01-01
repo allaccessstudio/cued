@@ -90,7 +90,7 @@ impl ShowLog {
     pub fn record(&mut self, cue_id: Option<Uuid>, event: ShowEvent) {
         let mono = Some(std::time::Instant::now());
         self.push(Entry {
-            at: jiff::Zoned::now().datetime(),
+            at: jiff::ZonedDateTime::now().datetime(),
             cue_id,
             event,
             mono,

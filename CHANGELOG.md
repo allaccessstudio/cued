@@ -3,6 +3,14 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.72 (2027-01-01)
+
+### Maintenance
+- Updated dependencies: rustls 0.23.49, uuid 1.30, thiserror 2.0.24,
+  ringbuf 0.6.1, plist 1.11, libc 0.2.192, the time library jiff 1.2, and the
+  interface's build tools. The pin on iana-time-zone is gone (nothing needs it
+  now that chrono is out).
+
 ## 1.5.71 (2026-12-28)
 
 ### Added
