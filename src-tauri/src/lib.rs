@@ -104,6 +104,7 @@ use commands::{
     },
     preflight_cmds::{check_workspace, relink_media},
     recovery_cmds::{check_recovery, discard_recovery, restore_recovery},
+    reveal_cmds::reveal_in_file_manager,
     show_log_cmds::{clear_show_log, get_show_log, save_show_log},
     sync_cmds::{
         collab_select, get_sync_config, get_sync_status, set_sync_config, sync_follow_again,
@@ -720,6 +721,7 @@ pub fn run() {
             get_recent_logs,
             clear_logs,
             open_logs_folder,
+            reveal_in_file_manager,
             get_health_alerts,
             restore_audio_device,
             // Cue Lists

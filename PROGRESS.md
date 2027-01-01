@@ -252,6 +252,18 @@ both clocks are the same system clock, it correctly left speed at 1.0.
 Condensed log — what each version changed and the key files. Bug entries keep the
 fix, not the full investigation.
 
+### 1.5.73 (2027-01-02) — QLab 5.6 catch-up
+- **Grey meters on silent patches**: the RT mix reads the patch gain once per
+  block (`block_patch_gain` in `engine/audio_engine.rs`); a silent patch
+  (muted, soloed away, fader −∞) is mixed at unity with nothing written, so
+  `PatchLevels` carries heard and pre-patch peaks (`pre_l/pre_r`). The Mixer
+  greys a silent strip's meter and keeps it moving. Cue meters stay post-patch.
+- **Reveal in file manager** (`commands/reveal_cmds.rs`): File → Open Recent →
+  Reveal submenu, and the cue context menu for a cue's media. macOS `open -R`,
+  Windows `explorer /select,`, Linux FileManager1 D-Bus then `xdg-open` the folder.
+- **MIDI trigger bytes**: an empty or invalid entry means "any" (`lib/midiByte.ts`).
+- **Device library**: WATCHOUT 7 (OSC), RME TotalMix FX, Hog 4, Meyer GALAXY.
+
 ### 1.5.68 (2026-12-28) — large workspaces
 
 Measured on Linux (debug build, software GL) with a 2,000-cue list (500 Audio): opening

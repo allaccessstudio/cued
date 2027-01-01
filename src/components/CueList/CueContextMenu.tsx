@@ -4,7 +4,8 @@
 // selection, renumber, group, duplicate, delete. On empty space it adds a cue.
 
 import { startAudition } from "../Audition/audition";
-import { clearCueTemplate, listCueTemplates, setCueTemplateFrom } from "../../lib/commands";
+import { clearCueTemplate, listCueTemplates, revealInFileManager, setCueTemplateFrom } from "../../lib/commands";
+import { REVEAL_LABEL } from "../../lib/platform";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 
@@ -243,6 +244,9 @@ function CueMenuBody(props: BodyProps) {
             onClick={() => run(() => assignFile(assignType, clicked.cue.id, onRefresh))}
           />
         </>
+      )}
+      {!multiple && clicked.cue.file_path && (
+        <CtxItem label={REVEAL_LABEL} onClick={() => run(() => revealInFileManager(clicked.cue.file_path as string))} />
       )}
 
       <CtxSeparator />

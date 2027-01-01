@@ -3,6 +3,19 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.73 (2027-01-02)
+
+### New (QLab 5.6)
+- The Mixer's meter for a muted or soloed-away patch turns grey and keeps
+  showing what the patch would play, instead of going blank.
+- File → Open Recent has a Reveal in Finder / Show in File Explorer / Show in
+  File Manager submenu, and right-clicking a cue with a media file can show
+  that file too.
+- MIDI trigger fields: leaving a note, value or channel field empty (or typing
+  something that isn't a number) now means "any", instead of 0.
+- More ready-made network devices: WATCHOUT 7 (OSC), RME TotalMix FX, Hog 4
+  and Meyer Sound GALAXY.
+
 ## 1.5.72 (2027-01-01)
 
 ### Maintenance

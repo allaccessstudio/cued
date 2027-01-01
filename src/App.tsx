@@ -19,7 +19,8 @@ import { TransportBar } from "./components/Transport/TransportBar";
 import { useTauriEvents } from "./hooks/useTauriEvents";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useWorkspaceStore } from "./stores/workspaceStore";
-import { openExternalUrl, openMixerWindow, addCue, goCue, workspaceHookCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery, setDesktopBlackout, newWorkspaceWindow, openWorkspaceInNewWindow, listOpenWorkspaces, focusWorkspaceWindow, takeWindowOpenRequest, closeAllWorkspaceWindows, type OpenWorkspace } from "./lib/commands";
+import { openExternalUrl, openMixerWindow, addCue, goCue, workspaceHookCue, collectAndSave, importQlabWorkspace, importPowerpoint, powerpointSupported, saveWorkspace, loadWorkspace, setPlayhead, toggleOutputWindow, getOutputWindowVisible, openPreferencesWindow, getCueLists, checkRecovery, restoreRecovery, discardRecovery, setDesktopBlackout, newWorkspaceWindow, openWorkspaceInNewWindow, listOpenWorkspaces, focusWorkspaceWindow, takeWindowOpenRequest, closeAllWorkspaceWindows, type OpenWorkspace, revealInFileManager } from "./lib/commands";
+import { REVEAL_LABEL } from "./lib/platform";
 import { AboutDialog } from "./components/About/AboutDialog";
 import { UpdateDialog } from "./components/Update/UpdateDialog";
 import { CAN_CHECK_FOR_UPDATES, useUpdateStore } from "./stores/updateStore";
@@ -1346,6 +1347,13 @@ export default function App() {
             ? [
                 ...recentFiles.map((p, i) => item(`recent.${i}`, p.split(/[\\/]/).pop() ?? p)),
                 sep,
+                // QLab 5.6's Launcher: reveal a recent workspace's file.
+                {
+                  kind: "submenu" as const,
+                  label: REVEAL_LABEL,
+                  items: recentFiles.map((p, i) => item(`recent.reveal.${i}`, p.split(/[\\/]/).pop() ?? p)),
+                },
+                sep,
                 item("recent.clear", "Clear Menu"),
               ]
             : [item("recent.none", "No Recent Workspaces", false)],
@@ -1521,6 +1529,9 @@ export default function App() {
     "window.status": () => setStatusOpen(true),
   };
   recentFiles.forEach((p, i) => { menuActions[`recent.${i}`] = () => void openWorkspaceSomewhere(p); });
+  recentFiles.forEach((p, i) => {
+    menuActions[`recent.reveal.${i}`] = () => void revealInFileManager(p).catch((e) => console.warn("reveal failed", e));
+  });
   openWorkspaces.forEach((w) => { menuActions[`workspace.${w.number}`] = () => void focusWorkspaceWindow(w.label); });
   addCueItems.forEach((c) => { menuActions[`cue.${c.type}`] = () => c.onAdd(); });
   for (const [section, items] of [["Edit", editSection], ["Action", actionSection]] as const) {

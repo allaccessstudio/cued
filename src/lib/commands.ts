@@ -320,6 +320,8 @@ export const getShowLog = () => invoke<ShowLogRow[]>("get_show_log");
 export const clearShowLog = () => invoke<void>("clear_show_log");
 export const saveShowLog = (path: string) => invoke<void>("save_show_log", { path });
 export const openLogsFolder = () => invoke<void>("open_logs_folder");
+/** Show a file selected in Finder / File Explorer / the file manager (its folder if it is gone). */
+export const revealInFileManager = (path: string) => invoke<void>("reveal_in_file_manager", { path });
 
 // ---------------------------------------------------------------------------
 // Runtime health (device/network faults)

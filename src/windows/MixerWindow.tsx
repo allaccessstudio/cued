@@ -31,6 +31,10 @@ interface PatchLevel {
   patch_id?: string | null;
   peak_l: number;
   peak_r: number;
+  /** Level before the patch's fader, mute and solo (QLab 5.6: a silent
+   *  patch's meter keeps moving, in grey). Absent from older engines. */
+  pre_l?: number;
+  pre_r?: number;
 }
 
 /** Linear peak → fill fraction on a -60..0 dBFS scale. */
@@ -45,7 +49,7 @@ function peakToFraction(peak: number): number {
  * to fixed dB positions) revealed by the fill level, finely striated by a
  * repeating gradient so it reads as a real LED ladder — no stacked boxes.
  */
-function MeterBar({ fill, hold }: { fill: number; hold: number }) {
+function MeterBar({ fill, hold, grey }: { fill: number; hold: number; grey: boolean }) {
   return (
     <div
       style={{
@@ -58,8 +62,9 @@ function MeterBar({ fill, hold }: { fill: number; hold: number }) {
       <div
         style={{
           position: "absolute", inset: 0,
-          background:
-            "linear-gradient(to top, #15803d 0%, #22c55e 55%, #a3e635 70%, #eab308 78%, #f59e0b 88%, #ef4444 94%, #ef4444 100%)",
+          background: grey
+            ? "linear-gradient(to top, #4b5563 0%, #6b7280 70%, #9ca3af 100%)"
+            : "linear-gradient(to top, #15803d 0%, #22c55e 55%, #a3e635 70%, #eab308 78%, #f59e0b 88%, #ef4444 94%, #ef4444 100%)",
         }}
       />
       {/* Unlit mask: covers everything above the fill; lets 10% ghost through */}
@@ -99,7 +104,7 @@ function MeterBar({ fill, hold }: { fill: number; hold: number }) {
  * instant attack on each backend level event, smooth per-frame decay,
  * peak-hold needle that sits [`PEAK_HOLD_MS`] then falls.
  */
-function StereoVu({ level }: { level: PatchLevel | undefined }) {
+function StereoVu({ level, silent }: { level: PatchLevel | undefined; silent: boolean }) {
   const [display, setDisplay] = useState({ fl: 0, fr: 0, hl: 0, hr: 0 });
   // Envelope: bumped by backend peaks, decays exponentially in the rAF loop.
   const envL = useRef(0);
@@ -117,14 +122,15 @@ function StereoVu({ level }: { level: PatchLevel | undefined }) {
   // value immediately (a peak meter must not miss transients).
   useEffect(() => {
     if (!level) return;
-    const fl = peakToFraction(level.peak_l);
-    const fr = peakToFraction(level.peak_r);
+    // A silent strip shows what it would play, greyed (QLab 5.6).
+    const fl = peakToFraction(silent ? level.pre_l ?? 0 : level.peak_l);
+    const fr = peakToFraction(silent ? level.pre_r ?? 0 : level.peak_r);
     if (fl > envL.current) envL.current = fl;
     if (fr > envR.current) envR.current = fr;
     const now = performance.now();
     if (fl >= holdL.current) { holdL.current = fl; holdExpiryL.current = now + PEAK_HOLD_MS; }
     if (fr >= holdR.current) { holdR.current = fr; holdExpiryR.current = now + PEAK_HOLD_MS; }
-  }, [level]);
+  }, [level, silent]);
 
   useEffect(() => {
     const frame = () => {
@@ -144,6 +150,7 @@ function StereoVu({ level }: { level: PatchLevel | undefined }) {
 
   return (
     <div
+      title={silent ? "Silent — grey shows what this patch would play" : undefined}
       style={{
         display: "flex", gap: 3, height: "100%",
         padding: 3, borderRadius: 5,
@@ -152,8 +159,8 @@ function StereoVu({ level }: { level: PatchLevel | undefined }) {
         boxShadow: "inset 0 2px 6px rgba(0,0,0,0.55)",
       }}
     >
-      <MeterBar fill={display.fl} hold={display.hl} />
-      <MeterBar fill={display.fr} hold={display.hr} />
+      <MeterBar fill={display.fl} hold={display.hl} grey={silent} />
+      <MeterBar fill={display.fr} hold={display.hr} grey={silent} />
     </div>
   );
 }
@@ -336,7 +343,7 @@ function MixerStrip({
 
       <div style={{ display: "flex", gap: 6, flex: 1, minHeight: 0, alignItems: "stretch" }}>
         <VerticalFader value={gain} onChange={onGain} onReset={() => onGain(0)} />
-        <StereoVu level={level} />
+        <StereoVu level={level} silent={silent} />
         <DbScale />
       </div>
 
