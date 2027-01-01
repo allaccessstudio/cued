@@ -166,6 +166,45 @@ export const DEVICE_LIBRARY: DeviceProfile[] = [
       { label: "Ramp a control (2 s)", message: tcp("csvr MainGain -40 2\\n") },
     ],
   },
+  {
+    id: "watchout7", name: "WATCHOUT 7", port: 8000,
+    note: "OSC over UDP to a node (TCP 8001 also listens). Timelines by number; send messages one at a time — no bundles.",
+    presets: [
+      { label: "Play timeline 1", message: osc("/wo/play/1") },
+      { label: "Pause timeline 1", message: osc("/wo/pause/1") },
+      { label: "Stop timeline 1", message: osc("/wo/stop/1") },
+      { label: "Jump timeline 1 to cue 1", message: osc("/wo/play/1/1") },
+      { label: "Jump timeline 1 to 10 s", message: osc("/wo/play/1", f(10)) },
+    ],
+  },
+  {
+    id: "totalmix", name: "RME TotalMix FX", port: 7001,
+    note: "OSC over UDP; enable OSC in TotalMix’s settings. Every value is a float 0.0–1.0, and faders follow the row selected with /1/busInput, /1/busPlayback or /1/busOutput.",
+    presets: [
+      { label: "Main volume", message: osc("/1/mastervolume", f(0.8)) },
+      { label: "Fader 1 of the selected row", message: osc("/1/volume1", f(0.8)) },
+      { label: "Select the input row", message: osc("/1/busInput", f(1)) },
+      { label: "Main mono on", message: osc("/1/mainMono", f(1)) },
+    ],
+  },
+  {
+    id: "hog4", name: "Hog 4", port: 7001,
+    note: "OSC over UDP to the HogNet port (no broadcasts). Enable OSC In in the console’s Open Sound Control settings; ETC suggests input port 7001.",
+    presets: [
+      { label: "Go cuelist 1", message: osc("/hog/playback/go/0", i(1)) },
+      { label: "Halt cuelist 1", message: osc("/hog/playback/halt/0", i(1)) },
+      { label: "Release cuelist 1", message: osc("/hog/playback/release/0", i(1)) },
+      { label: "Go scene 1", message: osc("/hog/playback/go/1", i(1)) },
+      { label: "Go macro 1", message: osc("/hog/playback/go/2", i(1)) },
+    ],
+  },
+  {
+    id: "galaxy", name: "Meyer Sound GALAXY", port: 25004,
+    note: "OSC over UDP; a GALAXY always listens on 25004 (a virtual GALAXY from 50504).",
+    presets: [
+      { label: "Recall snapshot 3", message: osc("/recall_snapshot", i(3)) },
+    ],
+  },
 ];
 
 /** The library entry a patch was made from (by name), if any. */

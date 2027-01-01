@@ -181,6 +181,20 @@ pub enum AudioStatus {
     /// Master output peak levels.
     MasterLevels { peak_l: f32, peak_r: f32 },
     /// Peak levels of all voices routed through one Output Patch slot
-    /// (`Voice::patch_slot`) during the last callback block.
-    PatchLevels { slot: u8, peak_l: f32, peak_r: f32 },
+    /// (`Voice::patch_slot`) during the last callback block: what is heard
+    /// (`peak_*`) and what would be heard with the patch unmuted and its
+    /// fader at 0 dB (`pre_*` — QLab 5.6 greys a muted patch's meter but
+    /// keeps it moving).
+    PatchLevels {
+        /// Meter slot.
+        slot: u8,
+        /// Heard level, left.
+        peak_l: f32,
+        /// Heard level, right.
+        peak_r: f32,
+        /// Level before the patch's gain, mute and solo, left.
+        pre_l: f32,
+        /// Level before the patch's gain, mute and solo, right.
+        pre_r: f32,
+    },
 }

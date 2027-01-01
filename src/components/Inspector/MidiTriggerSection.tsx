@@ -6,6 +6,7 @@
 // editable afterwards for the cases Learn cannot guess — chiefly "any channel"
 // and requiring a specific value.
 
+import { parseMidiByte } from "../../lib/midiByte";
 import { useEffect, useRef, useState } from "react";
 import type { MidiTrigger, MidiTriggerType } from "../../lib/types";
 import {
@@ -164,10 +165,12 @@ export function MidiTriggerSection({ cueId, onSave }: { cueId: string; onSave?: 
                 min={0}
                 max={16}
                 value={trigger.channel}
-                title="0 = any channel"
-                onChange={(e) =>
-                  update({ channel: Math.max(0, Math.min(16, parseInt(e.target.value, 10) || 0)) })
-                }
+                title="0 or empty = any channel"
+                onChange={(e) => {
+                  const v = parseMidiByte(e.target.value, 0, 16);
+                  if (v !== null) update({ channel: v });
+                }}
+                onBlur={(e) => { if (parseMidiByte(e.target.value, 0, 16) === null) update({ channel: 0 }); }}
               />
             </div>
             <div>
@@ -190,9 +193,12 @@ export function MidiTriggerSection({ cueId, onSave }: { cueId: string; onSave?: 
                     min={0}
                     max={127}
                     value={trigger.data1}
-                    onChange={(e) =>
-                      update({ data1: Math.max(0, Math.min(127, parseInt(e.target.value, 10) || 0)) })
-                    }
+                    title="Empty = any"
+                    onChange={(e) => {
+                      const v = parseMidiByte(e.target.value, 0, 127);
+                      if (v !== null) update({ data1: v });
+                    }}
+                    onBlur={(e) => { if (parseMidiByte(e.target.value, 0, 127) === null) update({ any_data1: true }); }}
                   />
                 )}
               </div>
@@ -219,11 +225,12 @@ export function MidiTriggerSection({ cueId, onSave }: { cueId: string; onSave?: 
                       min={0}
                       max={127}
                       value={trigger.data2}
-                      onChange={(e) =>
-                        update({
-                          data2: Math.max(0, Math.min(127, parseInt(e.target.value, 10) || 0)),
-                        })
-                      }
+                      title="Empty = any"
+                      onChange={(e) => {
+                        const v = parseMidiByte(e.target.value, 0, 127);
+                        if (v !== null) update({ data2: v });
+                      }}
+                      onBlur={(e) => { if (parseMidiByte(e.target.value, 0, 127) === null) update({ data2: null }); }}
                     />
                   )}
                 </div>

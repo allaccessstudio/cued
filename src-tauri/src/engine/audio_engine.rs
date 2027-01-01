@@ -2131,7 +2131,7 @@ fn fill_buffer(
     let mut peak_r = 0.0_f32;
     // Per-Output-Patch peaks, indexed by Voice::patch_slot (fixed-size — no
     // allocation in the RT callback).
-    let mut patch_peaks = [0.0_f32; PATCH_VU_SLOTS * 2];
+    let mut patch_peaks = [0.0_f32; PATCH_VU_SLOTS * 4];
 
     // Insert buses (cue / patch plug-in chains): cleared for this block.
     let frames_in_block = output.len() / channels.max(1);
@@ -2171,6 +2171,7 @@ fn fill_buffer(
                 voice,
                 voice_peak_l,
                 voice_peak_r,
+                voice.inner.patch_gain(),
                 &mut peak_l,
                 &mut peak_r,
                 &mut patch_peaks,
@@ -2178,7 +2179,8 @@ fn fill_buffer(
             continue;
         }
 
-        let patch_gain = voice.inner.patch_gain();
+        let raw_patch_gain = voice.inner.patch_gain();
+        let (patch_gain, write) = block_patch_gain(raw_patch_gain);
         let (gain_l, gain_r) = voice.pan_gains();
         let (gain_l, gain_r) = (gain_l * patch_gain, gain_r * patch_gain);
         // A level matrix carries its own routing, so it multiplies the voice
@@ -2342,7 +2344,7 @@ fn fill_buffer(
                 } else {
                     (sample_l * gain_l * fade_gain, sample_r * gain_r * fade_gain)
                 };
-                bus.rt_add(frame, out_l, out_r);
+                bus.rt_add(frame, out_l * write, out_r * write);
                 voice_peak_l = voice_peak_l.max(out_l.abs());
                 voice_peak_r = voice_peak_r.max(out_r.abs());
             } else
@@ -2355,7 +2357,7 @@ fn fill_buffer(
                 for out in 0..matrix.width.min(channels) {
                     let mixed =
                         (sample_l * matrix.gains[0][out] + sample_r * matrix.gains[1][out]) * level;
-                    output[out_base + out] += mixed;
+                    output[out_base + out] += mixed * write;
                     // Even outputs feed the left meter, odd the right, so the
                     // VU stays meaningful whatever the channel count.
                     if out % 2 == 0 {
@@ -2372,10 +2374,10 @@ fn fill_buffer(
                 // Bounds-check at the sample level keeps the RT callback safe even
                 // if the patch references a channel the device does not have.
                 if voice.out_l < channels {
-                    output[out_base + voice.out_l] += out_l;
+                    output[out_base + voice.out_l] += out_l * write;
                 }
                 if voice.out_r < channels {
-                    output[out_base + voice.out_r] += out_r;
+                    output[out_base + voice.out_r] += out_r * write;
                 }
 
                 voice_peak_l = voice_peak_l.max(out_l.abs());
@@ -2394,6 +2396,7 @@ fn fill_buffer(
             voice,
             voice_peak_l,
             voice_peak_r,
+            raw_patch_gain,
             &mut peak_l,
             &mut peak_r,
             &mut patch_peaks,
@@ -2423,12 +2426,14 @@ fn fill_buffer(
         peak_r: peak_r * master,
     });
     for slot in 0..PATCH_VU_SLOTS {
-        let (l, r) = (patch_peaks[slot * 2], patch_peaks[slot * 2 + 1]);
-        if (l > 0.0 || r > 0.0) && meter_headroom(status_prod) {
+        let [l, r, pre_l, pre_r] = [0, 1, 2, 3].map(|k| patch_peaks[slot * 4 + k]);
+        if (pre_l > 0.0 || pre_r > 0.0) && meter_headroom(status_prod) {
             let _ = status_prod.try_push(AudioStatus::PatchLevels {
                 slot: slot as u8,
                 peak_l: l * master,
                 peak_r: r * master,
+                pre_l: pre_l * master,
+                pre_r: pre_r * master,
             });
         }
     }
@@ -2444,27 +2449,57 @@ fn meter_headroom(prod: &impl ringbuf::traits::Observer) -> bool {
 /// simply unmetered in the mixer).
 pub const PATCH_VU_SLOTS: usize = 16;
 
+/// The Output Patch gain a block mixes with, and what it writes to the
+/// output: a silent patch (muted, soloed away, fader at −∞) is still mixed at
+/// unity — with nothing written (`0.0`) — so its meter can show what it would
+/// play (QLab 5.6 greys such a meter instead of blanking it). Constant over
+/// the block, so the heard peak is the mixed peak × gain.
+fn block_patch_gain(patch_gain: f32) -> (f32, f32) {
+    if patch_gain > 0.0 {
+        (patch_gain, 1.0)
+    } else {
+        (1.0, 0.0)
+    }
+}
+
+/// Split a voice's mixed block peak into (heard, before the patch gain), given
+/// the patch gain the block read (see [`block_patch_gain`]).
+fn heard_and_pre(peak: f32, patch_gain: f32) -> (f32, f32) {
+    if patch_gain > 0.0 {
+        (peak, peak / patch_gain)
+    } else {
+        (0.0, peak)
+    }
+}
+
 /// Fold one voice's block peaks into the master meters and, when the voice is
-/// routed through a metered Output Patch, into that patch's VU slot.
+/// routed through a metered Output Patch, into that patch's VU slot (heard
+/// level, then the level before the patch's gain / mute / solo).
 fn accumulate_peaks(
     voice: &Arc<Voice>,
     voice_peak_l: f32,
     voice_peak_r: f32,
+    patch_gain: f32,
     peak_l: &mut f32,
     peak_r: &mut f32,
-    patch_peaks: &mut [f32; PATCH_VU_SLOTS * 2],
+    patch_peaks: &mut [f32; PATCH_VU_SLOTS * 4],
 ) {
-    *peak_l = (*peak_l).max(voice_peak_l);
-    *peak_r = (*peak_r).max(voice_peak_r);
+    let (heard_l, pre_l) = heard_and_pre(voice_peak_l, patch_gain);
+    let (heard_r, pre_r) = heard_and_pre(voice_peak_r, patch_gain);
+    *peak_l = (*peak_l).max(heard_l);
+    *peak_r = (*peak_r).max(heard_r);
     // The cue's own meter (lock-free; NaN never gets here, abs() of samples).
     let relaxed = std::sync::atomic::Ordering::Relaxed;
-    voice.inner.meter_bits[0].fetch_max(voice_peak_l.max(0.0).to_bits(), relaxed);
-    voice.inner.meter_bits[1].fetch_max(voice_peak_r.max(0.0).to_bits(), relaxed);
+    voice.inner.meter_bits[0].fetch_max(heard_l.max(0.0).to_bits(), relaxed);
+    voice.inner.meter_bits[1].fetch_max(heard_r.max(0.0).to_bits(), relaxed);
     if let Some(slot) = voice.patch_slot {
         let slot = slot as usize;
         if slot < PATCH_VU_SLOTS {
-            patch_peaks[slot * 2] = patch_peaks[slot * 2].max(voice_peak_l);
-            patch_peaks[slot * 2 + 1] = patch_peaks[slot * 2 + 1].max(voice_peak_r);
+            let p = &mut patch_peaks[slot * 4..slot * 4 + 4];
+            p[0] = p[0].max(heard_l);
+            p[1] = p[1].max(heard_r);
+            p[2] = p[2].max(pre_l);
+            p[3] = p[3].max(pre_r);
         }
     }
 }
@@ -2527,7 +2562,7 @@ fn mix_live(
     let correction = ((lag - target_lag) / target_lag).clamp(-0.02, 0.02);
     let ratio = base_ratio * (1.0 + correction);
 
-    let patch_gain = voice.inner.patch_gain();
+    let (patch_gain, write) = block_patch_gain(voice.inner.patch_gain());
     let (gain_l, gain_r) = voice.pan_gains();
     let (gain_l, gain_r) = (gain_l * patch_gain, gain_r * patch_gain);
     // SAFETY: `fade` is only mutated from this callback thread.
@@ -2573,10 +2608,10 @@ fn mix_live(
 
         let base = frame * channels;
         if voice.out_l < channels {
-            output[base + voice.out_l] += out_l;
+            output[base + voice.out_l] += out_l * write;
         }
         if voice.out_r < channels {
-            output[base + voice.out_r] += out_r;
+            output[base + voice.out_r] += out_r * write;
         }
 
         *peak_l = (*peak_l).max(out_l.abs());
@@ -3612,6 +3647,78 @@ mod insert_bus_mix_tests {
         v.out_r = 1;
         v.set_playing();
         Arc::new(v)
+    }
+
+    /// One block through `voice` at patch gain `gain`: the output, and the
+    /// patch meter the callback reported (heard l/r, pre l/r).
+    fn render_patch(gain: f32) -> (Vec<f32>, Option<[f32; 4]>) {
+        let mut v = Voice::new(
+            Arc::new(vec![0.25f32; 4096 * 2].into()),
+            2,
+            48_000,
+            1.0,
+            0.0,
+        );
+        v.patch_id = Some(Uuid::new_v4());
+        v.patch_slot = Some(2);
+        v.out_l = 0;
+        v.out_r = 1;
+        v.set_playing();
+        v.inner.set_patch_gain(gain);
+        let pool = Arc::new(ArcSwap::from_pointee(vec![Arc::new(v)]));
+        let feeds: Arc<Mutex<Vec<InputFeed>>> = Arc::new(Mutex::new(Vec::new()));
+        let (_p, mut cmd_cons) = HeapRb::<AudioCommand>::new(16).split();
+        let (mut status_prod, mut status_cons) = HeapRb::<AudioStatus>::new(64).split();
+        let master = Arc::new(std::sync::atomic::AtomicU32::new(f32::to_bits(1.0)));
+        let period = Arc::new(std::sync::atomic::AtomicU32::new(128));
+        let mut out = vec![0.0f32; 128 * 2];
+        fill_buffer(
+            &mut out,
+            2,
+            48_000,
+            &pool,
+            &feeds,
+            &mut cmd_cons,
+            &mut status_prod,
+            &master,
+            &period,
+            &Scope::detached(),
+        );
+        use ringbuf::traits::Consumer;
+        let meter = std::iter::from_fn(|| status_cons.try_pop()).find_map(|s| match s {
+            AudioStatus::PatchLevels {
+                slot: 2,
+                peak_l,
+                peak_r,
+                pre_l,
+                pre_r,
+            } => Some([peak_l, peak_r, pre_l, pre_r]),
+            _ => None,
+        });
+        (out, meter)
+    }
+
+    #[test]
+    fn a_muted_patch_is_silent_but_its_meter_still_reads_the_signal() {
+        let centre = 0.25 * 0.5f32.sqrt();
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        // Muted (or soloed away): nothing out, the pre-mute level still there.
+        let (out, meter) = render_patch(0.0);
+        assert!(
+            out.iter().all(|s| *s == 0.0),
+            "a muted patch must be silent"
+        );
+        let [l, r, pre_l, pre_r] = meter.expect("a muted patch still reports its level");
+        assert_eq!((l, r), (0.0, 0.0));
+        assert!(
+            near(pre_l, centre) && near(pre_r, centre),
+            "{pre_l} {pre_r}"
+        );
+        // At half gain: heard at half, the level before the patch at full.
+        let (out, meter) = render_patch(0.5);
+        assert!(near(out[0], centre * 0.5));
+        let [l, _, pre_l, _] = meter.unwrap();
+        assert!(near(l, centre * 0.5) && near(pre_l, centre), "{l} {pre_l}");
     }
 
     #[test]

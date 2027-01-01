@@ -289,8 +289,9 @@ fn gather_inputs(
     let mut master_peak_l = 0.0_f32;
     let mut master_peak_r = 0.0_f32;
     let mut has_master = false;
-    let mut patch_peaks: [(f32, f32); crate::engine::audio_engine::PATCH_VU_SLOTS] =
-        [(0.0, 0.0); crate::engine::audio_engine::PATCH_VU_SLOTS];
+    // Per patch slot: heard left/right, then before the patch gain.
+    let mut patch_peaks: [[f32; 4]; crate::engine::audio_engine::PATCH_VU_SLOTS] =
+        [[0.0; 4]; crate::engine::audio_engine::PATCH_VU_SLOTS];
     let mut has_patch_levels = false;
     for s in audio_engine.drain_status() {
         match s {
@@ -304,10 +305,13 @@ fn gather_inputs(
                 slot,
                 peak_l,
                 peak_r,
+                pre_l,
+                pre_r,
             } => {
                 if let Some(p) = patch_peaks.get_mut(slot as usize) {
-                    p.0 = p.0.max(peak_l);
-                    p.1 = p.1.max(peak_r);
+                    for (acc, v) in p.iter_mut().zip([peak_l, peak_r, pre_l, pre_r]) {
+                        *acc = acc.max(v);
+                    }
                     has_patch_levels = true;
                 }
             }
@@ -348,11 +352,14 @@ fn gather_inputs(
         let levels: Vec<serde_json::Value> = patch_peaks
             .iter()
             .enumerate()
-            .filter(|(_, (l, r))| *l > 0.0 || *r > 0.0)
-            .map(|(slot, (l, r))| {
+            .filter(|(_, p)| p.iter().any(|v| *v > 0.0))
+            .map(|(slot, [l, r, pre_l, pre_r])| {
                 // Which patch this meter is (slots are machine-wide, by patch).
                 let patch = crate::engine::patch_meters::patch_in(slot);
-                serde_json::json!({ "slot": slot, "patch_id": patch, "peak_l": l, "peak_r": r })
+                serde_json::json!({
+                    "slot": slot, "patch_id": patch, "peak_l": l, "peak_r": r,
+                    "pre_l": pre_l, "pre_r": pre_r,
+                })
             })
             .collect();
         let _ = handle.emit("patch-levels", serde_json::json!({ "levels": levels }));

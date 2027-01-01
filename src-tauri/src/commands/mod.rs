@@ -82,6 +82,7 @@ pub mod preferences_cmds;
 pub mod preflight_cmds;
 pub mod recovery_cmds;
 pub mod remote_cmds;
+pub mod reveal_cmds;
 pub mod show_log_cmds;
 pub mod sync_cmds;
 pub mod timecode_cmds;
