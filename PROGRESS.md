@@ -252,6 +252,21 @@ both clocks are the same system clock, it correctly left speed at 1.0.
 Condensed log — what each version changed and the key files. Bug entries keep the
 fix, not the full investigation.
 
+### 1.5.76 (2027-01-02) — QLab MIDI fade import, L-ISA, Ontime
+- **QLab import: MIDI fades** (`qlab_import/cues.rs` `midi`): `doFade`,
+  `endValue` (0–127; pitch bend 0–16383 → −8192…8191) and the cue's
+  `duration`, names from QLab's published OSC dictionary (the MIDI keys
+  already imported — `status`, `byte1`, `byteCombo` — use the same names).
+  Not yet checked against a real `.qlab5` with a MIDI fade, nor mirrored in
+  the reference converter (C:\qlab2inkue) — do both when a file is available.
+- **Device library**: L-ISA Controller (UDP 8880, `/ext/snap/{id}/f`, next /
+  previous / refire, `/ext/master/gain`, `/ext/src/{n}/p` — from two
+  open-source L-ISA controllers that agree) and Ontime (default OSC in 8888
+  from its source; addresses from its docs).
+- Still missing from QLab 5.6's device list: CueTimer, CueCam, Alcorn McBride,
+  DirectOut, Fulcrum One, ETC ColorSource (no public protocol found), and
+  `.qlablight` import (format not published; no public sample file).
+
 ### 1.5.75 (2027-01-02) — wipes alongside other transitions
 - A wipe / iris keeps its shape while another transition runs on the same
   output (it used to turn into a dissolve). `DissolvePlan::in_flight` lists

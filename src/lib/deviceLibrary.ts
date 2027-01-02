@@ -199,6 +199,33 @@ export const DEVICE_LIBRARY: DeviceProfile[] = [
     ],
   },
   {
+    id: "lisa", name: "L-ISA Controller", port: 8880,
+    note: "OSC over UDP; L-ISA Controller always listens on 8880. Snapshots are fired by their OSC ID (set in the snapshot list). Values are floats 0.0–1.0.",
+    presets: [
+      { label: "Fire snapshot 1 (OSC ID)", message: osc("/ext/snap/1/f") },
+      { label: "Fire next snapshot", message: osc("/ext/snap/n/f") },
+      { label: "Fire previous snapshot", message: osc("/ext/snap/p/f") },
+      { label: "Refire current snapshot", message: osc("/ext/snap/c/f") },
+      { label: "Master gain", message: osc("/ext/master/gain", f(0.8)) },
+      { label: "Source 1 pan", message: osc("/ext/src/1/p", f(0.5)) },
+    ],
+  },
+  {
+    id: "ontime", name: "Ontime", port: 8888,
+    note: "OSC over UDP. Turn on OSC input in Ontime (Editor → Settings → Automation); 8888 is its default input port.",
+    presets: [
+      { label: "Start loaded event", message: osc("/ontime/start") },
+      { label: "Start next event", message: osc("/ontime/start/next") },
+      { label: "Start event at index 1", message: osc("/ontime/start/index", i(1)) },
+      { label: "Pause", message: osc("/ontime/pause") },
+      { label: "Stop", message: osc("/ontime/stop") },
+      { label: "Load next event", message: osc("/ontime/load/next") },
+      { label: "Load previous event", message: osc("/ontime/load/previous") },
+      { label: "Reload current event", message: osc("/ontime/reload") },
+      { label: "Roll mode", message: osc("/ontime/roll") },
+    ],
+  },
+  {
     id: "galaxy", name: "Meyer Sound GALAXY", port: 25004,
     note: "OSC over UDP; a GALAXY always listens on 25004 (a virtual GALAXY from 50504).",
     presets: [

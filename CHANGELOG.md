@@ -3,6 +3,14 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.76 (2027-01-02)
+
+### New
+- QLab import brings over MIDI fades (a fading Control Change, pressure or
+  pitch bend message keeps its fade, end value and time).
+- Ready-made network devices for L-ISA Controller (fire snapshots, master
+  gain, source pan) and Ontime (start, pause, stop, load next/previous…).
+
 ## 1.5.75 (2027-01-02)
 
 ### Fixed
