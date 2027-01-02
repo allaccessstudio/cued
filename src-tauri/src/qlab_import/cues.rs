@@ -1008,6 +1008,29 @@ pub fn midi(cue: &Value, patches: &Patches) -> Value {
             .unwrap_or((data1.clamp(0, 127)) | (data2.clamp(0, 127) << 7));
         m.insert("bend".into(), json!((raw.clamp(0, 16383) - 8192)));
     }
+    // QLab's MIDI fade (OSC dictionary: `doFade`, `endValue` 0–127 or
+    // 0–16383 for pitch bend, the cue's `duration`): Control Change, key /
+    // channel pressure and pitch bend only, as in Cued.
+    let fades = matches!(
+        kind,
+        "control_change" | "key_pressure" | "channel_pressure" | "pitch_bend"
+    );
+    if fades && cue.get("doFade").and_then(flag).unwrap_or(false) {
+        let end = int_key(cue, &["endValue"]).unwrap_or(0);
+        let end = if kind == "pitch_bend" {
+            end.clamp(0, 16383) - 8192
+        } else {
+            end.clamp(0, 127)
+        };
+        m.insert(
+            "fade".into(),
+            json!({
+                "duration_ms": ms_or_zero(cue, "duration"),
+                "end_value": end,
+                "curve": "linear",
+            }),
+        );
+    }
     out.insert("messages".into(), json!([Value::Object(m)]));
     Value::Object(out)
 }
@@ -1757,6 +1780,36 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("no Cued equivalent"));
+    }
+
+    #[test]
+    fn a_midi_fade_comes_across() {
+        let cc = json!({ "status": 3, "channel": 2, "byte1": 7, "byte2": 10,
+            "doFade": true, "endValue": 100, "duration": 2.5 });
+        let m = &midi(&cc, &Patches::default())["messages"][0];
+        assert_eq!(
+            m["fade"],
+            json!({ "duration_ms": 2500, "end_value": 100, "curve": "linear" })
+        );
+        // And it loads as a Cued MIDI message with that fade.
+        let msg: crate::cue::midi_cue::MidiMessage = serde_json::from_value(m.clone()).unwrap();
+        assert_eq!(msg.active_fade().unwrap().end_value, 100);
+        // Pitch bend ends are QLab's 0–16383, centred at 8192.
+        let bend =
+            json!({ "status": 6, "byteCombo": 0, "doFade": 1, "endValue": 16383, "duration": 1 });
+        assert_eq!(
+            midi(&bend, &Patches::default())["messages"][0]["fade"]["end_value"],
+            json!(8191)
+        );
+        // No fade without the checkbox, and none on a note.
+        let off = json!({ "status": 3, "byte1": 7, "doFade": false, "endValue": 100 });
+        assert!(midi(&off, &Patches::default())["messages"][0]
+            .get("fade")
+            .is_none());
+        let note = json!({ "status": 1, "byte1": 60, "doFade": true, "endValue": 100 });
+        assert!(midi(&note, &Patches::default())["messages"][0]
+            .get("fade")
+            .is_none());
     }
 
     #[test]
