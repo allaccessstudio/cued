@@ -252,6 +252,15 @@ both clocks are the same system clock, it correctly left speed at 1.0.
 Condensed log — what each version changed and the key files. Bug entries keep the
 fix, not the full investigation.
 
+### 1.5.75 (2027-01-02) — wipes alongside other transitions
+- A wipe / iris keeps its shape while another transition runs on the same
+  output (it used to turn into a dissolve). `DissolvePlan::in_flight` lists
+  every transition in flight; the mix shader weighs each pass **per pixel**:
+  product of each transition's side (its `Transition::mask`, a constant for a
+  dissolve), folded into the running average by `w / (before + w)`.
+  `crossfade::pass_fold_factor` is the executable spec (tests: dissolves fold
+  as before, wipe + dissolve exact at every pixel, two wipes at once).
+
 ### 1.5.74 (2027-01-02) — MIDI fades
 - **MIDI fades** (QLab 5): a Control Change, key / channel pressure or pitch
   bend message can fade its value to `MidiFade::end_value` over time

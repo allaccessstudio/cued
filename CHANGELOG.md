@@ -3,6 +3,15 @@
 Cued's changes relative to Inkue 1.4.1 are described in detail in
 CHANGES-CUED.md; the upstream history is in PROGRESS.md.
 
+## 1.5.75 (2027-01-02)
+
+### Fixed
+- A wipe or iris running at the same time as another crossfade on the same
+  screen now keeps its shape, instead of turning into a plain dissolve.
+
+### Maintenance
+- Updated thiserror and plist (minor versions).
+
 ## 1.5.74 (2027-01-02)
 
 ### New

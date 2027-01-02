@@ -270,14 +270,15 @@ pub(super) struct DissolvePlan {
     /// upper layers only: `(slot index, opacity factor)`.  Exact as long as
     /// the lower content is opaque.
     pub approximated: Vec<(usize, f32)>,
-    /// A wipe / iris: the plan's two passes (old picture, then new) are
-    /// mixed by [`Transition::mask`] instead of evenly. Only when it is the
-    /// one transition in flight on the output; alongside another one it
-    /// dissolves, so the weights still add up.
-    pub wipe: Option<Wipe>,
+    /// The transitions in flight, in the order the passes branch on them
+    /// (bit `k` of a pass index = the new side of `in_flight[k]`). Each
+    /// weighs its sides per pixel by [`Transition::mask`] — a constant for a
+    /// dissolve — so wipes, irises and dissolves mix together exactly
+    /// ([`pass_fold_factor`] is the spec of the mix shader).
+    pub in_flight: Vec<Wipe>,
 }
 
-/// A wipe to draw between a plan's two passes.
+/// One transition in flight, as the mix shader weighs it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Wipe {
     pub transition: Transition,
@@ -336,20 +337,55 @@ pub(super) fn plan_dissolves(links: &[MixLink]) -> DissolvePlan {
         passes.push(StackPass { excluded, weight });
     }
 
-    let wipe = match in_flight.as_slice() {
-        [only] if only.transition != Transition::Dissolve => Some(Wipe {
-            transition: only.transition,
-            softness: only.softness,
-            progress: only.weight.clamp(0.0, 1.0),
-        }),
-        _ => None,
-    };
-
     DissolvePlan {
         passes,
         approximated,
-        wipe,
+        in_flight: in_flight
+            .iter()
+            .map(|l| Wipe {
+                transition: l.transition,
+                softness: l.softness,
+                progress: l.weight.clamp(0.0, 1.0),
+            })
+            .collect(),
     }
+}
+
+// Executable spec of the mix shader (render.rs `build_mix_shader`).
+#[cfg(test)]
+/// Weight of pass `pass` at `(u, v)`: the product, over the transitions in
+/// flight, of the side the pass takes (new = the mask, old = 1 − mask).
+pub(super) fn pass_weight_at(in_flight: &[Wipe], pass: usize, u: f32, v: f32, aspect: f32) -> f32 {
+    in_flight
+        .iter()
+        .enumerate()
+        .map(|(k, w)| {
+            let m = w.transition.mask(u, v, aspect, w.progress, w.softness);
+            if pass & (1 << k) != 0 {
+                m
+            } else {
+                1.0 - m
+            }
+        })
+        .product()
+}
+
+// Executable spec of the mix shader (render.rs `build_mix_shader`).
+#[cfg(test)]
+/// The mix shader, per pixel: how much of pass `pass`'s composite to fold
+/// into the running average of the passes before it (their weights there
+/// summed), so the result is `Σ weight(pass) × composite(pass)`.
+pub(super) fn pass_fold_factor(
+    in_flight: &[Wipe],
+    pass: usize,
+    u: f32,
+    v: f32,
+    aspect: f32,
+) -> f32 {
+    let before: f32 = (0..pass)
+        .map(|p| pass_weight_at(in_flight, p, u, v, aspect))
+        .sum();
+    fold_factor(before, pass_weight_at(in_flight, pass, u, v, aspect))
 }
 
 /// "Upper layers only" for a dissolve the exact budget cannot afford: the
@@ -369,6 +405,8 @@ fn approximate(link: &MixLink, w: f32) -> Vec<(usize, f32)> {
     factors
 }
 
+// Executable spec of the mix shader (render.rs `build_mix_shader`).
+#[cfg(test)]
 /// Running weighted average of composites: the factor that folds a new
 /// composite of weight `weight` into an accumulation that already holds
 /// `accumulated` (`mix(accumulation, composite, factor)`).
@@ -414,14 +452,95 @@ mod tests {
             vec![1],
             "second pass: without the old"
         );
-        let wipe = plan.wipe.expect("a wipe");
+        let wipe = plan.in_flight[0];
         assert_eq!(wipe.transition, Transition::WipeRight);
         assert!((wipe.progress - 0.5).abs() < 1e-6);
-        // Alongside another transition in flight it dissolves.
-        let plan = plan_dissolves(&[w, link(4, &[3], 0.5)]);
-        assert!(plan.wipe.is_none());
-        // A plain dissolve has no wipe.
-        assert!(plan_dissolves(&[link(2, &[1], 0.5)]).wipe.is_none());
+        // The second pass goes in by the wipe's mask: new picture on the left.
+        let aspect = 16.0 / 9.0;
+        assert_eq!(pass_fold_factor(&plan.in_flight, 1, 0.1, 0.5, aspect), 1.0);
+        assert_eq!(pass_fold_factor(&plan.in_flight, 1, 0.9, 0.5, aspect), 0.0);
+    }
+
+    /// Fold `plan`'s passes at one pixel the way the renderer does, each
+    /// "composite" being a value per pass.
+    fn folded(plan: &DissolvePlan, values: &[f32], u: f32, v: f32) -> f32 {
+        let mut avg = values[0];
+        for (p, value) in values.iter().enumerate().skip(1) {
+            let f = pass_fold_factor(&plan.in_flight, p, u, v, 16.0 / 9.0);
+            avg += (value - avg) * f;
+        }
+        avg
+    }
+
+    #[test]
+    fn dissolves_fold_as_before() {
+        // Two dissolves: the per-pixel factors are the plain fold factors.
+        let plan = plan_dissolves(&[link(2, &[1], 0.3), link(4, &[3], 0.6)]);
+        let mut acc = 0.0;
+        for (p, pass) in plan.passes.iter().enumerate() {
+            let expect = if p == 0 {
+                1.0
+            } else {
+                fold_factor(acc, pass.weight)
+            };
+            let got = pass_fold_factor(&plan.in_flight, p, 0.37, 0.61, 1.5);
+            assert!(
+                (got - expect).abs() < 1e-6 || p == 0,
+                "pass {p}: {got} vs {expect}"
+            );
+            acc += pass.weight;
+        }
+    }
+
+    #[test]
+    fn a_wipe_alongside_a_dissolve_is_exact_at_every_pixel() {
+        // QLab: a wipe keeps its shape while another transition runs.
+        let mut w = link(2, &[1], 0.5);
+        w.transition = Transition::WipeRight;
+        let d = link(4, &[3], 0.25);
+        let plan = plan_dissolves(&[w, d]);
+        assert_eq!(plan.passes.len(), 4);
+        // Distinct "pictures" per pass, so the weights can be read back.
+        let values = [1.0, 10.0, 100.0, 1000.0];
+        for &(u, v) in &[(0.1, 0.5), (0.5, 0.2), (0.52, 0.9), (0.9, 0.5)] {
+            let expect: f32 = (0..4)
+                .map(|p| pass_weight_at(&plan.in_flight, p, u, v, 16.0 / 9.0) * values[p])
+                .sum();
+            let got = folded(&plan, &values, u, v);
+            assert!(
+                (got - expect).abs() < 1e-3 * expect.max(1.0),
+                "at {u},{v}: {got} vs {expect}"
+            );
+        }
+        // Far left the wipe has fully revealed the new picture: only the
+        // passes on its new side (bit 0) count, split 3:1 by the dissolve.
+        let left = folded(&plan, &values, 0.05, 0.5);
+        assert!(
+            (left - (0.75 * 10.0 + 0.25 * 1000.0)).abs() < 1e-3,
+            "{left}"
+        );
+        // Far right the wipe hasn't arrived: the old side only.
+        let right = folded(&plan, &values, 0.95, 0.5);
+        assert!(
+            (right - (0.75 * 1.0 + 0.25 * 100.0)).abs() < 1e-3,
+            "{right}"
+        );
+    }
+
+    #[test]
+    fn two_wipes_at_once_both_keep_their_shape() {
+        let mut a = link(2, &[1], 0.5);
+        a.transition = Transition::WipeRight;
+        let mut b = link(4, &[3], 0.5);
+        b.transition = Transition::WipeUp;
+        let plan = plan_dissolves(&[a, b]);
+        let values = [1.0, 10.0, 100.0, 1000.0];
+        // Bottom-left: both wipes have passed → both new sides (pass 3).
+        assert!((folded(&plan, &values, 0.05, 0.05) - 1000.0).abs() < 1e-3);
+        // Top-right: neither → pass 0.
+        assert!((folded(&plan, &values, 0.95, 0.95) - 1.0).abs() < 1e-3);
+        // Bottom-right: only the upward wipe → pass 2.
+        assert!((folded(&plan, &values, 0.95, 0.05) - 100.0).abs() < 1e-3);
     }
 
     #[test]

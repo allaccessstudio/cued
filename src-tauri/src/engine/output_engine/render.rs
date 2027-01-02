@@ -1688,40 +1688,33 @@ fn mix_dissolves(
     targets: &StackTargets<'_>,
     mix_targets: &[Option<WarpTarget>; 2],
 ) -> Option<(glow::Texture, usize)> {
-    let mut accumulated = 0.0_f32;
     let mut average: Option<usize> = None; // mix_targets[i] holds the average so far
+    let aspect = targets.w as f32 / targets.h.max(1) as f32;
     for (i, pass) in plan.passes.iter().enumerate() {
         let (composite, _) = composite_stack(gl, compositor, layers, &pass.excluded, targets)?;
-        // A wipe mixes its second pass (the new picture) in across the frame.
-        let wipe = plan.wipe.filter(|_| i == 1).map(|w| MixWipe {
-            kind: w.transition.shader_kind(),
-            progress: w.progress,
-            softness: w.softness,
-            aspect: targets.w as f32 / targets.h.max(1) as f32,
-        });
         let dst = average.map_or(0, |current| 1 - current);
         let out = mix_targets[dst].as_ref()?;
-        let (previous, factor) = match average {
-            None => (composite, 1.0),
-            Some(current) => (
-                mix_targets[current].as_ref()?.tex,
-                crossfade::fold_factor(accumulated, pass.weight),
-            ),
+        let previous = match average {
+            None => composite,
+            Some(current) => mix_targets[current].as_ref()?.tex,
         };
+        // The shader weighs the pass per pixel (`crossfade::pass_fold_factor`).
         draw_mix_pass(
             gl,
             compositor.mix.0,
             compositor.mix.1,
             previous,
             composite,
-            factor,
-            wipe,
+            MixPass {
+                index: i,
+                in_flight: &plan.in_flight,
+                aspect,
+            },
             targets.w,
             targets.h,
             out.fbo,
         );
         average = Some(dst);
-        accumulated += pass.weight;
     }
     let picture = mix_targets[average?].as_ref()?.tex;
     Some((picture, 0))
@@ -1753,8 +1746,9 @@ fn mix_links(slots: &[Arc<slot::VideoSlot>], layers: &[LayerDraw]) -> Vec<MixLin
         .collect()
 }
 
-/// `color = mix(a, b, t)` — folds one composite of a dissolve into the
-/// running average.  Both inputs are opaque (composited over black).
+/// Folds one composite of a dissolve plan into the running average, weighing
+/// it per pixel by the transitions in flight (dissolves, wipes, irises).
+/// Both inputs are opaque (composited over black).
 fn build_mix_shader(gl: &glow::Context) -> Result<(glow::Program, glow::VertexArray)> {
     const VERT: &str = r#"
 #version 150 core
@@ -1765,51 +1759,66 @@ void main() {
     v_uv = POS[gl_VertexID] * 0.5 + 0.5;
 }
 "#;
+    // The spec is crossfade::pass_fold_factor and Transition::mask.
     const FRAG: &str = r#"
 #version 150 core
 uniform sampler2D u_a;
 uniform sampler2D u_b;
-uniform float u_t;
-// Wipes (Transition::mask in types.rs is the spec): 0 = dissolve (u_t).
-uniform int u_kind;
-uniform float u_progress;
-uniform float u_soft;
+uniform int u_pass;        // index of the pass being folded in
+uniform int u_links;       // transitions in flight (0..2)
+uniform int u_kind[2];     // 0 = dissolve, else a wipe / iris
+uniform float u_progress[2];
+uniform float u_soft[2];
 uniform float u_aspect;
 in vec2 v_uv;
 out vec4 color;
-float mask() {
+float mask(int k) {
+    float p = clamp(u_progress[k], 0.0, 1.0);
+    int kind = u_kind[k];
+    if (kind == 0) return p;
     float s;
-    if (u_kind == 1) s = v_uv.x;
-    else if (u_kind == 2) s = 1.0 - v_uv.x;
-    else if (u_kind == 3) s = v_uv.y;
-    else if (u_kind == 4) s = 1.0 - v_uv.y;
-    else if (u_kind == 5) {
+    if (kind == 1) s = v_uv.x;
+    else if (kind == 2) s = 1.0 - v_uv.x;
+    else if (kind == 3) s = v_uv.y;
+    else if (kind == 4) s = 1.0 - v_uv.y;
+    else if (kind == 5) {
         vec2 d = vec2((v_uv.x - 0.5) * u_aspect, v_uv.y - 0.5);
         s = length(d) / sqrt(0.25 * u_aspect * u_aspect + 0.25);
     } else s = abs(v_uv.x - 0.5) * 2.0;
-    float e = clamp(u_soft, 0.0001, 1.0);
-    float edge = clamp(u_progress, 0.0, 1.0) * (1.0 + e);
+    float e = clamp(u_soft[k], 0.0001, 1.0);
+    float edge = p * (1.0 + e);
     return clamp((edge - s) / e, 0.0, 1.0);
 }
+float weight(int pass, float m0, float m1) {
+    float w = 1.0;
+    if (u_links > 0) w *= ((pass & 1) != 0) ? m0 : 1.0 - m0;
+    if (u_links > 1) w *= ((pass & 2) != 0) ? m1 : 1.0 - m1;
+    return w;
+}
 void main() {
-    float t = u_kind == 0 ? u_t : mask();
+    float m0 = u_links > 0 ? mask(0) : 0.0;
+    float m1 = u_links > 1 ? mask(1) : 0.0;
+    float before = 0.0;
+    for (int p = 0; p < u_pass; p++) before += weight(p, m0, m1);
+    float w = weight(u_pass, m0, m1);
+    float total = before + w;
+    float t = total <= 0.0 ? 0.0 : w / total;
     color = mix(texture(u_a, v_uv), texture(u_b, v_uv), t);
 }
 "#;
     build_program(gl, VERT, FRAG, "mix")
 }
 
-/// A wipe's shape for one mix pass (see `Transition::mask`).
-#[derive(Debug, Clone, Copy)]
-struct MixWipe {
-    kind: i32,
-    progress: f32,
-    softness: f32,
+/// Which pass of a dissolve plan a mix fold is, and the transitions that
+/// weigh it (see `crossfade::pass_fold_factor`).
+struct MixPass<'a> {
+    index: usize,
+    in_flight: &'a [crossfade::Wipe],
     aspect: f32,
 }
 
-/// One fold of the dissolve average into `dst_fbo`: `mix(a, b, t)`, or by a
-/// wipe's mask across the frame.
+/// One fold of the dissolve average into `dst_fbo`: `mix(a, b, t)` with `t`
+/// worked out per pixel from the transitions in flight.
 #[allow(clippy::too_many_arguments)]
 fn draw_mix_pass(
     gl: &glow::Context,
@@ -1817,8 +1826,7 @@ fn draw_mix_pass(
     vao: glow::VertexArray,
     a: glow::Texture,
     b: glow::Texture,
-    t: f32,
-    wipe: Option<MixWipe>,
+    pass: MixPass<'_>,
     w: u32,
     h: u32,
     dst_fbo: glow::Framebuffer,
@@ -1832,32 +1840,27 @@ fn draw_mix_pass(
         gl.bind_texture(glow::TEXTURE_2D, Some(a));
         gl.active_texture(glow::TEXTURE1);
         gl.bind_texture(glow::TEXTURE_2D, Some(b));
-        if let Some(loc) = gl.get_uniform_location(program, "u_a") {
-            gl.uniform_1_i32(Some(&loc), 0);
-        }
-        if let Some(loc) = gl.get_uniform_location(program, "u_b") {
-            gl.uniform_1_i32(Some(&loc), 1);
-        }
-        if let Some(loc) = gl.get_uniform_location(program, "u_t") {
-            gl.uniform_1_f32(Some(&loc), t);
-        }
-        let wp = wipe.unwrap_or(MixWipe {
-            kind: 0,
-            progress: t,
-            softness: 0.1,
-            aspect: 1.0,
-        });
-        if let Some(loc) = gl.get_uniform_location(program, "u_kind") {
-            gl.uniform_1_i32(Some(&loc), wp.kind);
-        }
-        for (name, v) in [
-            ("u_progress", wp.progress),
-            ("u_soft", wp.softness),
-            ("u_aspect", wp.aspect),
-        ] {
+        let int = |name: &str, v: i32| {
+            if let Some(loc) = gl.get_uniform_location(program, name) {
+                gl.uniform_1_i32(Some(&loc), v);
+            }
+        };
+        let float = |name: &str, v: f32| {
             if let Some(loc) = gl.get_uniform_location(program, name) {
                 gl.uniform_1_f32(Some(&loc), v);
             }
+        };
+        int("u_a", 0);
+        int("u_b", 1);
+        // A plan never has more than MAX_EXACT_DISSOLVES (2) in flight.
+        let links = &pass.in_flight[..pass.in_flight.len().min(2)];
+        int("u_pass", pass.index as i32);
+        int("u_links", links.len() as i32);
+        float("u_aspect", pass.aspect);
+        for (k, l) in links.iter().enumerate() {
+            int(&format!("u_kind[{k}]"), l.transition.shader_kind());
+            float(&format!("u_progress[{k}]"), l.progress);
+            float(&format!("u_soft[{k}]"), l.softness);
         }
         gl.bind_vertex_array(Some(vao));
         gl.draw_arrays(glow::TRIANGLES, 0, 3);
